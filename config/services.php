@@ -167,6 +167,11 @@ return [
         // in-flight gateway handshakes undriven until they timed out. The in-flight limits are unchanged.
         'claim_per_tick' => (int) env('BOTCAKE_CLAIM_PER_TICK', 20),
         'answers_per_pump' => (int) env('BOTCAKE_ANSWERS_PER_PUMP', 20),
+        // Spec 384: how many botcake:reply-pool processes (--shard=0..N-1), each with the replies of its own share of the pages
+        // (page_id % N, the sequence pool's rule) and ceil(total / N) of send_concurrency and gateway.pool_in_flight, so all
+        // of them together hold no more than one did. 1 = one process (as before). N > 1: supervisor numprocs=N with
+        // --shard=%(process_num)s, then restart botcake:send-pool too (it takes the replies of a dead share's pages).
+        'reply_pools' => (int) env('BOTCAKE_REPLY_POOLS', 1),
         // Ilang segundo ng padala kada page ang puwedeng hawak nang sabay (ticket = segundo × rate_per_page). Ang ticket ay
         // hawak hanggang sumagot ang Botcake: 10 s ay sapat kahit 7 s ang sagot ng Botcake sa peak.
         'lane_seconds' => (float) env('BOTCAKE_LANE_SECONDS', 3),

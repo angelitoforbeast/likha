@@ -75,9 +75,47 @@ class BotcakeSendPool extends TicketPool
         return (int) round($this->clock->now() * 1000);
     }
 
+    /**
+     * Bot replies in flight at most: max() in one pool. Spec 384: a reply share holds its part (BotcakeReplyPool), and
+     * botcake:send-pool, taking the replies of dead shares only, the parts of those shares; all together never above max().
+     */
+    public function replyMax(): int
+    {
+        return $this->replyShare($this->max());
+    }
+
+    /** Gateway replies in flight at most: gatewayMax() in one pool; split as replyMax() (spec 384). */
+    public function gatewayCap(): int
+    {
+        return $this->replyShare(self::gatewayMax());
+    }
+
+    /**
+     * The part of a pool-wide reply limit this process holds. botcake:send-pool with N reply pools of which d are dead (0 < d
+     * < N): d × ceil(total / N), never above the total. One reply pool, or all dead: the whole of it, as before.
+     */
+    protected function replyShare(int $total): int
+    {
+        $pools = BotcakeReplyPool::pools();
+        if ($pools === 1) return $total;
+        $dead = count($this->deadReplyShards());
+
+        return $dead >= $pools ? $total : min($total, $dead * (int) ceil($total / $pools));
+    }
+
     protected function recover(): void
     {
-        BotcakeSendQueue::recover($this->owner);
+        // Spec 384: with N reply pools, never what a live reply share holds (one pool: every other "sending" ticket, as before).
+        BotcakeSendQueue::recover(BotcakeReplyPool::pools() > 1 ? array_values(array_unique(array_merge([$this->owner], BotcakeReplyPool::liveOwners(BotcakeSendQueue::DEAD_POOL_SECONDS)))) : $this->owner);
+    }
+
+    /** [owner] of botcake:send-pool when its beat is in the last $seconds, else []. */
+    public static function liveOwner(int $seconds): array
+    {
+        $beat = Cache::get(self::BEAT);
+        $owner = is_array($beat) && (int) ($beat['at'] ?? 0) > now()->getTimestamp() - $seconds ? ($beat['owner'] ?? null) : null;
+
+        return is_string($owner) && $owner !== '' ? [$owner] : [];
     }
 
     protected function sweep(): void
@@ -96,20 +134,22 @@ class BotcakeSendPool extends TicketPool
             $this->drive();
         };
         if ($claim && $this->onlyReplies()) {
-            // botcake:reply-pool: the bot's replies only, in a loop that chatblast never weighs down.
+            // botcake:reply-pool: the bot's replies only, in a loop that chatblast never weighs down. Spec 384: of this
+            // share's pages only (part(): null for one pool, every page).
             $gw = $this->gatewayJobs();
-            $n = max(0, $this->max() - (count($this->jobs) - $gw)) + max(0, self::gatewayMax() - $gw);
-            $started = count(BotcakeSendQueue::claim($this->owner, min($n, self::claimPerTick()), fn (object $c) => $this->room($c), $take, [], $this->fullPages(true), true));
+            $n = max(0, $this->replyMax() - (count($this->jobs) - $gw)) + max(0, $this->gatewayCap() - $gw);
+            $started = count(BotcakeSendQueue::claim($this->owner, min($n, self::claimPerTick()), fn (object $c) => $this->room($c), $take, [], $this->fullPages(true), true, false, false, $this->part()));
         } elseif ($claim) {
             // Ang sagot ng bot at ang chatblast ay may kanya-kanyang max() na puwesto: ang chatblast na puno ang pool ay hindi
             // humaharang sa pagkuha ng sagot (nauuna sila sa claim ayon sa priority). While botcake:reply-pool is alive it
-            // takes the replies and this pool only the chatblast; without it this pool takes both, as before.
-            $replyPool = $this->replyPoolAlive();
+            // takes the replies and this pool only the chatblast; without it this pool takes both, as before. Spec 384: with
+            // N reply pools, the replies of the dead shares' pages only ($replyParts), in those shares' places.
+            [$replyPool, $replyParts] = $this->replyFallback();
             $bots = count(array_filter($this->jobs, fn (array $job) => self::bot($job['row'])));
             $blasts = max(0, $this->blastMax() - (count($this->jobs) - $bots));
             $gw = $this->gatewayJobs(); // spec 361: their own places (gatewayMax), never the Botcake replies'
-            $n = ($replyPool ? 0 : max(0, $this->max() - ($bots - $gw)) + max(0, self::gatewayMax() - $gw)) + $blasts;
-            $started = count(BotcakeSendQueue::claim($this->owner, min($n, self::claimPerTick()), fn (object $c) => $this->room($c), $take, $this->fullPages(false), $this->fullPages(true), !$replyPool && $blasts === 0, false, $replyPool));
+            $n = ($replyPool ? 0 : max(0, $this->replyMax() - ($bots - $gw)) + max(0, $this->gatewayCap() - $gw)) + $blasts;
+            $started = count(BotcakeSendQueue::claim($this->owner, min($n, self::claimPerTick()), fn (object $c) => $this->room($c), $take, $this->fullPages(false), $this->fullPages(true), !$replyPool && $blasts === 0, false, $replyPool, null, $replyParts));
         }
         $t1 = microtime(true);
         $this->lanes();
@@ -156,7 +196,8 @@ class BotcakeSendPool extends TicketPool
         $this->slowLoggedAt = $now;
         Log::warning('send pool: slow tick', ['pool' => $this->onlyReplies() ? 'botcake:reply-pool' : 'botcake:send-pool',
             'ms' => (int) round($total * 1000), 'claim_ms' => (int) round($claim * 1000), 'lanes_ms' => (int) round($lanes * 1000), 'pump_ms' => (int) round($pump * 1000),
-            'claimed' => $claimed, 'answers' => $this->handled, 'answers_waiting' => count($this->answers), 'jobs' => count($this->jobs), 'gateway_jobs' => $this->gatewayJobs()]);
+            'claimed' => $claimed, 'answers' => $this->handled, 'answers_waiting' => count($this->answers), 'jobs' => count($this->jobs), 'gateway_jobs' => $this->gatewayJobs()]
+            + (($part = $this->part()) !== null ? ['shard' => $part[1], 'pools' => $part[0]] : []));
     }
 
     /**
@@ -197,6 +238,12 @@ class BotcakeSendPool extends TicketPool
         return false;
     }
 
+    /** Spec 384: the pages this process claims replies of ([N, k] for share k of N reply pools); null = every page. */
+    public function part(): ?array
+    {
+        return null;
+    }
+
     private ?array $replyPoolSeen = null;
 
     /** Is botcake:reply-pool alive (its heartbeat, read at most once a second)? */
@@ -206,6 +253,36 @@ class BotcakeSendPool extends TicketPool
         if ($this->replyPoolSeen === null || abs($now - $this->replyPoolSeen[0]) >= 1) $this->replyPoolSeen = [$now, BotcakeReplyPool::alive()];
 
         return $this->replyPoolSeen[1];
+    }
+
+    private ?array $deadSharesSeen = null;
+
+    /** Spec 384: the reply shares whose heartbeat is stale (every share's beat, read at most once a second). */
+    private function deadReplyShards(): array
+    {
+        $now = now()->getPreciseTimestamp(3) / 1000;
+        $pools = BotcakeReplyPool::pools();
+        if ($this->deadSharesSeen === null || abs($now - $this->deadSharesSeen[0]) >= 1 || $this->deadSharesSeen[1] !== $pools) {
+            $this->deadSharesSeen = [$now, $pools, BotcakeReplyPool::deadShards($pools)];
+        }
+
+        return $this->deadSharesSeen[2];
+    }
+
+    /**
+     * Which replies botcake:send-pool leaves to the reply pools: [all of them (true: it takes only the chatblast), the shares
+     * whose pages' replies it takes ([N, [k, ...]]; null = every page)]. One reply pool: alive or not, as before. N reply
+     * pools: none dead → only the chatblast; all dead → every reply, as with the one pool dead; some dead → their pages' only.
+     * @return array{0: bool, 1: ?array}
+     */
+    private function replyFallback(): array
+    {
+        $pools = BotcakeReplyPool::pools();
+        if ($pools === 1) return [$this->replyPoolAlive(), null];
+        $dead = $this->deadReplyShards();
+        if (!$dead) return [true, null];
+
+        return [false, count($dead) >= $pools ? null : [$pools, $dead]];
     }
 
     /** Loop timings since the last heartbeat (ms): where a slow round goes, read from the heartbeat (Cache BEAT). */
@@ -253,7 +330,7 @@ class BotcakeSendPool extends TicketPool
             if ($job['lane'] === $lane) $held++;
         }
 
-        return $all < ($gwLane ? self::gatewayMax() : ($bot ? $this->max() : $this->blastMax())) && $held < $this->laneCap($lane);
+        return $all < ($gwLane ? $this->gatewayCap() : ($bot ? $this->replyMax() : $this->blastMax())) && $held < $this->laneCap($lane);
     }
 
     /** @return array<int, string> ang mga page na puno na ang lane para sa sagot ng bot ($bots) o sa chatblast */

@@ -7016,3 +7016,38 @@ Spec `docs/specs/383-gateway-send-stalls.md`. Result `docs/specs/383-gateway-sen
 |------|------|---------------------|------|----------|
 | S-383.C.1 | happy | A tick over 1 s writes one `send pool: slow tick` warning (pool, ms, claim/lanes/pump ms, claimed, answers, jobs); a second slow tick 9 s later writes none; 11 s after the first, one more; a fast tick none | `GatewaySendStallsTest::test_S_383_C_1_…` | 2026-12-15 pass |
 | S-383.C.2 | happy | A gateway no-answer warning carries `appconnect_time`, `pretransfer_time` and `starttransfer_time` next to connect and total; the reply's error text is unchanged | `GatewaySendStallsTest::test_S_383_C_2_…` | 2026-12-15 pass |
+
+## Slice 384 – The bot's reply sender scales out: several reply pools, each with its own share of the pages
+
+Spec `docs/specs/384-reply-pool-shards.md`. Result `docs/specs/384-reply-pool-shards.result.md`. Tests in `tests/Feature/Chatblast/ReplyPoolShardsTest.php` (`test_S_384_*`). Pages 1001..1008 on the gateway (spec 383's harness), one fake handler per process. "Last run" is the developer run of 2026-12-15 on this branch.
+
+### S-384.A Shares
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-384.A.1 | happy | `reply_pools=4`, 400 replies over 8 pages, all 4 shares ticked: each share claims only replies of pages with `page_id % 4` = its share (100 each), every reply claimed once (attempts 1) and sent once; all answered: 400 done, 400 sent | `ReplyPoolShardsTest::test_S_384_A_1_…` | 2026-12-15 pass |
+| S-384.A.2 | happy | Page 1006 (share 2) with 30 customers and one customer with two replies, other pages busy too: only share 2 sends for 1006, in ticket order; the customer's second reply waits for the first and is then sent by share 2 | `ReplyPoolShardsTest::test_S_384_A_2_…` | 2026-12-15 pass |
+| S-384.A.3 | edge | With 2, 4 and 8 pools and real-size page ids (up to 17 digits): the reply share that claims a page's reply is the sequence share whose query (`SequenceSendPool::part`, `BotcakeSendQueue::inPart`) finds that page's sequence ticket; `BotcakeReplyPool::shardOf` agrees | `ReplyPoolShardsTest::test_S_384_A_3_…` | 2026-12-15 pass |
+| S-384.A.4 | edge | No `BOTCAKE_REPLY_POOLS` (or 0, -1, text, 33, empty): one pool. Share 0 has the old beat key and beat (no pools/shard), the whole limits, and no `page_id %` in its claim; the existing reply-pool tests are unchanged and green; the SQL of start, ticks and both sweep paths equals df73b90f's (85 queries, checked once by recording on both) | `ReplyPoolShardsTest::test_S_384_A_4_…`, `GatewaySendStallsTest`, `BotcakeAsyncSendTest`, `BotPoolsCompanyTest` | 2026-12-15 pass |
+
+### S-384.B Fallback
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-384.B.1 | happy | All 4 shares alive: `botcake:send-pool` takes no reply. Share 2's beat stale: it takes the replies of 1002 and 1006 only; the live shares keep their own pages. Share 2 back: it takes none again. Every share stale: it takes every reply (as with the one pool dead) | `ReplyPoolShardsTest::test_S_384_B_1_…` | 2026-12-15 pass |
+| S-384.B.2 | negative | Share 1 running: a second share 1 refuses (pool and command: "Another botcake:reply-pool is running for share 1"); share 3 starts; a pool with another number of pools (2, or the single pool) refuses beside them; share 1 stopped: a new share 1 starts | `ReplyPoolShardsTest::test_S_384_B_2_…` | 2026-12-15 pass |
+| S-384.B.3 | negative | `--shard=4`, `7` or `-1` with 4 pools, `--shard=1` with 1 pool: the command fails with "botcake:reply-pool --shard=K is outside the number of reply pools, N (services.botcake.reply_pools, BOTCAKE_REPLY_POOLS; shares 0 to N-1)", waits 10 s, starts nothing | `ReplyPoolShardsTest::test_S_384_B_3_…` | 2026-12-15 pass |
+| S-384.B.4 | negative | Not in the spec (result, "not decided"): share 1 dies with calls out and its new process starts: it takes back only share 1's tickets (the called ones recorded failed, never sent again); the other shares' calls are untouched; a restarted send pool and the sweep (send pool dead a minute) take nothing a live share holds | `ReplyPoolShardsTest::test_S_384_B_4_…` | 2026-12-15 pass |
+
+### S-384.C Limits
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-384.C.1 | happy | `reply_pools=4`: each share holds ceil(total/4) of `send_concurrency` (100 → 25, 101 → 26, 8 → 2 on Botcake pages) and `gateway.pool_in_flight` (40 → 10); `pool_per_page` (5) per page as before | `ReplyPoolShardsTest::test_S_384_C_1_…` | 2026-12-15 pass |
+| S-384.C.2 | negative | `pool_in_flight` 20, 240 replies over all shares, half the calls answered each round, share 2 dying mid-way and the send pool taking its pages in its place: the sum in flight over all processes reaches 20 and never goes above it; each reply claimed once | `ReplyPoolShardsTest::test_S_384_C_2_…` | 2026-12-15 pass |
+
+### S-384.D Scale
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-384.D.1 | measure | Spec 383's setup (gateway answering at once, SQLite in memory), 1,200 replies: 1 share and 4 shares, each reply done once; each share's own tick time is under 0.6 of the single pool's. Numbers in the result (`SPEC384_PRINT=1`, `SPEC384_ROWS`) | `ReplyPoolShardsTest::test_S_384_D_1_…` | 2026-12-15 pass |

@@ -126,14 +126,16 @@ class BotcakeSendQueue
      * row; ang tinanggihan ay naiiwang pending. $fullPages: puno na ang page para sa chatblast; $fullForReplies: puno na ang
      * page para sa sagot ng bot (priority 0), na may sariling puwesto kahit puno ng chatblast ang page. $repliesOnly: puno na
      * ng chatblast ang pool, kaya ang mga sagot lang ang hinahanap (hindi binabasa ang daan-daang chatblast kada ikot). $part:
-     * ang bahagi ng mga page ng prosesong ito ng sequence pool ([N, k]: page_id % N = k; spec 301), null = lahat.
+     * ang bahagi ng mga page ng prosesong ito ng sequence pool ([N, k]: page_id % N = k; spec 301), null = lahat; spec 384:
+     * also a reply share's pages. $replyParts (spec 384, botcake:send-pool): [N, [k, ...]], the bot replies (priority 0) of
+     * the pages of those reply shares only (page_id % N in k...), the chatblast as before; null = every reply.
      * @return array<int, object>
      */
-    public static function claim(string $owner, int $n, ?callable $accept = null, ?callable $then = null, array $fullPages = [], array $fullForReplies = [], bool $repliesOnly = false, bool $sequence = false, bool $blastsOnly = false, ?array $part = null): array
+    public static function claim(string $owner, int $n, ?callable $accept = null, ?callable $then = null, array $fullPages = [], array $fullForReplies = [], bool $repliesOnly = false, bool $sequence = false, bool $blastsOnly = false, ?array $part = null, ?array $replyParts = null): array
     {
         if ($n <= 0) return [];
         $t = self::TABLE;
-        $rows = self::candidates($n * 5, $fullPages, $fullForReplies, $repliesOnly, $sequence, $blastsOnly, $part);
+        $rows = self::candidates($n * 5, $fullPages, $fullForReplies, $repliesOnly, $sequence, $blastsOnly, $part, $replyParts);
         $out = [];
         foreach ($rows as $candidate) {
             if (count($out) >= $n) break;
@@ -197,7 +199,7 @@ class BotcakeSendQueue
      * Ang mga kandidato ng claim: ang pinakaunang hindi pa tapos ng bawat customer lang, ayon sa priority at id, hanggang
      * $limit (ang paliwanag ng bawat filter ay sa claim()).
      */
-    private static function candidates(int $limit, array $fullPages, array $fullForReplies, bool $repliesOnly, bool $sequence, bool $blastsOnly, ?array $part): \Illuminate\Support\Collection
+    private static function candidates(int $limit, array $fullPages, array $fullForReplies, bool $repliesOnly, bool $sequence, bool $blastsOnly, ?array $part, ?array $replyParts = null): \Illuminate\Support\Collection
     {
         $t = self::TABLE;
 
@@ -212,6 +214,7 @@ class BotcakeSendQueue
             // Ang sequence ticket ay sa chatbot:sequence-pool lang; ang botcake:send-pool ay hindi kailanman kumukuha nito.
             ->where('t.priority', $sequence ? '=' : '<', self::SEQUENCE_PRIORITY)
             ->tap(fn ($q) => self::inPart($q, $part, 't.page_id'))
+            ->when($replyParts !== null, fn ($q) => $q->where(fn ($w) => $w->where('t.priority', '>', 0)->orWhere(fn ($r) => self::inParts($r, $replyParts, 't.page_id'))))
             ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from("$t as o")->whereColumn('o.customer', 't.customer')->whereColumn('o.id', '<', 't.id')
                 ->whereIn('o.status', ['pending', 'sending']))
             ->orderBy('t.priority')->orderBy('t.id')->limit($limit)->get(['t.id', 't.request_id', 't.page_name', 't.kind', 't.priority']);
@@ -323,12 +326,17 @@ class BotcakeSendQueue
      * - hindi pa natawag → pending (ipapadala nang isang beses ng bagong pool);
      * - chatbot, natawag na → failed na "Botcake did not answer" (gaya ng nawalang tawag), saka ang resume; hindi inuulit;
      * - chatblast → unknown kapag natawag na ang send_flow, kung hindi ay uulitin ang tatlong hakbang.
+     * Spec 384: $owner may be a list (the live pools: none of theirs is taken); $part: a reply share's pages only;
+     * $repliesOnly: the bot replies only (a reply share never takes back the chatblast).
      */
-    public static function recover(?string $owner, ?SweepLimit $limit = null): int
+    public static function recover(string|array|null $owner, ?SweepLimit $limit = null, ?array $part = null, bool $repliesOnly = false): int
     {
         if (!Schema::hasTable(self::TABLE)) return 0;
         $n = 0;
-        $q = DB::table(self::TABLE)->where('status', 'sending')->where('kind', '!=', self::SEQUENCE)->when($owner, fn ($q) => $q->where(fn ($w) => $w->whereNull('claimed_by')->orWhere('claimed_by', '!=', $owner)));
+        $q = DB::table(self::TABLE)->where('status', 'sending')->where('kind', '!=', self::SEQUENCE)
+            ->when(is_string($owner) && $owner !== '', fn ($q) => $q->where(fn ($w) => $w->whereNull('claimed_by')->orWhere('claimed_by', '!=', $owner)))
+            ->when(is_array($owner) && $owner, fn ($q) => $q->where(fn ($w) => $w->whereNull('claimed_by')->orWhereNotIn('claimed_by', $owner)))
+            ->when($repliesOnly, fn ($q) => $q->where('kind', 'chatbot'))->tap(fn ($q) => self::inPart($q, $part));
         $rows = ($limit ? $limit->cap($q) : $q)->get(); // sa sweep: may hangganan ng oras
         foreach ($rows as $row) {
             $back = fn () => DB::table(self::TABLE)->where('id', $row->id)->where('status', 'sending')->where('claimed_by', $row->claimed_by)
@@ -379,7 +387,8 @@ class BotcakeSendQueue
     /** Ang mga hakbang ng sweep, ang bawat SELECT sa loob ng $limit. */
     private static function sweepWithin(SweepLimit $limit, array &$out): void
     {
-        if (!BotcakeSendPool::alive(self::DEAD_POOL_SECONDS)) self::recover(null, $limit);
+        // Spec 384: with N reply pools, never what a live reply share holds (one reply pool: as before).
+        if (!BotcakeSendPool::alive(self::DEAD_POOL_SECONDS)) self::recover(BotcakeReplyPool::pools() > 1 ? BotcakeReplyPool::liveOwners(self::DEAD_POOL_SECONDS) : null, $limit);
 
         // Sa index (status, priority, id): ang pending na hindi sequence lang ang binabasa, hindi ang buong table.
         foreach ($limit->cap(self::on(self::STATUS_PRIORITY_INDEX)->where('status', 'pending')->where('priority', '<', self::SEQUENCE_PRIORITY)
@@ -554,6 +563,14 @@ class BotcakeSendQueue
         if ($part === null) return;
         [$n, $k] = [max(1, (int) $part[0]), (int) $part[1]];
         $q->whereRaw($q->getGrammar()->wrap($column) . ' % ' . $n . ' = ' . $k);
+    }
+
+    /** Spec 384: the rows of the pages of several shares ($parts = [N, [k, ...]]: page_id % N in k...), the rule of inPart. */
+    public static function inParts($q, array $parts, string $column = 'page_id'): void
+    {
+        $n = max(1, (int) $parts[0]);
+        $ks = implode(', ', array_map('intval', (array) $parts[1])) ?: '-1';
+        $q->whereRaw($q->getGrammar()->wrap($column) . ' % ' . $n . ' in (' . $ks . ')');
     }
 
     /** May sagot ba ng bot sa customer na hindi pa tapos (pending o sending) sa botcake:send-pool? Ang sequence ay naghihintay dito. */
