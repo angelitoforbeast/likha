@@ -211,12 +211,10 @@ return [
     'app/Http/Controllers/MacroGsheetController.php::cancelImport@MacroImportRun' => 'SAFE-WRITE: $this->ownRuns(...) company runs only',
     'app/Http/Controllers/MacroGsheetController.php::showImport@MacroImportRun' => 'SAFE-ROW: $this->ownRuns(...) company runs only',
     'app/Http/Controllers/MacroGsheetController.php::status@MacroImportRun' => 'SAFE-ROW: $this->ownRuns(...)->find(): another company\'s run 404',
-    'app/Http/Controllers/MacroOutputController.php::bulkUpdate@MacroOutput' => 'SAFE-WRITE: ids checked with OrderPages::scope (404 if any is another company\'s); PAGE values ensurePageName',
     'app/Http/Controllers/MacroOutputController.php::edit@macro_output' => 'SAFE-ROW: findOrFail then OrderPages::ensure(id, PAGE)',
     'app/Http/Controllers/MacroOutputController.php::index@macro_output' => 'SAFE-ROW: base = OrderPages::scope(MacroOutput,\'PAGE\') (flag is Schema::getColumnType)',
     'app/Services/SiteReads/Pages/Reports/OrderSummaryReport.php::build@from_jnts' => 'SAFE-ROW: existence check by waybills of the scoped records (moved from MacroOutputController::summary in spec 393)',
     'app/Http/Controllers/MacroOutputController.php::summary@macro_output' => 'SAFE-ROW: records = OrderPages::scope(MacroOutput,\'PAGE\')',
-    'app/Http/Controllers/MacroOutputController.php::validateAddresses@MacroOutput' => 'SAFE-WRITE: records OrderPages::scope\'d; updates only on those ids',
     'app/Http/Controllers/MacroOutputController.php::validateCheckerToFix@MacroOutput' => 'SAFE-WRITE: updates on ids from the OrderPages::scope\'d base',
     'app/Http/Controllers/MacroOutputController.php::validateCheckerToFix@macro_output' => 'SAFE-ROW: base = OrderPages::scope(MacroOutput,\'PAGE\') (flag is Schema::getColumnType)',
     'app/Http/Controllers/MacroOutputController.php::validateItems@MacroOutput' => 'SAFE-WRITE: records OrderPages::scope\'d; updates only on those ids',
@@ -562,4 +560,8 @@ return [
     'app/Support/ItemEditLog.php::write@ItemBaseKey' => 'SAFE-ROW: ItemBaseKey::key is string parsing',
     'app/Support/ItemEditLog.php::write@item_edit_logs' => 'SAFE-WRITE: insert through Company::table with Company::hostColumns() (L47)',
     'app/Support/NightRunSettings.php::read@setting' => 'SAFE-ROW: CompanySetting::many (per-company app_settings keys)',
+    // Spec 394: the Checker 1 edits moved from MacroOutputController into a service the web page and the gateway share.
+    'app/Services/Checker1/Checker1Edits.php::bulkUpdate@MacroOutput' => 'SAFE-WRITE: ids checked with OrderPages::scope (404 if any is another company\'s); PAGE values ensurePageName',
+    'app/Services/Checker1/Checker1Edits.php::validate@MacroOutput' => 'SAFE-WRITE: records OrderPages::scope\'d; updates only on those ids',
+    'app/Services/Checker1/Checker1Edits.php::updateField@MacroOutput' => 'SAFE-ROW: the record was found and OrderPages::ensure\'d by both callers (web updateField, gateway Checker1UpdateField); reads only its own ts_date',
 ];

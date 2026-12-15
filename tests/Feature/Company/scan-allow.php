@@ -60,7 +60,7 @@ return [
     'app/Http/Controllers/MacroExportController.php::buildQuery' => 'no read: chooses buildMacroQuery or buildJntQuery (both Company::scope)',
     'app/Http/Controllers/MacroExportController.php::index' => 'no read: the lists come from loadMacroDistinctValues / loadJnt* (Company::scope, per-company cache keys)',
     'app/Http/Controllers/MacroExportController.php::resolveTable' => 'no read: picks a table name from the fixed list (macro_output is the default name)',
-    'app/Http/Controllers/MacroOutputController.php::ordersChanged' => 'no read: names daily_page_primary_item only in a log text; the dates come from rows already kept to the company',
+    'app/Services/Checker1/Checker1Edits.php::ordersChanged' => 'no read: names daily_page_primary_item only in a log text; the dates come from rows already kept to the company',
     'app/Http/Controllers/MetaAdsController.php::callback' => 'no read: ad_accounts is a key of the new connection',
     'app/Http/Controllers/MetaAdsController.php::panel' => 'by row: the connections of Connections::all() (the current company\'s users); ad_accounts is their key, ads_manager_api_event an upload_logs type',
     'app/Http/Controllers/NightRunController.php::settings' => 'by row: NightRunSettings::save writes through AppSetting::set, which keys each night_* setting to the user\'s company (CompanySetting::writeKey); the test 368b/B/ReportScreensTest checks it',

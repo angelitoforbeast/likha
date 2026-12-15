@@ -311,51 +311,14 @@ class MacroCheckerController extends Controller
             // Auto-prune (>90 araw).
             self::pruneAllCompaniesLogs();
 
-            // Per-batch summary.
-            // Spec 381 L2: the batches, their pages and the single fixes of the viewer's company only.
-            $batches = Company::scope(DB::table('ai_checker_logs'), 'page')
-                ->whereNotNull('batch_id')
-                ->selectRaw("
-                    batch_id,
-                    MAX(user_name) AS user_name,
-                    MAX(batch_total) AS target,
-                    COUNT(*) AS processed,
-                    SUM(CASE WHEN outcome = 'fixed'   THEN 1 ELSE 0 END) AS fixed,
-                    SUM(CASE WHEN outcome = 'partial' THEN 1 ELSE 0 END) AS partial,
-                    SUM(CASE WHEN outcome = 'failed'  THEN 1 ELSE 0 END) AS failed,
-                    MIN(created_at) AS started_at,
-                    MAX(created_at) AS finished_at,
-                    AVG(duration_ms) AS avg_ms,
-                    SUM(duration_ms) AS total_ms
-                ")
-                ->groupBy('batch_id')
-                ->orderByDesc(DB::raw('MAX(created_at)'))
-                ->limit(100)
-                ->get();
-
-            // Distinct pages per batch (multi-page ang batch kapag walang PAGE filter).
-            // Engine-agnostic — hiwalay na query imbes na GROUP_CONCAT/STRING_AGG.
+            // Per-batch summary, the pages of each batch, and the recent single AI Fix entries (spec 394:
+            // AiCheckerLogs, the same queries the signed page read runs).
+            $batches = \App\Services\Checker1\AiCheckerLogs::batchesQuery()->get();
             $batchIds = $batches->pluck('batch_id')->filter()->all();
-            $pagesByBatch = [];
-            if (!empty($batchIds)) {
-                $pageRows = Company::scope(DB::table('ai_checker_logs'), 'page')
-                    ->whereIn('batch_id', $batchIds)
-                    ->whereNotNull('page')->where('page', '<>', '')
-                    ->select('batch_id', 'page')->distinct()->get();
-                foreach ($pageRows as $pr) {
-                    $pagesByBatch[$pr->batch_id][] = $pr->page;
-                }
-            }
-            foreach ($batches as $b) {
-                $b->pages = $pagesByBatch[$b->batch_id] ?? [];
-            }
+            $pagesQuery = \App\Services\Checker1\AiCheckerLogs::pagesQuery($batchIds);
+            \App\Services\Checker1\AiCheckerLogs::attachPages($batches, $pagesQuery ? $pagesQuery->get() : []);
 
-            // Recent single AI Fix entries.
-            $singles = Company::scope(DB::table('ai_checker_logs'), 'page')
-                ->whereNull('batch_id')
-                ->orderByDesc('id')
-                ->limit(200)
-                ->get();
+            $singles = \App\Services\Checker1\AiCheckerLogs::singlesQuery()->get();
         }
 
         return view('encoder.ai_checker_logs', [

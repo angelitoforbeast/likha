@@ -94,3 +94,8 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::post('/sign-on', 'signOn')->name('sign-on');
         Route::post('/sign-on/match', 'signOnMatch')->name('sign-on.match');
     });
+
+// Spec 394: the signed page writes for the bot (SiteWriteGuard: its own key FORBEAST_SITE_WRITES_KEY, nonce,
+// Idempotency-Key); off (404) unless app_settings site_writes.enabled = 1. Every method reaches the guard (405 but POST).
+Route::any('/gateway/site/writes/{action}', [\App\Http\Controllers\SiteWriteController::class, 'handle'])
+    ->where('action', '[a-z0-9][a-z0-9-]{0,63}')->middleware(\App\Http\Middleware\SiteWriteGuard::class)->name('site-write');

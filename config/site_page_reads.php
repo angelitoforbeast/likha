@@ -5,12 +5,18 @@ use App\Services\SiteReads\Pages;
 /*
  * Spec 393 (shared contract): the site pages the bot reads through GET /api/gateway/site/reads/page/{key}. Each class
  * implements App\Services\SiteReads\Pages\PageRead and mirrors one site menu page (its navPath()).
+ * Spec 398 (integration): one registry for the keys of specs 393 to 397.
  */
 return [
+    // Spec 393: order pages.
     'order-summary' => Pages\OrderSummaryRead::class,
     'pending-rate' => Pages\PendingRateRead::class,
     'encoding-timetable' => Pages\EncodingTimetableRead::class,
     'address-search' => Pages\AddressSearchRead::class,
     'purchases' => Pages\PurchasesRead::class,
     'macro-orders' => Pages\MacroOrdersRead::class,
+    // Spec 394: Checker 1.
+    'checker1' => Pages\Checker1\Checker1Read::class,
+    'checker1-idle-summary' => Pages\Checker1\Checker1IdleSummaryRead::class,
+    'checker1-ai-logs' => Pages\Checker1\Checker1AiLogsRead::class,
 ];

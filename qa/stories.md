@@ -7327,3 +7327,36 @@ Spec `docs/specs/393-order-page-reads.md`. Result `docs/specs/393-order-page-rea
 | S-393.2.2 | edge | The bot's 1,200 a minute across its people; the address bucket of reads naming a person is its own (1,200) | `…_the_actor_has_a_wide_cap_…` | 2026-12-16 pass |
 | S-393.2.3 | negative | 60 tries naming `site_user` with a wrong signature from one address, then 429 before any check, also for a good one; another address untouched; a signed read refused after the signature is not counted | `…_naming_site_user_buys_no_extra_tries_without_a_valid_signature` | 2026-12-16 pass |
 | S-393.2.4 | happy | Calls without `site_user` keep 60 per address and 30 per actor and don't block a person's reads; the existing limits tests pass unchanged | `…_calls_without_site_user_keep_todays_limits_…`, `SiteReadLimitsTest` | 2026-12-16 pass |
+
+## Slice 394 – The signed site write gateway, and Checker 1 for the bot
+
+Spec `docs/specs/394-write-gateway-checker1.md`. Result `docs/specs/394-write-gateway-checker1.result.md`. Tests in `tests/Feature/Checker1` (`WriteGuardTest`, `WriteActionsTest`, `PageReadsTest`, `Checker1WebPinTest`); each test signs with its own independent signer. Fixture: made-up orders on Shop L and Shop M, two checkers, AI Checker runs; switch `site_writes.enabled` on and a test write key in the tests only. "Last run" is the developer run on this branch.
+
+### S-394.1 The write guard
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-394.1.1 | happy | A good signature runs the action as the site user (the change and its log carry that person) | `WriteGuardTest::test_S_394_1_a_good_signature_runs_the_action_as_the_site_user` | 2026-12-16 pass |
+| S-394.1.2 | negative | Bad or expired signature, wrong key, wrong body hash, missing headers, unknown action, unknown or inactive actor, not POST, not JSON: refused, nothing written | `WriteGuardTest::test_S_394_1_bad_writes_are_refused_and_write_nothing` (data set) | 2026-12-16 pass |
+| S-394.1.3 | negative | A replayed nonce, and the switch off (or no key, or a key under 32 characters): refused | `WriteGuardTest::test_S_394_1_a_replayed_nonce_and_the_switch_off_are_refused` | 2026-12-16 pass |
+| S-394.1.4 | edge | The same Idempotency-Key twice: one effect, the same answer (`Idempotent-Replayed`); the same key with another body 422 | `WriteGuardTest::test_S_394_1_the_same_idempotency_key_twice_is_one_effect_and_the_same_answer` | 2026-12-16 pass |
+| S-394.1.5 | edge | More than 60 writes a minute for one site user: `slow_down` | `WriteGuardTest::test_S_394_1_writes_are_limited_per_site_user` | 2026-12-16 pass |
+
+### S-394.2 Checker 1 writes
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-394.2.1 | happy | update-field, bulk-update and validate give the same rows, logs, flags and staff events as the web page for the same input (the web page pinned before the move) | `WriteActionsTest::test_S_394_2_update_field_changes_the_row_and_audit_as_the_web_page`, `…bulk_update_changes_the_rows_and_audit_as_the_web_page`, `…validate_answers_and_flags_as_the_web_page`; `Checker1WebPinTest` (4) | 2026-12-16 pass |
+| S-394.2.2 | negative | A role the menu hides Checker 1 from: refused | `WriteActionsTest::test_S_394_2_a_role_the_menu_hides_checker_1_from_is_refused` | 2026-12-16 pass |
+| S-394.2.3 | negative | Another company's rows: refused, nothing written | `WriteActionsTest::test_S_394_2_another_companys_rows_are_refused` | 2026-12-16 pass |
+| S-394.2.4 | negative | Stale `updated_at`: 409 "This row was changed by someone else — reload." with the ids, nothing written | `WriteActionsTest::test_S_394_2_a_stale_row_is_refused_with_the_message` | 2026-12-16 pass |
+| S-394.2.5 | edge | A row with no `updated_at` takes null as its token; Validate hands back the new tokens so the next edit is not stale; a busy row writes nothing and the same key may be sent again | `WriteActionsTest::test_S_394_2_a_row_saved_without_updated_at_takes_null_as_its_token`, `…validate_hands_back_the_new_row_tokens_so_the_next_edit_is_not_stale`, `…a_busy_row_writes_nothing_and_the_same_key_may_be_sent_again` | 2026-12-16 pass |
+
+### S-394.3 Page reads
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-394.3.1 | happy | The grid read matches the site page's rows and counts for the made-up data (screenshot `docs/specs/394-site-checker1.png`, the bot's in Forbeast `docs/specs/097-checker1-desktop.png`) | `PageReadsTest::test_S_394_3_the_grid_matches_the_site_page` | 2026-12-16 pass |
+| S-394.3.2 | edge | The grid pages (50 a page) and leaves out what the role does not see | `PageReadsTest::test_S_394_3_the_grid_pages_and_hides_what_the_role_does_not_see` | 2026-12-16 pass |
+| S-394.3.3 | negative | No `site_user`, a role without the page, unknown key 404 `not_found`, unknown filter 422 | `PageReadsTest::test_S_394_3_refusals` | 2026-12-16 pass |
+| S-394.3.4 | happy | Idle Summary and AI Checker Logs reads match the site pages; the AI logs read never prunes | `PageReadsTest::test_S_394_3_idle_summary_matches_the_site_page`, `…ai_checker_logs_match_the_site_page_and_never_prune` | 2026-12-16 pass |

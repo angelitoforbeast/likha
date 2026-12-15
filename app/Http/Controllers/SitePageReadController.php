@@ -99,6 +99,8 @@ class SitePageReadController extends Controller
             $data[$list] = array_slice($data[$list], 0, $maxRows);
             $capped = true;
         }
+        // Spec 398: a read that stops on its own source cap (394's idle summary) says so in data.capped.
+        if (($data['capped'] ?? null) === true) $capped = true;
         $rows = $list !== null && is_array($data[$list]) ? count($data[$list]) : 0;
         try {
             $json = json_encode(['key' => $key, 'built_at' => now('Asia/Manila')->format('Y-m-d\TH:i:sP'), 'data' => $data,
