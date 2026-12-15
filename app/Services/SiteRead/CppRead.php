@@ -16,7 +16,7 @@ use Illuminate\Database\QueryException;
  * their cap + 1 rows, and both share one 3 s limit, set on each statement alone. Over a cap: too_large; over the time:
  * too_slow. Never a partial table.
  *
- * Page scope (360): the listed Page ids are mapped to their names (BotcakeChat::pageMap, as Replies and Results show
+ * Page scope (360): the listed Page ids are mapped to their names (BotcakeChat::pickerPages: the company's pages, as Replies and Results show
  * them) and only those pages' rows are kept; the totals are summed from the kept rows only. An id with no page is
  * ignored. The matrix is already the current company's (Company::scope in buildData), and SiteReadGuard runs the read
  * as the signing company.
@@ -77,10 +77,11 @@ final class CppRead
     /** @param array<int, string> $pages */
     private static function scoped(array $matrix, array $pages): array
     {
-        $names = BotcakeChat::pageMap();
+        // The current company's pages only (name => page id), so a listed id never names another company's page.
+        $listed = array_flip(array_map('strval', $pages));
         $want = [];
-        foreach ($pages as $id) {
-            if (isset($names[$id])) $want[self::key($names[$id])] = true;
+        foreach (BotcakeChat::pickerPages() as $name => $id) {
+            if (isset($listed[(string) $id])) $want[self::key($name)] = true;
         }
 
         return array_filter($matrix, fn ($page) => isset($want[self::key($page)]), ARRAY_FILTER_USE_KEY);

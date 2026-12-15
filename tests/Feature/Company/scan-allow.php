@@ -35,6 +35,8 @@ return [
     'app/Http/Controllers/AdsManagerCampaignsController.php::idsIn' => 'by row: the distinct ids of an already scoped reports query',
     'app/Http/Controllers/AdsManagerCampaignsController.php::videoRatesSql' => 'no read: SQL text of the video rates',
     'app/Http/Controllers/AdsManagerReportController.php::store' => 'no read: ads_manager_reports is an upload_logs type and a storage folder; the job keeps the uploader\'s company pages',
+    'app/Services/SiteRead/CppRead.php::scoped' => 'company model: BotcakeChat::pickerPages, the current company\'s pages only (368c #22), maps the listed Page ids to names; it keeps rows of the already scoped matrix only (spec 388)',
+    'app/Services/SiteRead/CppRead.php::rows' => 'by row: runs only the statements CPPController::buildData built through Company::scope and OrderPages::scope (spec 388), with a row cap and a time limit added',
     'app/Http/Controllers/CPPController.php::daysRunning' => 'by row: only the pages of the company\'s CPP matrix are returned',
     'app/Http/Controllers/ChatbotInboxController.php::fieldKeys' => 'by row: one page id of the inbox call, checked by ChatbotInboxController::target (Company::ensurePage, 404 for another company)',
     'app/Http/Controllers/ChatbotTabsController.php::testReset' => 'by row: the test customer of one page, from testPage() (Company::ensurePage, 404 for another company)',
