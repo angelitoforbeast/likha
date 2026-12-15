@@ -42,13 +42,16 @@ final class RetrieveExportRead implements PageRead
     public function read(array $params, User $siteUser): array
     {
         $f = RetrieveFilters::settle($this->report, $params);
+        // The company's own address (Company::url, the default company's is the app's); none set: no link.
+        $base = Company::url(Company::current());
+        if ($base === '') throw new PageReadRefused('unavailable');
         $token = bin2hex(random_bytes(32));
         $expires = now()->addSeconds(self::TTL);
         Cache::put(self::CACHE_PREFIX . $token, ['company' => Company::current(), 'user' => (int) $siteUser->getKey(), 'nav' => $this->navPath(),
             'filters' => $f], $expires);
 
         return ['rows' => 0, 'data' => [
-            'url' => rtrim(Company::url(Company::current()) ?: (string) config('app.url'), '/') . '/api/gateway/site/exports/' . $token,
+            'url' => $base . '/api/gateway/site/exports/' . $token,
             'expires_at' => $expires->copy()->setTimezone('Asia/Manila')->format('Y-m-d\TH:i:sP'),
             'date_from' => $f['from'], 'date_to' => $f['to'],
         ]];
