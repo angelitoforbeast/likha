@@ -7212,3 +7212,61 @@ Spec `docs/specs/390-results-warm-timeout.md`. Result `docs/specs/390-results-wa
 | S-390.2 | negative | Every lookup statement is `where "page_id" = ? and "psid" in (…)`, with no OR and page_id named once in the where, at most 1000 psids. Likha reads only 1001, 1002 and the empty page id; Incepxion reads only 2001 and 2002. The page guard keeps, for every page id, exactly the rows `Company::scope(…, 'id')` keeps. Another company's page, or the unmapped page while two companies are active, reads nothing; with one company the unmapped page is read and the inactive company's page is not | `test_S_390_2_each_statement_is_one_page_and_its_psids_never_an_or_on_page_id`, `test_S_390_2_another_company_page_reads_nothing` | 2026-12-16 pass |
 | S-390.3 | happy | `ChatbotResults::warm()` on the chunked fixture builds "default" and "incepxion default", fails nothing, and each stored copy has unsubscribed counts | `test_S_390_3_the_warm_builds_both_company_copies_on_chunked_fixtures` | 2026-12-16 pass |
 | S-390.4 | happy | The existing Results, results-warm, Company and site-read Results tests pass unchanged (20 files, plus `CompanyScanTest`) | see the result | 2026-12-16 pass |
+
+## Slice 391 – Gmail sign-in on the site; each account's Gmail, company and org place on the accounts screen
+
+Spec `docs/specs/391-site-google-sign-in.md` (+ amendment 391-1, local: Integrations). Result `docs/specs/391-site-google-sign-in.result.md`. Tests in `tests/Feature/Google391/` (`test_<case>_…`). Google is faked (token endpoint and tokeninfo); hosts https://likhaaitech.com (Likha) and https://incepxion.pro (Incepxion, the server's company). "Last run" is the developer run of 2026-12-16 on this branch.
+
+### S-391.A Sign in with Google on /login
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-391.A.1 | negative | Either Google key empty: no "Sign in with Google" on /login (both hosts); `/auth/google/redirect`, `/callback`, `/link`, `/unlink` all 404; the password form unchanged | `GoogleButtonTest::test_A_1_not_configured_…` (2 hosts) | 2026-12-16 pass |
+| S-391.A.1 | happy | Both keys set: the button shows on both hosts; it sends the browser to Google with our client id, `redirect_uri` https://<host>/auth/google/callback, scope `openid email`, a 40-character state and nonce and an S256 PKCE challenge; no secret in the address. A Host that is not one of the app's: 404, no round trip | `GoogleButtonTest::test_A_1_configured_…` (2 hosts), `…_a_host_that_is_not_one_of_the_apps_…` | 2026-12-16 pass |
+| S-391.A.2 | happy | A linked Google subject signs in and lands on `/` like a password sign-in (staff: no remember cookie; CEO/Owner: the 30-day remember and its second cookie) | `GoogleSignInTest::test_A_2_a_linked_subject_…`, `…_a_ceo_gets_the_same_30_day_remember_…` | 2026-12-16 pass |
+| S-391.A.2 | happy | An unlinked account whose email equals the verified Gmail (any case) on this host's company is linked at its first Google sign-in (subject + Gmail kept, logged `first_sign_in`, masked); later sign-ins go by the subject | `GoogleSignInTest::test_A_2_an_unlinked_account_whose_email_is_the_gmail_…` | 2026-12-16 pass |
+| S-391.A.2 | negative | Unknown Gmail: "This Google account is not linked to an account here. Ask your CEO.", no account made, no link. An account linked to another Google account never links by its email | `…_an_unknown_gmail_is_refused_…`, `…_an_account_linked_to_another_google_account_…` | 2026-12-16 pass |
+| S-391.A.2 | negative | Deactivated account (by subject or by email): "This account is deactivated. Ask your CEO.", not linked | `…_a_deactivated_account_…` | 2026-12-16 pass |
+| S-391.A.2 | security | Incepxion's account on likhaaitech.com: refused and not linked (by email or by subject); on incepxion.pro it signs in. Both companies at one address: each signs in there. A company not active on this server: refused | `…_another_companys_account_…`, `…_both_companies_at_one_address_…`, `…_a_company_not_active_…` | 2026-12-16 pass |
+| S-391.A.2 | security | A state that doesn't match, no round trip, the callback on the other host, a used state, a state older than 10 minutes: refused before Google is asked. The PKCE verifier goes with the code; Google refusing the exchange signs no one in | `…_a_state_that_does_not_match_…`, `…_a_state_works_once`, `…_pkce_…` | 2026-12-16 pass |
+| S-391.A.2 | security | ID token with another audience or issuer, expired, another nonce, no subject, or tokeninfo refusing it: "Google sign-in did not work. Try again."; `email_verified` false: "Google did not confirm this Gmail address…" | `…_a_token_google_does_not_vouch_for_…` | 2026-12-16 pass |
+| S-391.A.2 | edge | Google's `error=access_denied`: back to /login "Google sign-in was cancelled." (no new round trip by itself). `next`/`redirect` in the callback are ignored: home or the page asked for on this site only | `…_google_cancelled_…`, `…_after_sign_in_only_a_page_of_this_site_…` | 2026-12-16 pass |
+| S-391.A.2 | security | IP allow-list: a Marketing person signed in with Google from an address not on the list gets 403 on `/profile`, from a listed one 200; a CEO is exempt (as after a password sign-in) | `…_the_ip_allow_list_applies_…` | 2026-12-16 pass |
+
+### S-391.B Gmail links
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-391.B.1 | happy | On `/profile` a person (signed in by password) clicks "Link Gmail", picks the Google account: linked (masked on the card, logged `own_link`), then signs in with Google. "Unlink" removes it (logged); Google sign-in with it is then refused | `ProfileGmailTest::test_B_1_a_person_links_…`, `…_unlinks_…` | 2026-12-16 pass |
+| S-391.B.1 | negative | A Google account linked to someone else: "This Google account is already linked to another account.", nothing changed. A link round trip finished by another signed-in person, or with an unconfirmed Gmail: refused. Guests: to /login | `…_already_linked_to_someone_else_…`, `…_only_for_the_person_who_started_it`, `…_an_unconfirmed_gmail_…`, `…_need_a_signed_in_person` | 2026-12-16 pass |
+| S-391.B.1 | edge | Keys not set: the card still shows the state (linked / waiting / not linked), no buttons | `…_without_the_keys_…` | 2026-12-16 pass |
+| S-391.B.2 | happy | A CEO sets "Sam.Personal@Gmail.com" for a staff member on `/owner/users`: stored lower case as pending, logged `manager_set` (actor, user, old/new masked, time). The staff member's first Google sign-in with it links (pending cleared, logged `first_sign_in`) | `PendingGmailTest::test_B_2_a_ceo_sets_a_pending_gmail_…` | 2026-12-16 pass |
+| S-391.B.2 | negative | With a pending Gmail set, any other Gmail is refused, the account's own email included. A Gmail another account uses (its email, linked or pending, any company) or a bad address: 422 with the message | `…_a_different_gmail_is_refused_…`, `…_a_gmail_another_account_uses_…` | 2026-12-16 pass |
+| S-391.B.2 | edge | Setting the Gmail already linked keeps the link; a new one replaces the link with a pending one; clearing removes link and pending (logged `manager_clear`). The Owner sets a CEO's; a CEO can't touch the Owner's (`owner_protected`); an Admin sets staff but not a CEO's (`ceo_protected`); Marketing - OIC: 404 | `…_a_new_gmail_replaces_a_link_…`, `…_who_may_set_whose_gmail` | 2026-12-16 pass |
+
+### S-391.C The accounts screen (`/owner/users`)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-391.C.1 | happy | The Owner/CEO sees each person of their company with role, Gmail state (masked), company, org level and team ("Team Leader · Team Glow") and a link to `/org-chart#box-<id>`; another company's people are not listed. With the identity switch off: no org links | `AccountsScreenTest::test_C_1_the_screen_shows_…`, `…_the_org_column_is_empty_…` | 2026-12-16 pass |
+| S-391.C.1 | happy | Owner and CEO edit name, email and role with the identity API's rules: `owner_protected`, `email_taken`, `invalid`; the role list offered is what the viewer may give | `…_the_owner_and_a_ceo_edit_…`, `…_the_edit_offers_only_the_roles_…` | 2026-12-16 pass |
+| S-391.C.1 | security | Another company's person (edit or Gmail): 404, the platform owner too; nothing changes | `…_another_companys_person_is_404_…` | 2026-12-16 pass |
+| S-391.C.1 | negative | Marketing - OIC, Marketing, Data Encoder: page, edit and Gmail 404. An Admin (switch on) edits staff, gets `ceo_protected` on a CEO and no Edit button on the CEO's row | `…_people_who_dont_manage_accounts_…` | 2026-12-16 pass |
+| S-391.C.2 | edge | Company is read-only with a note for everyone, the Owner included (moving is not safe here, see the result); a `company` sent with an edit is ignored | `…_test_C_2_company_is_read_only_…` | 2026-12-16 pass |
+
+### S-391.D The identity API
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-391.D.1 | happy | With `?gmail=1`, `users/{id}`, `users`, the sign-ins and every answer with `user` add a sibling `gmail` (`{state, address}` masked; for `users` one per id). `user` keeps exactly its eight fields | `IdentityGmailTest::test_D_1_users_and_users_id_with_gmail_1_…`, `…_the_bots_sign_in_google_…` | 2026-12-16 pass |
+| S-391.D.1 | edge | Without it every answer is as in 379 (`['user']`, `['users','next_page']`); a pending Gmail is not `google_linked`. The 379, 385 and 389 tests run unchanged | `…_without_gmail_1_…`, `tests/Feature/SiteIdentity`, `Owner385`, `Org389` | 2026-12-16 pass |
+| S-391.D.1 | happy | `POST users/{id}/google` keeps the sent Gmail (lower case), clears a pending one and is logged (`api_link`); `DELETE` is logged (`api_unlink`) | `…_a_link_through_the_api_…` | 2026-12-16 pass |
+
+### S-391.E Integrations (amendment 391-1)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-391.E.1 | happy | The CEO (or Owner) opens `/owner/integrations`: their company's Pages with "answered by" and each gateway's state (Connected / Token failing / No webhook / Not connected) and last test line; no token, token part or webhook secret anywhere in the page | `IntegrationsTest::test_E_1_the_ceo_sees_…` | 2026-12-16 pass |
+| S-391.E.1 | security | The other company's Owner sees only their own Pages | `…_the_other_companys_owner_…` | 2026-12-16 pass |
+| S-391.E.1 | edge | "Connect or reconnect Facebook" only with an https FORBEAST_CONNECT_URL, opening it in a new tab (`noopener`) | `…_the_connect_button_…` | 2026-12-16 pass |
+| S-391.E.1 | negative | Admin, OICs and staff: 404; guests to /login. The link on `/owner/users` shows for the Owner and CEO only | `…_only_the_owner_and_the_ceo_open_it` | 2026-12-16 pass |
