@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\Schema;
  */
 class StaffLoginActivity
 {
+    /** Spec 392: a request attribute naming where the login came from (`incepxionbot`), kept in staff_events.source. */
+    public const SOURCE = 'staff_login_source';
+
     public function recordLogin(Login $event): void
     {
         $userId = (int) $event->user->getAuthIdentifier();
@@ -34,7 +37,8 @@ class StaffLoginActivity
         }
         $attributes->set($key, true);
 
-        StaffEvents::record($userId, 'login', request()->getMethod());
+        $source = $attributes->get(self::SOURCE);
+        StaffEvents::record($userId, 'login', request()->getMethod(), source: is_string($source) ? $source : null);
     }
 
     public function recordLogout(Logout $event): void

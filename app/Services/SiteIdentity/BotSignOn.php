@@ -44,7 +44,8 @@ final class BotSignOn
     public static function issue(Actor $actor): array
     {
         $ticket = bin2hex(random_bytes(32));
-        Cache::put(self::key($ticket), ['user' => $actor->id, 'company' => $actor->company, 'issued_at' => now()->getTimestamp()], self::TTL);
+        // Kept a second past TTL: the issued time decides (60 s pass, 61 s do not), not the store's own expiry.
+        Cache::put(self::key($ticket), ['user' => $actor->id, 'company' => $actor->company, 'issued_at' => now()->getTimestamp()], self::TTL + 1);
         Log::info('bot sign-on ticket issued', ['user_id' => $actor->id, 'company' => $actor->company]);
 
         return ['ticket' => $ticket, 'expires_in' => self::TTL];

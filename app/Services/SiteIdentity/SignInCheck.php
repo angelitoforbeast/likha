@@ -98,8 +98,8 @@ final class SignInCheck
         return People::shape($row);
     }
 
-    /** AllowedIpMiddleware's rule, for the person's IP sent by the bot: CEO exempt (exact role, as there). */
-    private static function ipAllowed(int $id, ?string $role, string $ip): bool
+    /** AllowedIpMiddleware's rule for a person and an IP (the one the bot sends, or the browser's at the spec 392 sign-on): CEO and Owner exempt. */
+    public static function ipAllowed(int $id, ?string $role, string $ip): bool
     {
         if (\App\Support\AccountRoles::isCeoOrOwner($role)) return true;
         if (app()->environment('local')) return true;
