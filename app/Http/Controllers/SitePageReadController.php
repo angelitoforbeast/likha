@@ -36,7 +36,8 @@ class SitePageReadController extends Controller
 {
     public const MAX_ROWS = 2000;
     public const LIMIT_MS = 4000;
-    public const KEY = '/^[a-z0-9][a-z0-9-]{0,63}$/D';
+    /** Spec 398: hyphens (keys of 393 to 395, 397) or underscores (396's keys). */
+    public const KEY = '/^[a-z0-9][a-z0-9_-]{0,63}$/D';
 
     public function show(Request $request, string $key): Response
     {
@@ -98,7 +99,10 @@ class SitePageReadController extends Controller
     public static function answer(string $key, array $data, int $maxRows, string|false|null $rowsKey = false): Response
     {
         $status = ($data['_status'] ?? null) === 202 ? 202 : 200;
-        unset($data['_status']);
+        // Spec 398: a read that counts its own rows (spec 396: nested lists) sends the count as data._rows.
+        $ownRows = isset($data['_rows']) && is_int($data['_rows']) ? max(0, $data['_rows']) : null;
+        $ownCapped = ($data['_capped'] ?? null) === true;
+        unset($data['_status'], $data['_rows'], $data['_capped']);
         $list = $rowsKey !== false ? ($rowsKey !== null && array_key_exists($rowsKey, $data) ? $rowsKey : null)
             : (array_key_exists('rows', $data) ? 'rows' : (array_key_exists('results', $data) ? 'results' : null));
         $capped = false;
@@ -107,8 +111,8 @@ class SitePageReadController extends Controller
             $capped = true;
         }
         // Spec 398: a read that stops on its own source cap (394's idle summary) says so in data.capped.
-        if (($data['capped'] ?? null) === true) $capped = true;
-        $rows = $list !== null && is_array($data[$list]) ? count($data[$list]) : 0;
+        if (($data['capped'] ?? null) === true || $ownCapped) $capped = true;
+        $rows = $ownRows ?? ($list !== null && is_array($data[$list]) ? count($data[$list]) : 0);
         try {
             $json = json_encode(['key' => $key, 'built_at' => now('Asia/Manila')->format('Y-m-d\TH:i:sP'), 'data' => $data,
                 'meta' => ['rows' => $rows, 'capped' => $capped]], SiteReadResponse::FLAGS | JSON_PRESERVE_ZERO_FRACTION);

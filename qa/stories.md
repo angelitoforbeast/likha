@@ -7392,3 +7392,26 @@ Spec `docs/specs/395-marketing-summary-read.md`. Result `docs/specs/395-marketin
 | S-395.3.2 | negative | A read that took longer than its limit is 503 `too_slow`, never sent | `test_S_395_3_a_read_over_its_time_limit_is_refused_never_sent` | 2026-12-16 pass |
 | S-395.3.3 | edge | Every key's limit is at most 15 s and its cap set; ranges are bounded (92 days; breakdown 14; daily 7) | `test_S_395_3_every_key_has_its_own_limit_and_cap_within_the_contract`, `test_S_395_3_the_breakdown_reads_up_to_14_days` | 2026-12-16 pass |
 | S-395.3.4 | happy | Timing on live-sized made-up data (MySQL 8.0.42): table in the result | `MarketingSummaryPerfTest` (by hand, `PERF_395=1`) | 2026-12-16 run |
+
+## Slice 396 – Marketing read pages for the bot (site side)
+
+Spec `docs/specs/396-marketing-reads.md`. Result `docs/specs/396-marketing-reads.result.md`. Tests in `tests/Feature/SiteRead/Pages/` (made-up data in `MarketingPagesTestCase`, pins in `tests/Fixtures/396-pins`). Bot side: Forbeast slice 099. "Last run" is the developer run on this branch.
+
+### S-396.1 Each key returns the page's own rows and totals, for allowed people only
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-396.1.a | happy | The site pages (daily output today and Dec 4, timeline buckets/hourly/hourly totals, Retrieve and its export) answer byte-equal to the base code's answers | `MarketingPagesPinTest::test_S_396_1_the_site_page_answers_exactly_as_before` | 2026-12-16 pass |
+| S-396.1.b | happy | Each key's data equals the page's own data for the same made-up data and filters: daily output (D, D-1, 14 days, lists in order), timeline grid, hourly, hourly totals, Retrieve rows, totals, paging and newest-first order | `MarketingPageReadsTest::test_S_396_1_ads_daily_output_*`, `…_timeline_buckets_…`, `…_hourly_and_hourly_totals_…`, `…_retrieve_*` | 2026-12-16 pass |
+| S-396.1.c | negative | A role whose site menu hides the page, an inactive person, a `*` actor, no `site_user`: refused; the timeline keeps the page's Marketing/CEO rule even when the menu shows CPP | `MarketingPageReadsTest::test_S_396_1_a_role_whose_menu_hides_…`, `…_keeps_the_pages_own_marketing_rule_…`, `…_a_star_actor_reads_no_page` | 2026-12-16 pass |
+| S-396.1.d | negative | Two companies: each reads only its own pages; a person of the other company is refused; the daily output main items come from the read person's company | `MarketingPageCompaniesTest::test_S_396_1_*`, `OwnRosterScreensTest::test_396_a_signed_read_takes_the_main_item_of_the_read_person_s_company` | 2026-12-16 pass |
+| S-396.1.e | negative | Wrong or extra input: 422 before any read; the signature covers the key (a read signed for one key cannot read another); unknown key 404 `not_found` | `MarketingPageReadsTest::test_S_396_1_wrong_input_…`, `…_the_signature_covers_the_key` | 2026-12-16 pass |
+| S-396.1.f | edge | Over a row cap: `too_large`, never part of a list; a statement past the time left: `too_slow` | `MarketingPageReadsTest::test_S_396_1_too_many_rows_…`, `…_a_read_past_its_time_is_too_slow` | 2026-12-16 pass |
+
+### S-396.2 Retrieve export
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-396.2.a | happy | The export read answers a one-time site URL; the URL answers the site export's own JSON for the same filters, with the chat text | `RetrieveExportTest::test_S_396_2_the_url_answers_the_sites_own_export_…`, `…_the_export_has_the_rows_with_their_chat_text` | 2026-12-16 pass |
+| S-396.2.b | negative | The URL works once and for 120 s only; a person made inactive before the download gets nothing; a role whose menu hides Retrieve gets no link; the link keeps its company | `RetrieveExportTest::test_S_396_2_the_url_works_once_…`, `…_a_person_made_inactive_…`, `…_a_role_whose_menu_hides_retrieve_…`, `MarketingPageCompaniesTest::test_S_396_2_the_export_link_keeps_its_company` | 2026-12-16 pass |
+| S-396.2.c | edge | An export query over its 20 s limit answers `too_slow` and nothing else | `RetrieveExportTest::test_S_396_2_an_export_query_over_its_time_limit_…` | 2026-12-16 pass |

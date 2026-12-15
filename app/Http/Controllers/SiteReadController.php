@@ -151,6 +151,25 @@ class SiteReadController extends Controller
         return SiteReadResponse::ok($ctx['site'], ['from' => $from, 'to' => $to, 'item' => $item] + $data);
     }
 
+    /**
+     * The signed site user of a page read when they may read it: an active person of the read's company, whose role's
+     * menu shows $navPath, with pages (spec 389: someone in a team with no pages sees none). Null: refused.
+     * Spec 398: page reads are SitePageReadController's (spec 393); this stays for the Retrieve export link (spec 396).
+     */
+    public static function pagePerson(string $raw, string $navPath): ?\App\Models\User
+    {
+        $co = \App\Support\Company::current();
+        $person = \App\Services\SiteIdentity\People::find($co, $raw);
+        if ($person === null || \App\Services\SiteIdentity\People::inactive($person['profile']?->status)) return null;
+        $user = \App\Models\User::with('employeeProfile')->find((int) $raw);
+        if ($user === null) return null;
+        $role = preg_replace('/\s+/u', ' ', trim((string) ($user->employeeProfile?->role ?? $user->role ?? '')));
+        if (!\App\Support\NavAccess::allows($role, $navPath)) return null;
+        if (\App\Support\OrgChart\TeamPages::visibleIds((int) $raw, $co) === []) return null;
+
+        return $user;
+    }
+
     public function nav(Request $request, NavRead $nav): Response
     {
         $ctx = $request->attributes->get('site_read');

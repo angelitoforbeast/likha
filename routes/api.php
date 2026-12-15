@@ -46,6 +46,12 @@ Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGu
     Route::any('/page/{key}', [\App\Http\Controllers\SitePageReadController::class, 'show'])->where('key', '[^/]+')->name('site-read.page');
 });
 
+// Spec 396: the one-time download of a Retrieve export, made by the signed `retrieve_export` page read. The 64-hex token
+// is the only key (120 s, once, the person checked again); no cookies. CORS is the API's own (any origin, never
+// credentials): the bot's browser fetches it directly, so the rows never pass through the bot.
+Route::get('/gateway/site/exports/{token}', [\App\Http\Controllers\SiteExportController::class, 'show'])
+    ->where('token', '[0-9a-f]{64}')->middleware('throttle:30,1,site-exports')->name('site-export.show');
+
 // Read-only feed ng kusang lipat ng provider ng chatbot, para sa assistant ng owner (header X-CHATBOT-EVENTS-KEY, sariling key).
 Route::get('/chatbot/provider-events', [\App\Http\Controllers\ChatbotProviderEventsController::class, 'index'])->middleware('throttle:30,1,chatbot-provider-events');
 Route::get('/chatbot/health', [\App\Http\Controllers\ChatbotHealthController::class, 'json'])->middleware('throttle:30,1,chatbot-health');

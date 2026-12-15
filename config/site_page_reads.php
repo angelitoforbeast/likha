@@ -26,4 +26,11 @@ return [
     'marketing-summary-breakdown' => Pages\MarketingSummary\Breakdown::class,
     'marketing-summary-daily' => Pages\MarketingSummary\Daily::class,
     'marketing-summary-edit-logs' => Pages\MarketingSummary\EditLogs::class,
+    // Spec 396: the marketing pages (their keys use underscores, as built).
+    'ads_daily_output' => Pages\AdsDailyOutputRead::class,
+    'cpp_timeline' => Pages\CppTimelineRead::class,
+    'cpp_hourly' => Pages\CppHourlyRead::class,
+    'cpp_hourly_totals' => Pages\CppHourlyTotalsRead::class,
+    'retrieve' => Pages\RetrieveRead::class,
+    'retrieve_export' => Pages\RetrieveExportRead::class,
 ];

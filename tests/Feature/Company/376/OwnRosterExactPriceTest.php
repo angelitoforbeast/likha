@@ -63,7 +63,7 @@ class OwnRosterExactPriceTest extends SliceCTestCase
             $base + ['promo' => 'P91', 'mode_cod_int' => 91] + \App\Models\PageItemSetting::hostColumns('incepxion'),
             ['promo' => 'LIKHA91', 'mode_cod_int' => 91, 'effective_date' => '2026-11-20', 'host_scope' => null] + $base, // likha: the server's own company (NULL)
         ]);
-        $c = app(\App\Http\Controllers\AdsDailyOutputController::class);
+        $c = app(\App\Services\AdsManager\DailyOutputReport::class);
         $call = fn (string $m, array $args) => (new \ReflectionMethod($c, $m))->invokeArgs($c, $args);
         $settingCods = $primaryCods = null;
         $ctx = [
