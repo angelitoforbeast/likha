@@ -1,0 +1,1734 @@
+{
+    "CEO /ads_manager/cpp?start=2026-12-01&end=2026-12-07": {
+        "status": 200,
+        "view": {
+            "matrix": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "cpp": 40.17,
+                        "orders": 3,
+                        "cpm": 10.04,
+                        "cpi": 35.44,
+                        "spent": 120.5,
+                        "item_names": [
+                            "Tripod",
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            },
+                            {
+                                "i": "Ring Light",
+                                "c": "699.00",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499",
+                            "₱699.00"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 2
+                    },
+                    "2026-12-02": {
+                        "cpp": 80.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 80.0,
+                        "item_names": [
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Ring Light",
+                                "c": "699",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "699"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    },
+                    "2026-12-05": {
+                        "cpp": null,
+                        "orders": 0,
+                        "cpm": 0.0,
+                        "cpi": 0.0,
+                        "spent": 0.0,
+                        "item_names": [],
+                        "item_pairs": [],
+                        "cods": [],
+                        "tcpr_fail": 0,
+                        "proceed": 0
+                    },
+                    "2026-12-06": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "cpp": 37.5,
+                        "orders": 2,
+                        "cpm": 10.71,
+                        "cpi": 32.61,
+                        "spent": 75.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "cpp": 99.99,
+                        "orders": 1,
+                        "cpm": 11.11,
+                        "cpi": 22.22,
+                        "spent": 99.99,
+                        "item_names": [
+                            "Fan"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Fan",
+                                "c": "899",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "899"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 0
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Mug"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Mug",
+                                "c": "199",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "199"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "cpp": 150.13,
+                        "orders": 2,
+                        "cpm": 10.01,
+                        "cpi": 25.02,
+                        "spent": 300.25,
+                        "item_names": [
+                            "Lamp"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Lamp",
+                                "c": "350",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "350"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                }
+            },
+            "allDates": [
+                "2026-12-01",
+                "2026-12-02",
+                "2026-12-03",
+                "2026-12-04",
+                "2026-12-05",
+                "2026-12-06",
+                "2026-12-07"
+            ],
+            "start": "2026-12-01",
+            "end": "2026-12-07",
+            "selectedPages": [],
+            "adGroupRows": {
+                "Shop Ad": [
+                    {
+                        "label": "Not in a group",
+                        "kind": "nogroup",
+                        "cells": {
+                            "2026-12-04": {
+                                "cpp": 37.5,
+                                "orders": 2,
+                                "cpm": 10.71,
+                                "cpi": 32.61,
+                                "spent": 75.0,
+                                "item_names": [
+                                    "Tripod"
+                                ],
+                                "item_pairs": [
+                                    {
+                                        "i": "Tripod",
+                                        "c": "499",
+                                        "n": 2
+                                    }
+                                ],
+                                "cods": [
+                                    "499"
+                                ],
+                                "tcpr_fail": 0,
+                                "proceed": 2
+                            }
+                        }
+                    }
+                ]
+            },
+            "freshness": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "ads": "2026-12-01 21:10",
+                        "order": "2026-12-01 11:00"
+                    },
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 13:05"
+                    },
+                    "2026-12-05": {
+                        "ads": "2026-12-05 21:10",
+                        "order": null
+                    },
+                    "2026-12-06": {
+                        "ads": null,
+                        "order": "2026-12-06 18:30"
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 08:30"
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "ads": "2026-12-03 21:10",
+                        "order": "2026-12-03 20:45"
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "ads": "2026-12-04 21:10",
+                        "order": "2026-12-04 12:30"
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "ads": null,
+                        "order": "2026-12-03 07:00"
+                    }
+                }
+            },
+            "daysRunning": [],
+            "pageLinks": {
+                "Shop A": "http://localhost/ads_manager/cpp?pages=Shop%20A&start=2026-12-01&end=2026-12-07",
+                "Shop Ad": "http://localhost/ads_manager/cpp?pages=Shop%20Ad&start=2026-12-01&end=2026-12-07",
+                "Shop B": "http://localhost/ads_manager/cpp?pages=Shop%20B&start=2026-12-01&end=2026-12-07",
+                "Shop C": "http://localhost/ads_manager/cpp?pages=Shop%20C&start=2026-12-01&end=2026-12-07",
+                "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
+            }
+        },
+        "html_sha256": "2da4676671d0b8d1cc326aa8357533bd8eb329c034aeabb4482b962f5e39900d"
+    },
+    "CEO /ads_manager/cpp?start=2026-12-07&end=2026-12-01&pages=Shop%20A": {
+        "status": 200,
+        "view": {
+            "matrix": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "cpp": 40.17,
+                        "orders": 3,
+                        "cpm": 10.04,
+                        "cpi": 35.44,
+                        "spent": 120.5,
+                        "item_names": [
+                            "Tripod",
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            },
+                            {
+                                "i": "Ring Light",
+                                "c": "699.00",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499",
+                            "₱699.00"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 2
+                    },
+                    "2026-12-02": {
+                        "cpp": 80.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 80.0,
+                        "item_names": [
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Ring Light",
+                                "c": "699",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "699"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    },
+                    "2026-12-05": {
+                        "cpp": null,
+                        "orders": 0,
+                        "cpm": 0.0,
+                        "cpi": 0.0,
+                        "spent": 0.0,
+                        "item_names": [],
+                        "item_pairs": [],
+                        "cods": [],
+                        "tcpr_fail": 0,
+                        "proceed": 0
+                    },
+                    "2026-12-06": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "cpp": 37.5,
+                        "orders": 2,
+                        "cpm": 10.71,
+                        "cpi": 32.61,
+                        "spent": 75.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "cpp": 99.99,
+                        "orders": 1,
+                        "cpm": 11.11,
+                        "cpi": 22.22,
+                        "spent": 99.99,
+                        "item_names": [
+                            "Fan"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Fan",
+                                "c": "899",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "899"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 0
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Mug"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Mug",
+                                "c": "199",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "199"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "cpp": 150.13,
+                        "orders": 2,
+                        "cpm": 10.01,
+                        "cpi": 25.02,
+                        "spent": 300.25,
+                        "item_names": [
+                            "Lamp"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Lamp",
+                                "c": "350",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "350"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                }
+            },
+            "allDates": [
+                "2026-12-01",
+                "2026-12-02",
+                "2026-12-03",
+                "2026-12-04",
+                "2026-12-05",
+                "2026-12-06",
+                "2026-12-07"
+            ],
+            "start": "2026-12-01",
+            "end": "2026-12-07",
+            "selectedPages": [
+                "Shop A"
+            ],
+            "adGroupRows": {
+                "Shop Ad": [
+                    {
+                        "label": "Not in a group",
+                        "kind": "nogroup",
+                        "cells": {
+                            "2026-12-04": {
+                                "cpp": 37.5,
+                                "orders": 2,
+                                "cpm": 10.71,
+                                "cpi": 32.61,
+                                "spent": 75.0,
+                                "item_names": [
+                                    "Tripod"
+                                ],
+                                "item_pairs": [
+                                    {
+                                        "i": "Tripod",
+                                        "c": "499",
+                                        "n": 2
+                                    }
+                                ],
+                                "cods": [
+                                    "499"
+                                ],
+                                "tcpr_fail": 0,
+                                "proceed": 2
+                            }
+                        }
+                    }
+                ]
+            },
+            "freshness": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "ads": "2026-12-01 21:10",
+                        "order": "2026-12-01 11:00"
+                    },
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 13:05"
+                    },
+                    "2026-12-05": {
+                        "ads": "2026-12-05 21:10",
+                        "order": null
+                    },
+                    "2026-12-06": {
+                        "ads": null,
+                        "order": "2026-12-06 18:30"
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 08:30"
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "ads": "2026-12-03 21:10",
+                        "order": "2026-12-03 20:45"
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "ads": "2026-12-04 21:10",
+                        "order": "2026-12-04 12:30"
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "ads": null,
+                        "order": "2026-12-03 07:00"
+                    }
+                }
+            },
+            "daysRunning": [],
+            "pageLinks": {
+                "Shop A": "http://localhost/ads_manager/cpp?pages=Shop%20A&start=2026-12-01&end=2026-12-07",
+                "Shop Ad": "http://localhost/ads_manager/cpp?pages=Shop%20Ad&start=2026-12-01&end=2026-12-07",
+                "Shop B": "http://localhost/ads_manager/cpp?pages=Shop%20B&start=2026-12-01&end=2026-12-07",
+                "Shop C": "http://localhost/ads_manager/cpp?pages=Shop%20C&start=2026-12-01&end=2026-12-07",
+                "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
+            }
+        },
+        "html_sha256": "dd3d0657f8d06e979b74676ad5868532048dea7eb72dd1374e22751c76c7fe5a"
+    },
+    "CEO /ads_manager/cpp": {
+        "status": 200,
+        "view": {
+            "matrix": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "cpp": 40.17,
+                        "orders": 3,
+                        "cpm": 10.04,
+                        "cpi": 35.44,
+                        "spent": 120.5,
+                        "item_names": [
+                            "Tripod",
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            },
+                            {
+                                "i": "Ring Light",
+                                "c": "699.00",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499",
+                            "₱699.00"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 2
+                    },
+                    "2026-12-02": {
+                        "cpp": 80.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 80.0,
+                        "item_names": [
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Ring Light",
+                                "c": "699",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "699"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    },
+                    "2026-12-05": {
+                        "cpp": null,
+                        "orders": 0,
+                        "cpm": 0.0,
+                        "cpi": 0.0,
+                        "spent": 0.0,
+                        "item_names": [],
+                        "item_pairs": [],
+                        "cods": [],
+                        "tcpr_fail": 0,
+                        "proceed": 0
+                    },
+                    "2026-12-06": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "cpp": 37.5,
+                        "orders": 2,
+                        "cpm": 10.71,
+                        "cpi": 32.61,
+                        "spent": 75.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "cpp": 99.99,
+                        "orders": 1,
+                        "cpm": 11.11,
+                        "cpi": 22.22,
+                        "spent": 99.99,
+                        "item_names": [
+                            "Fan"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Fan",
+                                "c": "899",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "899"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 0
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Mug"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Mug",
+                                "c": "199",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "199"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "cpp": 150.13,
+                        "orders": 2,
+                        "cpm": 10.01,
+                        "cpi": 25.02,
+                        "spent": 300.25,
+                        "item_names": [
+                            "Lamp"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Lamp",
+                                "c": "350",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "350"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                }
+            },
+            "allDates": [
+                "2026-12-01",
+                "2026-12-02",
+                "2026-12-03",
+                "2026-12-04",
+                "2026-12-05",
+                "2026-12-06",
+                "2026-12-07"
+            ],
+            "start": "2026-12-01",
+            "end": "2026-12-07",
+            "selectedPages": [],
+            "adGroupRows": {
+                "Shop Ad": [
+                    {
+                        "label": "Not in a group",
+                        "kind": "nogroup",
+                        "cells": {
+                            "2026-12-04": {
+                                "cpp": 37.5,
+                                "orders": 2,
+                                "cpm": 10.71,
+                                "cpi": 32.61,
+                                "spent": 75.0,
+                                "item_names": [
+                                    "Tripod"
+                                ],
+                                "item_pairs": [
+                                    {
+                                        "i": "Tripod",
+                                        "c": "499",
+                                        "n": 2
+                                    }
+                                ],
+                                "cods": [
+                                    "499"
+                                ],
+                                "tcpr_fail": 0,
+                                "proceed": 2
+                            }
+                        }
+                    }
+                ]
+            },
+            "freshness": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "ads": "2026-12-01 21:10",
+                        "order": "2026-12-01 11:00"
+                    },
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 13:05"
+                    },
+                    "2026-12-05": {
+                        "ads": "2026-12-05 21:10",
+                        "order": null
+                    },
+                    "2026-12-06": {
+                        "ads": null,
+                        "order": "2026-12-06 18:30"
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 08:30"
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "ads": "2026-12-03 21:10",
+                        "order": "2026-12-03 20:45"
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "ads": "2026-12-04 21:10",
+                        "order": "2026-12-04 12:30"
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "ads": null,
+                        "order": "2026-12-03 07:00"
+                    }
+                }
+            },
+            "daysRunning": [],
+            "pageLinks": {
+                "Shop A": "http://localhost/ads_manager/cpp?pages=Shop%20A&start=2026-12-01&end=2026-12-07",
+                "Shop Ad": "http://localhost/ads_manager/cpp?pages=Shop%20Ad&start=2026-12-01&end=2026-12-07",
+                "Shop B": "http://localhost/ads_manager/cpp?pages=Shop%20B&start=2026-12-01&end=2026-12-07",
+                "Shop C": "http://localhost/ads_manager/cpp?pages=Shop%20C&start=2026-12-01&end=2026-12-07",
+                "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
+            }
+        },
+        "html_sha256": "2da4676671d0b8d1cc326aa8357533bd8eb329c034aeabb4482b962f5e39900d"
+    },
+    "CEO /ads_manager/cpp/data?start=2026-12-01&end=2026-12-07": {
+        "status": 500
+    },
+    "Marketing /ads_manager/cpp?start=2026-12-01&end=2026-12-07": {
+        "status": 200,
+        "view": {
+            "matrix": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "cpp": 40.17,
+                        "orders": 3,
+                        "cpm": 10.04,
+                        "cpi": 35.44,
+                        "spent": 120.5,
+                        "item_names": [
+                            "Tripod",
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            },
+                            {
+                                "i": "Ring Light",
+                                "c": "699.00",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499",
+                            "₱699.00"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 2
+                    },
+                    "2026-12-02": {
+                        "cpp": 80.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 80.0,
+                        "item_names": [
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Ring Light",
+                                "c": "699",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "699"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    },
+                    "2026-12-05": {
+                        "cpp": null,
+                        "orders": 0,
+                        "cpm": 0.0,
+                        "cpi": 0.0,
+                        "spent": 0.0,
+                        "item_names": [],
+                        "item_pairs": [],
+                        "cods": [],
+                        "tcpr_fail": 0,
+                        "proceed": 0
+                    },
+                    "2026-12-06": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "cpp": 37.5,
+                        "orders": 2,
+                        "cpm": 10.71,
+                        "cpi": 32.61,
+                        "spent": 75.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "cpp": 99.99,
+                        "orders": 1,
+                        "cpm": 11.11,
+                        "cpi": 22.22,
+                        "spent": 99.99,
+                        "item_names": [
+                            "Fan"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Fan",
+                                "c": "899",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "899"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 0
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Mug"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Mug",
+                                "c": "199",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "199"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "cpp": 150.13,
+                        "orders": 2,
+                        "cpm": 10.01,
+                        "cpi": 25.02,
+                        "spent": 300.25,
+                        "item_names": [
+                            "Lamp"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Lamp",
+                                "c": "350",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "350"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                }
+            },
+            "allDates": [
+                "2026-12-01",
+                "2026-12-02",
+                "2026-12-03",
+                "2026-12-04",
+                "2026-12-05",
+                "2026-12-06",
+                "2026-12-07"
+            ],
+            "start": "2026-12-01",
+            "end": "2026-12-07",
+            "selectedPages": [],
+            "adGroupRows": {
+                "Shop Ad": [
+                    {
+                        "label": "Not in a group",
+                        "kind": "nogroup",
+                        "cells": {
+                            "2026-12-04": {
+                                "cpp": 37.5,
+                                "orders": 2,
+                                "cpm": 10.71,
+                                "cpi": 32.61,
+                                "spent": 75.0,
+                                "item_names": [
+                                    "Tripod"
+                                ],
+                                "item_pairs": [
+                                    {
+                                        "i": "Tripod",
+                                        "c": "499",
+                                        "n": 2
+                                    }
+                                ],
+                                "cods": [
+                                    "499"
+                                ],
+                                "tcpr_fail": 0,
+                                "proceed": 2
+                            }
+                        }
+                    }
+                ]
+            },
+            "freshness": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "ads": "2026-12-01 21:10",
+                        "order": "2026-12-01 11:00"
+                    },
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 13:05"
+                    },
+                    "2026-12-05": {
+                        "ads": "2026-12-05 21:10",
+                        "order": null
+                    },
+                    "2026-12-06": {
+                        "ads": null,
+                        "order": "2026-12-06 18:30"
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 08:30"
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "ads": "2026-12-03 21:10",
+                        "order": "2026-12-03 20:45"
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "ads": "2026-12-04 21:10",
+                        "order": "2026-12-04 12:30"
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "ads": null,
+                        "order": "2026-12-03 07:00"
+                    }
+                }
+            },
+            "daysRunning": [],
+            "pageLinks": {
+                "Shop A": "http://localhost/ads_manager/cpp?pages=Shop%20A&start=2026-12-01&end=2026-12-07",
+                "Shop Ad": "http://localhost/ads_manager/cpp?pages=Shop%20Ad&start=2026-12-01&end=2026-12-07",
+                "Shop B": "http://localhost/ads_manager/cpp?pages=Shop%20B&start=2026-12-01&end=2026-12-07",
+                "Shop C": "http://localhost/ads_manager/cpp?pages=Shop%20C&start=2026-12-01&end=2026-12-07",
+                "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
+            }
+        },
+        "html_sha256": "a0f851b9b9b8867d51c0232a9e7bfd77c2079af0d45cb45bbb3ca455ac4a0ef4"
+    },
+    "Marketing /ads_manager/cpp?start=2026-12-07&end=2026-12-01&pages=Shop%20A": {
+        "status": 200,
+        "view": {
+            "matrix": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "cpp": 40.17,
+                        "orders": 3,
+                        "cpm": 10.04,
+                        "cpi": 35.44,
+                        "spent": 120.5,
+                        "item_names": [
+                            "Tripod",
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            },
+                            {
+                                "i": "Ring Light",
+                                "c": "699.00",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499",
+                            "₱699.00"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 2
+                    },
+                    "2026-12-02": {
+                        "cpp": 80.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 80.0,
+                        "item_names": [
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Ring Light",
+                                "c": "699",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "699"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    },
+                    "2026-12-05": {
+                        "cpp": null,
+                        "orders": 0,
+                        "cpm": 0.0,
+                        "cpi": 0.0,
+                        "spent": 0.0,
+                        "item_names": [],
+                        "item_pairs": [],
+                        "cods": [],
+                        "tcpr_fail": 0,
+                        "proceed": 0
+                    },
+                    "2026-12-06": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "cpp": 37.5,
+                        "orders": 2,
+                        "cpm": 10.71,
+                        "cpi": 32.61,
+                        "spent": 75.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "cpp": 99.99,
+                        "orders": 1,
+                        "cpm": 11.11,
+                        "cpi": 22.22,
+                        "spent": 99.99,
+                        "item_names": [
+                            "Fan"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Fan",
+                                "c": "899",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "899"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 0
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Mug"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Mug",
+                                "c": "199",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "199"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "cpp": 150.13,
+                        "orders": 2,
+                        "cpm": 10.01,
+                        "cpi": 25.02,
+                        "spent": 300.25,
+                        "item_names": [
+                            "Lamp"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Lamp",
+                                "c": "350",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "350"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                }
+            },
+            "allDates": [
+                "2026-12-01",
+                "2026-12-02",
+                "2026-12-03",
+                "2026-12-04",
+                "2026-12-05",
+                "2026-12-06",
+                "2026-12-07"
+            ],
+            "start": "2026-12-01",
+            "end": "2026-12-07",
+            "selectedPages": [
+                "Shop A"
+            ],
+            "adGroupRows": {
+                "Shop Ad": [
+                    {
+                        "label": "Not in a group",
+                        "kind": "nogroup",
+                        "cells": {
+                            "2026-12-04": {
+                                "cpp": 37.5,
+                                "orders": 2,
+                                "cpm": 10.71,
+                                "cpi": 32.61,
+                                "spent": 75.0,
+                                "item_names": [
+                                    "Tripod"
+                                ],
+                                "item_pairs": [
+                                    {
+                                        "i": "Tripod",
+                                        "c": "499",
+                                        "n": 2
+                                    }
+                                ],
+                                "cods": [
+                                    "499"
+                                ],
+                                "tcpr_fail": 0,
+                                "proceed": 2
+                            }
+                        }
+                    }
+                ]
+            },
+            "freshness": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "ads": "2026-12-01 21:10",
+                        "order": "2026-12-01 11:00"
+                    },
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 13:05"
+                    },
+                    "2026-12-05": {
+                        "ads": "2026-12-05 21:10",
+                        "order": null
+                    },
+                    "2026-12-06": {
+                        "ads": null,
+                        "order": "2026-12-06 18:30"
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 08:30"
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "ads": "2026-12-03 21:10",
+                        "order": "2026-12-03 20:45"
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "ads": "2026-12-04 21:10",
+                        "order": "2026-12-04 12:30"
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "ads": null,
+                        "order": "2026-12-03 07:00"
+                    }
+                }
+            },
+            "daysRunning": [],
+            "pageLinks": {
+                "Shop A": "http://localhost/ads_manager/cpp?pages=Shop%20A&start=2026-12-01&end=2026-12-07",
+                "Shop Ad": "http://localhost/ads_manager/cpp?pages=Shop%20Ad&start=2026-12-01&end=2026-12-07",
+                "Shop B": "http://localhost/ads_manager/cpp?pages=Shop%20B&start=2026-12-01&end=2026-12-07",
+                "Shop C": "http://localhost/ads_manager/cpp?pages=Shop%20C&start=2026-12-01&end=2026-12-07",
+                "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
+            }
+        },
+        "html_sha256": "77074e8d8428de4e1ee83eadb8c826c25ac415c2fc3999d3e31ecb4e33bcbc13"
+    },
+    "Marketing /ads_manager/cpp": {
+        "status": 200,
+        "view": {
+            "matrix": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "cpp": 40.17,
+                        "orders": 3,
+                        "cpm": 10.04,
+                        "cpi": 35.44,
+                        "spent": 120.5,
+                        "item_names": [
+                            "Tripod",
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            },
+                            {
+                                "i": "Ring Light",
+                                "c": "699.00",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499",
+                            "₱699.00"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 2
+                    },
+                    "2026-12-02": {
+                        "cpp": 80.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 80.0,
+                        "item_names": [
+                            "Ring Light"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Ring Light",
+                                "c": "699",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "699"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    },
+                    "2026-12-05": {
+                        "cpp": null,
+                        "orders": 0,
+                        "cpm": 0.0,
+                        "cpi": 0.0,
+                        "spent": 0.0,
+                        "item_names": [],
+                        "item_pairs": [],
+                        "cods": [],
+                        "tcpr_fail": 0,
+                        "proceed": 0
+                    },
+                    "2026-12-06": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "cpp": 37.5,
+                        "orders": 2,
+                        "cpm": 10.71,
+                        "cpi": 32.61,
+                        "spent": 75.0,
+                        "item_names": [
+                            "Tripod"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Tripod",
+                                "c": "499",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "499"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "cpp": 99.99,
+                        "orders": 1,
+                        "cpm": 11.11,
+                        "cpi": 22.22,
+                        "spent": 99.99,
+                        "item_names": [
+                            "Fan"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Fan",
+                                "c": "899",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "899"
+                        ],
+                        "tcpr_fail": 1,
+                        "proceed": 0
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "cpp": 0.0,
+                        "orders": 1,
+                        "cpm": null,
+                        "cpi": null,
+                        "spent": 0.0,
+                        "item_names": [
+                            "Mug"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Mug",
+                                "c": "199",
+                                "n": 1
+                            }
+                        ],
+                        "cods": [
+                            "199"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 1
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "cpp": 150.13,
+                        "orders": 2,
+                        "cpm": 10.01,
+                        "cpi": 25.02,
+                        "spent": 300.25,
+                        "item_names": [
+                            "Lamp"
+                        ],
+                        "item_pairs": [
+                            {
+                                "i": "Lamp",
+                                "c": "350",
+                                "n": 2
+                            }
+                        ],
+                        "cods": [
+                            "350"
+                        ],
+                        "tcpr_fail": 0,
+                        "proceed": 2
+                    }
+                }
+            },
+            "allDates": [
+                "2026-12-01",
+                "2026-12-02",
+                "2026-12-03",
+                "2026-12-04",
+                "2026-12-05",
+                "2026-12-06",
+                "2026-12-07"
+            ],
+            "start": "2026-12-01",
+            "end": "2026-12-07",
+            "selectedPages": [],
+            "adGroupRows": {
+                "Shop Ad": [
+                    {
+                        "label": "Not in a group",
+                        "kind": "nogroup",
+                        "cells": {
+                            "2026-12-04": {
+                                "cpp": 37.5,
+                                "orders": 2,
+                                "cpm": 10.71,
+                                "cpi": 32.61,
+                                "spent": 75.0,
+                                "item_names": [
+                                    "Tripod"
+                                ],
+                                "item_pairs": [
+                                    {
+                                        "i": "Tripod",
+                                        "c": "499",
+                                        "n": 2
+                                    }
+                                ],
+                                "cods": [
+                                    "499"
+                                ],
+                                "tcpr_fail": 0,
+                                "proceed": 2
+                            }
+                        }
+                    }
+                ]
+            },
+            "freshness": {
+                "Shop A": {
+                    "2026-12-01": {
+                        "ads": "2026-12-01 21:10",
+                        "order": "2026-12-01 11:00"
+                    },
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 13:05"
+                    },
+                    "2026-12-05": {
+                        "ads": "2026-12-05 21:10",
+                        "order": null
+                    },
+                    "2026-12-06": {
+                        "ads": null,
+                        "order": "2026-12-06 18:30"
+                    }
+                },
+                "shop  b": {
+                    "2026-12-02": {
+                        "ads": "2026-12-02 21:10",
+                        "order": "2026-12-02 08:30"
+                    }
+                },
+                "Shop B": {
+                    "2026-12-03": {
+                        "ads": "2026-12-03 21:10",
+                        "order": "2026-12-03 20:45"
+                    }
+                },
+                "Shop Ad": {
+                    "2026-12-04": {
+                        "ads": "2026-12-04 21:10",
+                        "order": "2026-12-04 12:30"
+                    }
+                },
+                "Shop C": {
+                    "2026-12-03": {
+                        "ads": null,
+                        "order": "2026-12-03 07:00"
+                    }
+                }
+            },
+            "daysRunning": [],
+            "pageLinks": {
+                "Shop A": "http://localhost/ads_manager/cpp?pages=Shop%20A&start=2026-12-01&end=2026-12-07",
+                "Shop Ad": "http://localhost/ads_manager/cpp?pages=Shop%20Ad&start=2026-12-01&end=2026-12-07",
+                "Shop B": "http://localhost/ads_manager/cpp?pages=Shop%20B&start=2026-12-01&end=2026-12-07",
+                "Shop C": "http://localhost/ads_manager/cpp?pages=Shop%20C&start=2026-12-01&end=2026-12-07",
+                "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
+            }
+        },
+        "html_sha256": "a0f851b9b9b8867d51c0232a9e7bfd77c2079af0d45cb45bbb3ca455ac4a0ef4"
+    },
+    "Marketing /ads_manager/cpp/data?start=2026-12-01&end=2026-12-07": {
+        "status": 500
+    }
+}
