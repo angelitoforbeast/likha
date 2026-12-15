@@ -7212,3 +7212,29 @@ Spec `docs/specs/390-results-warm-timeout.md`. Result `docs/specs/390-results-wa
 | S-390.2 | negative | Every lookup statement is `where "page_id" = ? and "psid" in (…)`, with no OR and page_id named once in the where, at most 1000 psids. Likha reads only 1001, 1002 and the empty page id; Incepxion reads only 2001 and 2002. The page guard keeps, for every page id, exactly the rows `Company::scope(…, 'id')` keeps. Another company's page, or the unmapped page while two companies are active, reads nothing; with one company the unmapped page is read and the inactive company's page is not | `test_S_390_2_each_statement_is_one_page_and_its_psids_never_an_or_on_page_id`, `test_S_390_2_another_company_page_reads_nothing` | 2026-12-16 pass |
 | S-390.3 | happy | `ChatbotResults::warm()` on the chunked fixture builds "default" and "incepxion default", fails nothing, and each stored copy has unsubscribed counts | `test_S_390_3_the_warm_builds_both_company_copies_on_chunked_fixtures` | 2026-12-16 pass |
 | S-390.4 | happy | The existing Results, results-warm, Company and site-read Results tests pass unchanged (20 files, plus `CompanyScanTest`) | see the result | 2026-12-16 pass |
+
+## Slice 393 – The generic site page read and six order pages for the bot
+
+Spec `docs/specs/393-order-page-reads.md`. Result `docs/specs/393-order-page-reads.result.md`. Tests in `tests/Feature/SiteRead/Pages/` (`test_S_393_*`). The bot's side is slice 096 in the Forbeast repo. "Last run" is the developer run of 2026-12-16 on this branch.
+
+### S-393.1 Each key answers what its site page shows, only to whom the site shows it
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-393.1.1 | happy | The six pages' view data for made-up rows of two companies, recorded on the base, is unchanged after their queries moved into shared services (12 page URLs) | `OrderPagesPinTest::test_S_393_1_each_order_page_answers_exactly_as_before` | 2026-12-16 pass |
+| S-393.1.2 | happy | For the same rows and filters, each key's rows, totals and order equal the page's view data: order summary (with and without a page), pending rate (reversed and default dates), encoding timetable (and the 62-day clamp), address search, purchases, macro orders (two filters) | `PageReadSameNumbersTest` (6 methods) | 2026-12-16 pass |
+| S-393.1.3 | negative | An unknown or malformed key is 404 `not_found`; `site_user` missing or malformed, an unknown parameter, one date only, an impossible or reversed date, a range over the key's limit, a bad `by` or `limit` is 422 `filters` with no order query | `PageReadAccessTest::test_S_393_1_an_unknown_key_…`, `…_bad_input_is_422_…` (16 sets) | 2026-12-16 pass |
+| S-393.1.4 | negative | A person of another company, an inactive or unknown person is 403 `actor`; a role whose site menu hides the page is 403 on every key, gets the page once nav settings show it for the role, and is refused again when unchecked | `…_a_person_of_another_company_…`, `…_a_role_whose_site_menu_hides_the_page_is_refused` | 2026-12-16 pass |
+| S-393.1.5 | negative | A read signed for another key's path or the CPP path is 401; POST is 405; a `*` actor is 403 | `…_the_signature_covers_the_key_and_only_get_reads` | 2026-12-16 pass |
+| S-393.1.6 | negative | Likha's reads never hold Incepxion's rows and Incepxion's (its host, its secret) never Likha's, on five keys; Likha's person on Incepxion's signature is 403; Likha's secret on Incepxion's host 401 | `…_each_company_reads_only_its_own_rows` | 2026-12-16 pass |
+| S-393.1.7 | happy | A team member reads only the team's pages (order summary, pending rate, purchases, macro orders, the timetable's waybill print runs); the CEO reads all; a team with no page is 403 | `…_a_team_reads_only_its_pages_…` | 2026-12-16 pass |
+| S-393.1.8 | edge | A table over its row cap is cut with `meta.capped` and the totals kept; a source statement over its cap is 503 `too_large`, never partial; past the budget 503 `too_slow` and the next statement is never sent; over 1 MiB `too_large`; a thrown read `unavailable`; an empty parameter is the parameter left out | `PageReadLimitsTest::test_S_393_1_…` (5 methods) | 2026-12-16 pass |
+
+### S-393.2 Per-site-user rate limits
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-393.2.1 | happy | 60 reads a minute for one person, the 61st 429; another person on the same address and actor still reads; today's address and actor counts unspent; after the minute again | `PageReadLimitsTest::test_S_393_2_reads_naming_a_site_user_count_per_person` | 2026-12-16 pass |
+| S-393.2.2 | edge | The bot's 1,200 a minute across its people; the address bucket of reads naming a person is its own (1,200) | `…_the_actor_has_a_wide_cap_…` | 2026-12-16 pass |
+| S-393.2.3 | negative | 60 tries naming `site_user` with a wrong signature from one address, then 429 before any check, also for a good one; another address untouched; a signed read refused after the signature is not counted | `…_naming_site_user_buys_no_extra_tries_without_a_valid_signature` | 2026-12-16 pass |
+| S-393.2.4 | happy | Calls without `site_user` keep 60 per address and 30 per actor and don't block a person's reads; the existing limits tests pass unchanged | `…_calls_without_site_user_keep_todays_limits_…`, `SiteReadLimitsTest` | 2026-12-16 pass |
