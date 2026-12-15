@@ -902,6 +902,13 @@ Route::get('/owner/users', [\App\Http\Controllers\OwnerUsersController::class, '
     ->name('owner.users');
 Route::post('/owner/users/{id}/password', [\App\Http\Controllers\OwnerUsersController::class, 'updatePassword'])
     ->whereNumber('id')->name('owner.users.password');
+// Spec 391: edit a person (name, email, role) and set or clear their Gmail, own company only.
+Route::patch('/owner/users/{id}', [\App\Http\Controllers\OwnerUsersController::class, 'update'])
+    ->whereNumber('id')->middleware('throttle:60,1')->name('owner.users.update');
+Route::post('/owner/users/{id}/gmail', [\App\Http\Controllers\OwnerUsersController::class, 'gmail'])
+    ->whereNumber('id')->middleware('throttle:60,1')->name('owner.users.gmail');
+// Amendment 391-1: the company's Facebook Pages and their bot connection state (Owner and CEO), read-only.
+Route::get('/owner/integrations', [\App\Http\Controllers\IntegrationsController::class, 'index'])->name('owner.integrations');
 
 // New staff accounts (spec 298) — CEO and Marketing - OIC only (403 for others, in the controller); role set here
 Route::get('/accounts/create', [\App\Http\Controllers\AccountController::class, 'create'])->name('accounts.create');
