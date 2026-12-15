@@ -32,7 +32,8 @@ final class ReadBudget
         $connection = DB::connection();
         self::hook($connection);
         $driver = $connection->getDriverName();
-        $before = self::current($connection, $driver);
+        // A driver with a limit whose value can't be read gets 0 (no limit, the default) back after the read.
+        $before = self::current($connection, $driver) ?? (in_array($driver, ['mysql', 'mariadb', 'pgsql'], true) ? 0 : null);
         self::$deadline = microtime(true) + $ms / 1000;
         try {
             return $read();

@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\Schema;
  * SQL. Ang staff_events ay sinasala sa created_at range (may index) at isinasama sa macro_output sa primary key.
  *
  * Spec 393 team scope (page read only; null = the page's own answer): encoding counts only the team's pages' orders, and
- * the J&T runs and the excel line only theirs; the waybill print runs have no page and stay.
+ * the J&T runs and the excel line only theirs; of the waybill print runs, those for another page are dropped (runs by item
+ * or for all pages have no page and stay).
  */
 final class EncodingTimetableReport
 {
@@ -68,6 +69,7 @@ final class EncodingTimetableReport
         $encoding = self::encoding($from, $to, $teamPages);
         $jnt = self::jnt($from, $to, $teamPages);
         $waybill = self::waybills($from, $to);
+        if ($teamPages !== null) $waybill = self::teamWaybills($waybill, $teamPages);
         $excel = self::excel($from, $to, $teamPages);
         // Spec 381 L23: the oldest event of the viewer's company's staff (index user_id, created_at). One company: as before.
         $oldest = Schema::hasTable('staff_events') ? \App\Support\UserCompanies::scope(DB::table('staff_events'), 'user_id')->min('created_at') : null;
@@ -248,6 +250,32 @@ final class EncodingTimetableReport
             usort($day['items'], fn ($a, $b) => strcmp((string) $b['finish'], (string) $a['finish']));
         }
         unset($day);
+
+        return $out;
+    }
+
+    /**
+     * Spec 393 review: for a team, the print runs of another team's page are dropped (their label is that page's name) and
+     * the day's finish and counts are taken again from the runs kept. Runs by item or for all pages have no page and stay.
+     *
+     * @param  array<string, array>  $waybill
+     * @param  list<string>  $teamPages
+     * @return array<string, array>
+     */
+    private static function teamWaybills(array $waybill, array $teamPages): array
+    {
+        $out = [];
+        foreach ($waybill as $date => $day) {
+            $items = array_values(array_filter($day['items'], fn ($it) => $it['by'] !== 'page' || $it['label'] === '(lahat)'
+                || \App\Services\SiteReads\Pages\TeamFilter::keeps($teamPages, $it['label'])));
+            if ($items === []) continue;
+            $finish = null;
+            foreach ($items as $it) {
+                if ($it['finish'] !== null) $finish = max((string) $finish, (string) $it['finish']);
+            }
+            $out[$date] = ['finish' => $finish, 'runs' => array_sum(array_column($items, 'runs')), 'done' => array_sum(array_column($items, 'done')),
+                'failed' => array_sum(array_column($items, 'failed')), 'items' => $items];
+        }
 
         return $out;
     }

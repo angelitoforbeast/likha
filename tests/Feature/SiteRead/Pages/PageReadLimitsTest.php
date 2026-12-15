@@ -102,6 +102,34 @@ class PageReadLimitsTest extends PageReadTestCase
         $this->pageRead('address-search', 'q=ab', ['ip' => '10.0.0.3'])->assertOk();
     }
 
+    public function test_S_393_2_naming_site_user_buys_no_extra_tries_without_a_valid_signature(): void
+    {
+        // 60 tries with a wrong secret from one address: each refused 401; the 61st is 429 before any check.
+        for ($i = 1; $i <= 60; $i++) {
+            $this->assertPageError($this->pageRead('address-search', 'q=ab', ['ip' => '10.0.0.6', 'secret' => 'not-the-secret']), 401, 'refused');
+        }
+        $this->assertPageError($this->pageRead('address-search', 'q=ab', ['ip' => '10.0.0.6', 'secret' => 'not-the-secret']), 429, 'slow_down');
+        $this->assertPageError($this->pageRead('address-search', 'q=ab', ['ip' => '10.0.0.6']), 429, 'slow_down');
+        // Another address is not touched; signed reads there spend nothing of its refusal count.
+        for ($i = 1; $i <= 3; $i++) $this->pageRead('address-search', 'q=ab', ['ip' => '10.0.0.7'])->assertOk();
+        $this->assertSame(0, RateLimiter::attempts('site-read:ip:site-user-refused:' . sha1('10.0.0.7')));
+        // A signed read refused after the signature (here: a person of another company) is not a try at the signature.
+        $this->assertPageError($this->pageRead('address-search', 'q=ab', ['ip' => '10.0.0.7', 'user' => $this->userOf('incepxion')->id]), 403, 'actor');
+        $this->assertSame(0, RateLimiter::attempts('site-read:ip:site-user-refused:' . sha1('10.0.0.7')));
+        // After the minute: tries again.
+        $this->travel(61)->seconds();
+        $this->pageRead('address-search', 'q=ab', ['ip' => '10.0.0.6'])->assertOk();
+    }
+
+    public function test_S_393_1_an_empty_parameter_is_the_parameter_left_out(): void
+    {
+        $this->assertSame(['2026-12-05', '2026-12-11'], (fn ($d) => [$d['from'], $d['to']])($this->okPage($this->pageRead('macro-orders', 'from=&to=&q=&by='), 'macro-orders')['data']));
+        $this->assertSame(['2026-12-12', '2026-12-12', null], (fn ($d) => [$d['start_date'], $d['end_date'], $d['page']])($this->okPage($this->pageRead('order-summary', 'start_date=&end_date=&page='), 'order-summary')['data']));
+        $this->assertSame(50, count($this->okPage($this->pageRead('address-search', 'q=abra&limit='), 'address-search')['data']['results']));
+        $this->assertPageError($this->pageRead('order-summary', 'start_date=2026-12-10&end_date='), 422, 'filters');
+        $this->assertPageError($this->pageRead('order-summary', 'nope='), 422, 'filters');
+    }
+
     public function test_S_393_2_calls_without_site_user_keep_todays_limits_and_dont_block_people(): void
     {
         // Today's address count full: a call without site_user is refused before anything else; a person's read is not.

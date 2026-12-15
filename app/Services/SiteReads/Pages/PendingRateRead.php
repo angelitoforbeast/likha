@@ -13,7 +13,8 @@ use Carbon\Carbon;
  */
 final class PendingRateRead implements PageRead, PageReadLimits
 {
-    public const MAX_DAYS = 92;
+    /** 31: at live volume (about 13,000 orders a day) 31 days is about 1.8 s on the ts_date index (spec 393 result). */
+    public const MAX_DAYS = 31;
 
     public function key(): string
     {
@@ -55,7 +56,7 @@ final class PendingRateRead implements PageRead, PageReadLimits
 
         $rows = [];
         $sum = ['proceed' => 0, 'cannot_proceed' => 0, 'odz' => 0, 'blank' => 0, 'total' => 0];
-        foreach (PendingRateReport::rows($startObj->toDateString(), $endObj->toDateString(), $params['_team_pages'] ?? null) as $r) {
+        foreach (PendingRateReport::rows($startObj->toDateString(), $endObj->toDateString(), $params['_team_pages'] ?? null, true) as $r) {
             $rows[] = ['date' => substr((string) $r->ts_date, 0, 10), 'proceed' => $r->proceed, 'cannot_proceed' => $r->cannot_proceed, 'odz' => $r->odz,
                 'blank' => $r->blank, 'total' => $r->total, 'pending_rate' => (float) $r->pending_rate, 'total_pending_rate' => (float) $r->total_pending_rate];
             foreach ($sum as $k => $v) $sum[$k] = $v + $r->{$k};

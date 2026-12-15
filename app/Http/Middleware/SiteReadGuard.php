@@ -54,8 +54,12 @@ class SiteReadGuard
     public const SCOPE_PAGES = 'pages';
     public const HEADERS = ['x-site-read-version', 'x-site-read-timestamp', 'x-site-read-nonce', 'x-site-read-actor', 'x-site-read-signature'];
 
+    /** Spec 393 review fix: the bucket that counts this call's refusals before the signature passes (calls naming site_user). */
+    private ?string $refusedKey = null;
+
     public function handle(Request $request, Closure $next): Response
     {
+        $this->refusedKey = null;
         $started = hrtime(true);
         $route = self::routeOf($request);
         // 1. Method: HEAD and the rest never reach a read. getRealMethod ignores method-override headers and fields.
@@ -67,9 +71,19 @@ class SiteReadGuard
             // the limit. REMOTE_ADDR, not $request->ip(): the app trusts every proxy, so X-Forwarded-For is chosen by the caller.
             // Behind a proxy on the same path every caller shares the proxy's address, which only makes the limit stricter.
             // Spec 393: a call whose query names `site_user` counts in its own bucket (the signature, checked next, proves it).
+            // Review fix: naming `site_user` buys no extra tries without a valid signature. Such a call's refusals before the
+            // read (step 9) count in its address's own bucket of IP_PER_MINUTE, and once that is spent every call naming
+            // `site_user` from the address is refused here, as today's address limit does.
             $named = self::namesSiteUser($request);
+            $ip = sha1((string) $request->server('REMOTE_ADDR'));
+            $this->refusedKey = $named ? 'site-read:ip:site-user-refused:' . $ip : null;
+            if ($named && RateLimiter::attempts($this->refusedKey) >= self::IP_PER_MINUTE) {
+                $this->refusedKey = null;
+
+                return $this->refuse('slow_down', $route, false);
+            }
             $ipLimit = $named ? self::IP_SITE_USER_PER_MINUTE : self::IP_PER_MINUTE;
-            $ipHits = RateLimiter::increment('site-read:ip:' . ($named ? 'site-user:' : '') . sha1((string) $request->server('REMOTE_ADDR')), 60);
+            $ipHits = RateLimiter::increment('site-read:ip:' . ($named ? 'site-user:' : '') . $ip, 60);
             if ($ipHits > $ipLimit) return $this->refuse('slow_down', $route, $ipHits === $ipLimit + 1);
 
             // 3. Feature on, and this site known. Spec 378 review fix 4: with two or more companies the actors row is the
@@ -107,6 +121,9 @@ class SiteReadGuard
             if (!Cache::add('site-read:nonce:v1:' . $site . ':' . $gateway . ':' . $nonce, 1, self::NONCE_SECONDS)) {
                 return $this->refuse('refused', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
             }
+
+            // Signed and fresh: later refusals are the signer's own, not tries at the signature.
+            $this->refusedKey = null;
 
             // Spec 360: from here the parameters are signed, so the logs may say how many Pages were asked (never which).
             $pageCount = PageList::count($params['pages'] ?? null);
@@ -252,6 +269,7 @@ class SiteReadGuard
         // the log, since the per-address cap counts each address apart. A rate-limit
         // counter, the only kind of write allowed before the signature passes.
         try {
+            if ($this->refusedKey !== null && $code !== 'slow_down') RateLimiter::increment($this->refusedKey, 60);
             if ($log && RateLimiter::increment('site-read:refusal-log', 60) <= self::LOG_REFUSALS_SITE) {
                 Log::warning('site read refused', ['route' => $route, 'reason' => $code] + ($pages !== null ? ['pages' => $pages] : []));
             }

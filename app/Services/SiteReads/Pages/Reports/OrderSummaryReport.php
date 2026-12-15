@@ -129,13 +129,13 @@ final class OrderSummaryReport
         $existingWaybillSet = [];
 
         if (!empty($allWaybillSet)) {
-            $existingWaybills = DB::table('from_jnts')
-                ->whereIn('waybill_number', array_keys($allWaybillSet))
-                ->pluck('waybill_number')
-                ->map('strval')
-                ->toArray();
-
-            $existingWaybillSet = array_flip($existingWaybills);
+            // Spec 393 review: in chunks of 1,000, under MySQL's 65,535 placeholders per statement and small enough for a
+            // range lookup on the waybill index (with 10,000 at once MySQL read the whole index: 0.6 s per chunk on 840,000 rows).
+            foreach (array_chunk(array_keys($allWaybillSet), 1000) as $chunk) {
+                foreach (DB::table('from_jnts')->whereIn('waybill_number', $chunk)->pluck('waybill_number') as $wb) {
+                    $existingWaybillSet[(string) $wb] = true;
+                }
+            }
         }
 
         // Attach downloaded_by, downloaded_at, and waybill counts per (date,page)

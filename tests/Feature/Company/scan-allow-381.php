@@ -214,7 +214,7 @@ return [
     'app/Http/Controllers/MacroOutputController.php::bulkUpdate@MacroOutput' => 'SAFE-WRITE: ids checked with OrderPages::scope (404 if any is another company\'s); PAGE values ensurePageName',
     'app/Http/Controllers/MacroOutputController.php::edit@macro_output' => 'SAFE-ROW: findOrFail then OrderPages::ensure(id, PAGE)',
     'app/Http/Controllers/MacroOutputController.php::index@macro_output' => 'SAFE-ROW: base = OrderPages::scope(MacroOutput,\'PAGE\') (flag is Schema::getColumnType)',
-    'app/Http/Controllers/MacroOutputController.php::summary@from_jnts' => 'SAFE-ROW: existence check by waybills of the scoped records',
+    'app/Services/SiteReads/Pages/Reports/OrderSummaryReport.php::build@from_jnts' => 'SAFE-ROW: existence check by waybills of the scoped records (moved from MacroOutputController::summary in spec 393)',
     'app/Http/Controllers/MacroOutputController.php::summary@macro_output' => 'SAFE-ROW: records = OrderPages::scope(MacroOutput,\'PAGE\')',
     'app/Http/Controllers/MacroOutputController.php::validateAddresses@MacroOutput' => 'SAFE-WRITE: records OrderPages::scope\'d; updates only on those ids',
     'app/Http/Controllers/MacroOutputController.php::validateCheckerToFix@MacroOutput' => 'SAFE-WRITE: updates on ids from the OrderPages::scope\'d base',

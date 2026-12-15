@@ -39,7 +39,8 @@ class PageReadAccessTest extends PageReadTestCase
             'an impossible date' => ['order-summary', 'start_date=2026-02-31&end_date=2026-03-01', null],
             'reversed dates' => ['order-summary', 'start_date=2026-12-11&end_date=2026-12-10', null],
             'over the page\'s 60 days' => ['order-summary', 'start_date=2026-10-01&end_date=2026-12-11', null],
-            'pending rate over 92 days' => ['pending-rate', 'start_date=2026-01-01&end_date=2026-12-11', null],
+            'pending rate over 31 days' => ['pending-rate', 'start_date=2026-11-10&end_date=2026-12-11', null],
+            'macro orders over 31 days' => ['macro-orders', 'from=2026-11-10&to=2026-12-11', null],
             'purchases over 31 days' => ['purchases', 'from=2026-11-01&to=2026-12-11', null],
             'macro orders: unknown count' => ['macro-orders', 'by=units', null],
             'address search: limit 500' => ['address-search', 'q=abra&limit=500', null],
@@ -150,6 +151,15 @@ class PageReadAccessTest extends PageReadTestCase
         $this->assertSame(5, $this->okPage($this->pageRead('pending-rate', $q, ['user' => $staff->id]), 'pending-rate')['data']['total']['total']);
         $this->assertSame(['Shop L'], array_column($this->okPage($this->pageRead('purchases', 'from=2026-12-10&to=2026-12-11', ['user' => $staff->id]), 'purchases')['data']['rows'], 'page'));
         $this->assertSame(['FAN', 'GLOW SERUM'], array_column($this->okPage($this->pageRead('macro-orders', 'from=2026-12-10&to=2026-12-11', ['user' => $staff->id]), 'macro-orders')['data']['rows'], 'label'));
+        // Waybill print runs on Dec 10: Shop L's, Shop M's (another team's page: dropped), one by item (no page: kept).
+        foreach ([['page', 'Shop L', '2026-12-11 09:00:00'], ['page', 'Shop M', '2026-12-11 11:00:00'], ['item', 'LAMP', '2026-12-11 10:00:00']] as [$by, $value, $at]) {
+            DB::table('jnt_waybill_print_runs')->insert(['created_by' => $this->ceo->id, 'date' => '2026-12-10', 'mode' => 'all', 'filter_by' => $by,
+                'filter_value' => $value, 'status' => 'finished', 'started_at' => $at, 'finished_at' => $at, 'created_at' => $at, 'updated_at' => $at]);
+        }
+        $tq = 'date_from=2026-12-10&date_to=2026-12-10';
+        $w = $this->okPage($this->pageRead('encoding-timetable', $tq, ['user' => $staff->id]), 'encoding-timetable')['data']['rows'][0]['waybill'];
+        $this->assertSame([['LAMP', 'Shop L'], 2, 2, '10:00'], [array_column($w['items'], 'label'), $w['runs'], $w['done'], $w['finish_text']], json_encode($w));
+        $this->assertSame(['Shop M', 'LAMP', 'Shop L'], array_column($this->okPage($this->pageRead('encoding-timetable', $tq), 'encoding-timetable')['data']['rows'][0]['waybill']['items'], 'label'));
         // The CEO still reads every page.
         $this->assertSame(['Shop L', 'Shop M', 'Shop L', 'Shop M'], array_column($this->okPage($this->pageRead('order-summary', $q), 'order-summary')['data']['rows'], 'page'));
         // A team with no page: refused.

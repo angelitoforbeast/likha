@@ -16,7 +16,7 @@ final class PendingRateReport
      * @param  list<string>|null  $teamPages  spec 389 team scope (page read only); null = every page
      * @return Collection<int, object> ts_date, proceed, cannot_proceed, odz, blank, total, pending_rate, total_pending_rate
      */
-    public static function rows(string $startDate, string $endDate, ?array $teamPages = null): Collection
+    public static function rows(string $startDate, string $endDate, ?array $teamPages = null, bool $read = false): Collection
     {
         // Spec 368b: the orders of the signed-in user's company.
         $query = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
@@ -31,6 +31,8 @@ final class PendingRateReport
             ->whereNotNull('ts_date')
             ->whereBetween('ts_date', [$startDate, $endDate]);
         TeamFilter::sql($query, 'PAGE', $teamPages);
+        // Spec 393: the page read (not the page) is told to use the ts_date index.
+        if ($read) TsDateIndex::force($query);
         $rows = $query->groupBy('ts_date')
             ->orderBy('ts_date', 'asc')
             ->get();

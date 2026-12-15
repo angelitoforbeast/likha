@@ -54,7 +54,10 @@ class SitePageReadController extends Controller
         if (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,18}$/D', $raw)) return SiteReadResponse::error('filters');
         unset($p['site_user']);
         $rules = $read->rules();
-        if (array_diff(array_keys($p), array_keys($rules)) !== [] || Validator::make($p, $rules)->fails()) return SiteReadResponse::error('filters');
+        if (array_diff(array_keys($p), array_keys($rules)) !== []) return SiteReadResponse::error('filters');
+        // An empty value is the parameter left out, as on the pages' forms (rules skip empty values, reads would not).
+        $p = array_filter($p, fn ($v) => $v !== '');
+        if (Validator::make($p, $rules)->fails()) return SiteReadResponse::error('filters');
 
         try {
             $co = Company::current();

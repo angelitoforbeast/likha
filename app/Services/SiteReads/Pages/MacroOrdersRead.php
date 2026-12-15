@@ -14,7 +14,8 @@ use Carbon\Carbon;
  */
 final class MacroOrdersRead implements PageRead, PageReadLimits
 {
-    public const MAX_DAYS = 92;
+    /** 31: at live volume 31 days is about 2.6 to 3.2 s of SQL (spec 393 result); the 4 s budget stops a slower day. */
+    public const MAX_DAYS = 31;
     public const MAX_GROUPS = 200000;
 
     public function key(): string
@@ -39,7 +40,7 @@ final class MacroOrdersRead implements PageRead, PageReadLimits
 
     public function maxRows(): int
     {
-        return 3000;
+        return 2000;
     }
 
     public function limitMs(): int

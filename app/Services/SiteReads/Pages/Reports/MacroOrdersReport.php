@@ -48,7 +48,7 @@ final class MacroOrdersReport
             ->whereBetween(DB::raw($tsExpr), [$startAt, $endAt]);
         // Spec 393: the page read adds the indexed ts_date range (the trigger fills it from the same TIMESTAMP), so it never
         // reads the whole table, and the team scope (389).
-        if ($bounded) $baseQ->whereBetween('mo.ts_date', [$startStr, $endStr]);
+        if ($bounded) TsDateIndex::force($baseQ->whereBetween('mo.ts_date', [$startStr, $endStr]));
         TeamFilter::sql($baseQ, 'mo.PAGE', $teamPages);
         if ($q !== '') {
             $baseQ->where(function ($w) use ($q, $likeOp, $moItemRef, $moPageRef) {

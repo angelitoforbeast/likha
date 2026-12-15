@@ -69,7 +69,7 @@ final class PurchasesReport
                     }
                 });
             });
-        if ($bounded) $ordersQuery->whereBetween('ts_date', [$from, $to]);
+        if ($bounded) TsDateIndex::force($ordersQuery->whereBetween('ts_date', [$from, $to]));
         TeamFilter::sql($ordersQuery, 'PAGE', $teamPages);
         if ($cap !== null) $ordersQuery->limit($cap + 1);
         $ordersRows = $ordersQuery->toBase()->get();
