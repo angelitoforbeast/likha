@@ -110,6 +110,17 @@ Route::redirect('/registerlogin', '/login');
 // ✅ Logout
 Route::post('/logout', [LoginController::class, 'logout'])->name('logout')->middleware('auth');
 
+// Spec 391: "Sign in with Google" and linking one's own Gmail. Every route is 404 until GOOGLE_SIGNIN_CLIENT_ID and
+// GOOGLE_SIGNIN_CLIENT_SECRET are both set (GoogleSignInOn runs first). link and unlink need a signed-in person: checked in the
+// controller, after the 404 (the auth middleware would run before GoogleSignInOn).
+Route::prefix('auth/google')->name('auth.google.')->middleware(\App\Http\Middleware\GoogleSignInOn::class)
+    ->controller(\App\Http\Controllers\Auth\GoogleSignInController::class)->group(function () {
+        Route::get('/redirect', 'redirect')->middleware('throttle:30,1')->name('redirect');
+        Route::get('/callback', 'callback')->middleware('throttle:30,1')->name('callback');
+        Route::post('/link', 'link')->middleware(['allowed_ip', 'throttle:30,1'])->name('link');
+        Route::post('/unlink', 'unlink')->middleware(['allowed_ip', 'throttle:30,1'])->name('unlink');
+    });
+
 Route::get('/assign-roles', [RoleAssignmentController::class, 'index'])->middleware('auth');
 Route::post('/assign-roles/{id}', [RoleAssignmentController::class, 'update'])->middleware('auth');
 

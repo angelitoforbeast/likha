@@ -435,6 +435,17 @@ return [
         'secret' => env('FORBEAST_SITE_SECRET'),
     ],
 
+    // Spec 391: "Sign in with Google" on the site's /login. Both empty (the default) = off: no button, /auth/google/* 404.
+    // The redirect URI to register in Google Cloud is https://<host>/auth/google/callback for each host.
+    'google_signin' => [
+        'client_id' => env('GOOGLE_SIGNIN_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_SIGNIN_CLIENT_SECRET'),
+    ],
+
+    // Amendment 391-1: incepxionbot's Page-connect screen, opened in a new tab from /owner/integrations. Empty = no button.
+    'facebook_connect' => [
+        'url' => env('FORBEAST_CONNECT_URL'),
+    ],
     // Spec 314: ang TeleSMS (SMS at telemarketing ng may-ari) na tumatanggap ng bagong order para sa confirmation call.
     // Iisang key kada site; walang laman ang alinman = walang ipinapadala. Hindi kailanman naka-log o nasa database.
     'telesms' => [

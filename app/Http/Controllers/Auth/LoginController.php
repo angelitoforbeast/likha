@@ -33,29 +33,38 @@ class LoginController extends Controller
         }
 
         if (Auth::attempt($credentials)) {
-            // CEO lang ang may "remembered" login na 30 araw. Ang role ay binabasa lang
-            // PAGKATAPOS tanggapin ang password (kaya pareho ang bigong login may account man o wala), at
-            // galing sa account sa database, hindi sa form: walang binabasang `remember` na request parameter.
-            if (RefuseRememberedLoginUnlessCeo::isCeo(Auth::user())) {
-                Auth::guard()->setRememberDuration(RefuseRememberedLoginUnlessCeo::REMEMBER_MINUTES); // 30 araw mula sa login
-                Auth::login(Auth::user(), true); // ito ang naglalabas ng remember cookie
-
-                // Pangalawang cookie na may user id at oras ng login na ito, naka-encrypt
-                // ng framework. Ito ang binabasa ng server para sa 30 araw; hindi umaasa sa expiry ng browser.
-                Cookie::queue(
-                    RefuseRememberedLoginUnlessCeo::SINCE_COOKIE,
-                    RefuseRememberedLoginUnlessCeo::sinceCookieValue(Auth::id()),
-                    RefuseRememberedLoginUnlessCeo::REMEMBER_MINUTES
-                );
-            }
-
-            $request->session()->regenerate();
-            return redirect()->intended('/');
+            return self::finish($request);
         }
 
         return back()->withErrors([
             'email' => 'Invalid credentials.',
         ]);
+    }
+
+    /**
+     * After a sign-in is accepted (the password here, or a Google sign-in, spec 391): the CEO and Owner remember, a new
+     * session id and the page asked for before (same site only). Both ways sign in exactly alike from here.
+     */
+    public static function finish(Request $request)
+    {
+        // CEO lang ang may "remembered" login na 30 araw. Ang role ay binabasa lang
+        // PAGKATAPOS tanggapin ang password (kaya pareho ang bigong login may account man o wala), at
+        // galing sa account sa database, hindi sa form: walang binabasang `remember` na request parameter.
+        if (RefuseRememberedLoginUnlessCeo::isCeo(Auth::user())) {
+            Auth::guard()->setRememberDuration(RefuseRememberedLoginUnlessCeo::REMEMBER_MINUTES); // 30 araw mula sa login
+            Auth::login(Auth::user(), true); // ito ang naglalabas ng remember cookie
+
+            // Pangalawang cookie na may user id at oras ng login na ito, naka-encrypt
+            // ng framework. Ito ang binabasa ng server para sa 30 araw; hindi umaasa sa expiry ng browser.
+            Cookie::queue(
+                RefuseRememberedLoginUnlessCeo::SINCE_COOKIE,
+                RefuseRememberedLoginUnlessCeo::sinceCookieValue(Auth::id()),
+                RefuseRememberedLoginUnlessCeo::REMEMBER_MINUTES
+            );
+        }
+
+        $request->session()->regenerate();
+        return redirect()->intended('/');
     }
 
     public function logout(Request $request)
