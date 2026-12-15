@@ -194,6 +194,12 @@ class ShippingReadTest extends JntCompanyTestCase
         DB::flushQueryLog();
         DB::enableQueryLog();
         $this->assertRefused($this->pageRead('page', 'nope', $u), 404, 'not_found');
+        // A gateway's "*" actor reads only with a Page list (spec 360): never a page read or export.
+        DB::table('app_settings')->where('key', 'site_read.actors')->update(['value' => 'forbeast:*']);
+        \App\Support\Company::flush();
+        $this->assertRefused($this->pageRead('page', 'rts', $u), 403, 'actor');
+        $this->assertRefused($this->pageRead('export', 'hold-download', $u), 403, 'actor');
+        $this->readApiOn();
         $this->assertRefused($this->pageRead('page', 'rts', ''), 422, 'filters');
         $this->assertRefused($this->pageRead('page', 'rts', 'site_user=0'), 422, 'filters');
         $this->assertRefused($this->pageRead('page', 'rts', 'debug=1&' . $u), 422, 'filters');
@@ -289,8 +295,8 @@ class ShippingReadTest extends JntCompanyTestCase
         $csv->assertOk();
         $this->assertStringContainsString('"BUYER 9 LIKHA"', $csv->getContent());
         $this->assertStringNotContainsString('FAN', $csv->getContent(), 'no Shop L2 order');
-        $items = array_column($read('supply', '')['rows'], 'item');
-        $this->assertNotContains('Fan', $items);
+        $team = $read('supply', '');
+        $this->assertNotContains('Fan', array_column($team['rows'], 'item'));
         $this->assertContains('Fan', array_column($read('supply', '', $ceo)['rows'], 'item'));
 
         // A team with no page: refused, before any shipping table is read.
@@ -298,6 +304,12 @@ class ShippingReadTest extends JntCompanyTestCase
             $this->assertRefused($this->pageRead('page', $key, 'site_user=' . $empty), 403, 'actor');
         }
         $this->assertRefused($this->pageRead('export', 'hold-download', 'site_user=' . $empty), 403, 'actor');
+
+        // The team's Supply is the CEO's Supply once Shop L2 had no orders, slices or ads: profit counts its pages only.
+        DB::table('macro_output')->where('PAGE', 'Shop L2')->delete();
+        DB::table('daily_page_primary_item')->where('page_key', 'shop l2')->delete();
+        DB::table('ads_manager_reports')->where('page_name', 'Shop L2')->delete();
+        $this->assertSame($read('supply', '', $ceo)['rows'], $team['rows']);
     }
 
     public function test_S_397_1_the_time_limit_refuses_too_slow(): void

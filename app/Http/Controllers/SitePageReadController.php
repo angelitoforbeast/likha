@@ -80,7 +80,13 @@ class SitePageReadController extends Controller
         }
         if ($file === null) return SiteReadResponse::error('empty');
         if (strlen($file['content']) > self::MAX_EXPORT_BYTES) return SiteReadResponse::error('too_large');
+        // Plain characters only, at most 120 (the bot's limit), the extension kept.
         $name = preg_replace('/[^A-Za-z0-9_.-]/', '_', $file['filename']);
+        if (strlen($name) > 120) {
+            $ext = strrchr($name, '.');
+            $ext = $ext !== false && strlen($ext) <= 8 ? $ext : '';
+            $name = substr($name, 0, 120 - strlen($ext)) . $ext;
+        }
 
         return new Response($file['content'], 200, ['Content-Type' => $file['type'], 'Content-Disposition' => 'attachment; filename=' . $name,
             'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
@@ -104,6 +110,8 @@ class SitePageReadController extends Controller
     private static function check(Request $request, array $rules, string $navPath): array
     {
         $ctx = $request->attributes->get('site_read');
+        // A "*" actor reads only with a Page list (spec 360), which a page read has none of.
+        if (($ctx['scope'] ?? null) !== SiteReadGuard::SCOPE_SITE) return ['actor', [], null];
         $p = $ctx['params'] ?? [];
         $raw = $p['site_user'] ?? null;
         if (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,18}$/D', $raw)) return ['filters', [], null];

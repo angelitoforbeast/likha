@@ -488,6 +488,9 @@ class SupplyReport
         foreach ($primaryRowsProfit as $r) {
             $pgKey = (string) $r->page_key;
             if ($pgKey === '' || isset($excludedSet[$pgKey])) continue;
+            // Spec 397: a bot reader's team keeps its own pages' slices, as its orders (orders()); their ad spend is
+            // attributed through these slices only, so the profit is the team's pages' own.
+            if ($this->teamPages !== null && !\App\Services\SiteReads\Pages\TeamFilter::keeps($this->teamPages, $pgKey)) continue;
 
             $d = (string) $r->ts_date;
             // primary_item still carries qty prefix ("2 x FLASHLIGHT") → strip via parseItem
