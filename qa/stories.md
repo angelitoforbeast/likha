@@ -7212,3 +7212,35 @@ Spec `docs/specs/390-results-warm-timeout.md`. Result `docs/specs/390-results-wa
 | S-390.2 | negative | Every lookup statement is `where "page_id" = ? and "psid" in (…)`, with no OR and page_id named once in the where, at most 1000 psids. Likha reads only 1001, 1002 and the empty page id; Incepxion reads only 2001 and 2002. The page guard keeps, for every page id, exactly the rows `Company::scope(…, 'id')` keeps. Another company's page, or the unmapped page while two companies are active, reads nothing; with one company the unmapped page is read and the inactive company's page is not | `test_S_390_2_each_statement_is_one_page_and_its_psids_never_an_or_on_page_id`, `test_S_390_2_another_company_page_reads_nothing` | 2026-12-16 pass |
 | S-390.3 | happy | `ChatbotResults::warm()` on the chunked fixture builds "default" and "incepxion default", fails nothing, and each stored copy has unsubscribed counts | `test_S_390_3_the_warm_builds_both_company_copies_on_chunked_fixtures` | 2026-12-16 pass |
 | S-390.4 | happy | The existing Results, results-warm, Company and site-read Results tests pass unchanged (20 files, plus `CompanyScanTest`) | see the result | 2026-12-16 pass |
+
+## Slice 395 – Marketing Summary read by key for the bot (read only)
+
+Spec `docs/specs/395-marketing-summary-read.md`. Result `docs/specs/395-marketing-summary-read.result.md`. Tests in `tests/Feature/OwnerPrivate/Read395PinTest.php` (pins recorded on the code before the move, fixtures in `tests/Feature/OwnerPrivate/fixtures/395`) and `tests/Feature/OwnerPrivate/MarketingSummaryReadTest.php` (`test_S_395_*`); timing in `tests/Feature/OwnerPrivate/MarketingSummaryPerfTest.php` (skipped unless `PERF_395=1` with its own MySQL database). Made-up data: pages Pahina Alpha to Zeta, items such as "1 x Zorblat Lamp", range 2026-11-22..28. "Last run" is the developer run on this branch.
+
+### S-395.1 Every key answers what the page answers
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-395.1.1 | happy | Every Marketing Summary GET (index, item-summary with its async and calculating answers, page-range-breakdown, breakdown matrix, edit-logs with filters, column settings, daily/data and data where sqlite runs them) answers byte for byte as recorded on `aad91c4c`, for the CEO, Marketing - OIC and Marketing (36 cases) | `Read395PinTest::test_S_395_1_the_page_answers_as_before` | 2026-12-16 pass |
+| S-395.1.2 | happy | `marketing-summary` (item summary), `marketing-summary-columns`, `marketing-summary-page`, `marketing-summary-breakdown` and `marketing-summary-edit-logs` return the same data as the page's own endpoint for the same person and filters; the CEO-only edit-log columns are dropped for others, as the view hides them | `test_S_395_1_marketing_summary_is_the_pages_item_summary`, `…_columns_are_what_the_page_is_built_from`, `…_page_breakdown_is_the_pages_range_breakdown`, `…_breakdown_is_the_matrix_views_data`, `…_edit_logs_are_the_log_views_rows` | 2026-12-16 pass |
+| S-395.1.3 | edge | Still calculating on the page (item summary past its inline seconds) is a 202 with `status: calculating`, ready and total | `test_S_395_1_marketing_summary_answers_calculating_as_the_page_does` | 2026-12-16 pass |
+| S-395.1.4 | edge | `marketing-summary-daily` runs exactly the page's statements and bindings; the page's failure is 503 `unavailable` and its error text (with SQL) is never passed on; its success passes the page's rows and totals on with meta rows/capped. `marketing-summary-data` is no key (404 `not_enabled`) | `test_S_395_1_daily_runs_the_pages_statements_and_never_passes_its_error_on`, `test_S_395_1_daily_passes_the_pages_answer_on_with_its_row_cap` | 2026-12-16 pass |
+| S-395.1.5 | happy | The web controller and the read call the same `OwnerPrivateRead` service | `test_the_page_answers_with_the_same_service_the_read_uses` | 2026-12-16 pass |
+
+### S-395.2 Only who the menu shows, only their company and team
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-395.2.1 | negative | A role the menu does not show /owner/private (Sales) is 403 `actor` on every key; the page's own stricter checks hold (Daily: CEO only; edit logs: CEO and Marketing - OIC) | `test_S_395_2_only_the_roles_the_menu_shows_and_the_page_serves_read` | 2026-12-16 pass |
+| S-395.2.2 | negative | No or a malformed `site_user` is 422 `filters`; an unknown or deactivated person is 403 `actor`; an unknown key is 404 `not_enabled`; an unknown parameter, a reversed or impossible range, over 92 days or a missing page key is 422; a `*` (pages) actor is 403 | `test_S_395_2_the_signed_site_user_and_the_parameters` | 2026-12-16 pass |
+| S-395.2.3 | negative | A team member reads only the team's pages: item rows, a page breakdown of another page is 403, the breakdown's pages and item list, the edit logs' rows, total, users and pages (filtered before paging; another team's page filter reads 0), the columns' page list; Daily is 403 for anyone the teams narrow. The CEO reads every page | `test_S_395_2_a_person_in_a_team_reads_only_their_teams_pages` | 2026-12-16 pass |
+| S-395.2.4 | negative | A request signed for one key and sent to another is 401, nothing read | `test_S_395_2_the_signature_names_the_key` | 2026-12-16 pass |
+
+### S-395.3 Each key has its own time limit and row cap
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-395.3.1 | negative | A list longer than the key's cap is cut and `meta.capped` is true | `test_S_395_3_the_row_cap_cuts_the_list_and_says_so` | 2026-12-16 pass |
+| S-395.3.2 | negative | A read that took longer than its limit is 503 `too_slow`, never sent | `test_S_395_3_a_read_over_its_time_limit_is_refused_never_sent` | 2026-12-16 pass |
+| S-395.3.3 | edge | Every key's limit is at most 15 s and its cap set; ranges are bounded (92 days; breakdown 14; daily 7) | `test_S_395_3_every_key_has_its_own_limit_and_cap_within_the_contract`, `test_S_395_3_the_breakdown_reads_up_to_14_days` | 2026-12-16 pass |
+| S-395.3.4 | happy | Timing on live-sized made-up data (MySQL 8.0.42): table in the result | `MarketingSummaryPerfTest` (by hand, `PERF_395=1`) | 2026-12-16 run |
