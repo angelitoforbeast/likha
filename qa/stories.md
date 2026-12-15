@@ -7066,3 +7066,44 @@ Spec `docs/specs/386-adspent-1d.md`. Result `docs/specs/386-adspent-1d.result.md
 | S-386.A.4 | happy | `adspent_1d` is in the settings catalog right after `adspent` (same align/width); nothing saved: on for CEO, off for Marketing and Marketing - OIC; a config saved before it: placed right after `adspent` on the page and the settings page, still off for the roles; ticked for Marketing: Marketing sees it, OIC does not | `AdspentOneDayTest::test_S_386_A_4_…` | 2026-12-15 pass |
 | S-386.A.5 | happy | A conditional-format rule on `adspent_1d` (value 5000) and a rule on `adspent` referencing `adspent_1d` save and load; the page reads the cell's value through `cellValueFor` (`row.adspent_last_day`) | `AdspentOneDayTest::test_S_386_A_5_…` | 2026-12-15 pass |
 | S-386.A.6 | negative | Two companies, one day: likha's staff and owner see Shop L 50 and TELE 1 20 (likha's spend only), never Shop I; incepxion's CEO sees Shop I 70 and TELE 1 30 | `AdspentOneDayCompanyTest::test_S_386_A_6_…` | 2026-12-15 pass |
+
+## Slice 385 – Owner role
+
+Spec `docs/specs/385-owner-role.md`. Result `docs/specs/385-owner-role.result.md`. Tests in `tests/Feature/Owner385/` (`test_S_385_*`). "Last run" is the developer full-suite run of 2026-12-15 on this branch.
+
+### S-385.A Owner can do all a CEO can
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-385.A.1 | happy | Spec 381's route walk (every GET route of the web group, rows of both companies, an id of the viewer's company per route): an Owner gets exactly the status a CEO of the same company gets, for Likha and for Incepxion; no 500 | `OwnerRouteWalkTest::test_S_385_A_1_…` | 2026-12-15 pass |
+| S-385.A.2 | negative | No direct access comparison to `'CEO'` (string, regex, SQL, `AccountRoles::CEO`) remains in `app/`, `routes/`, `resources/views/` outside `AccountRoles`; the display-only lines are in `ceo-allow-385.php` with a reason each; a stale allow entry fails; the scan finds each kind of comparison; the helper is true for CEO and Owner in any spelling only | `CeoComparisonGrepTest` (2 tests), `OwnerRolesTest::test_S_385_A_2_…` | 2026-12-15 pass |
+| S-385.A.3 | happy | The Owner's sidebar is the CEO's (both companies; it reads the CEO column of the nav rows); `/owner/nav-settings` gives the Owner the CEO's status and names the Owner on the CEO column; the Owner has the "view as role" menu ("Owner (actual)") and it works; `/owner/users` and `/assign-roles` show the Owner the CEO's buttons | `OwnerMenusTest` (4 tests) | 2026-12-15 pass |
+
+### S-385.B Owner limits
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-385.B.1 | negative | A CEO giving or taking the Owner role (identity API, `/assign-roles`) is refused (`owner_protected`) and the row is unchanged; the Owner may take it away, and give it only where no other Owner is active | `OwnerLimitsTest::test_S_385_B_1_…` (4 tests), `OwnerRolesTest::test_S_385_B_1_…` | 2026-12-15 pass |
+| S-385.B.2 | negative | A CEO cannot edit, deactivate or reset the password of an Owner (identity API and `/owner/users`): 403 `owner_protected`, nothing written | `OwnerLimitsTest::test_S_385_B_2_…` (2 tests) | 2026-12-15 pass |
+| S-385.B.3 | negative | A second active Owner in a company is refused (create, role change, reactivate, `/accounts/create`, `/assign-roles`, the command) with "This company already has an active Owner. A company has one Owner."; a CEO is never offered Owner on `/accounts/create` | `OwnerLimitsTest::test_S_385_B_3_…` (2 tests) | 2026-12-15 pass |
+| S-385.B.4 | negative | An Owner of Likha gets 404 on Incepxion's people (API and pages) and the other way round; every statement of an Owner's pages carries the Owner's company; the platform owner never acts on another company's Owner | `OwnerLimitsTest::test_S_385_B_4_…` (2 tests), `OwnerRouteWalkTest::test_S_385_B_4_…` | 2026-12-15 pass |
+
+### S-385.C Other roles unchanged
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-385.C.1 | negative | Admin, Marketing - OIC, Marketing, Data Encoder - OIC and Data Encoder keep the rules they had at 76110f28 (creatable roles, who they act on, chart rights, nav rows); the full suite has no new failure | `OwnerRolesTest::test_S_385_C_1_…`, the full suite | 2026-12-15 pass |
+
+### S-385.D The data command
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-385.D.1 | happy | `users:set-owner --user=<id>` makes an existing CEO the Owner; `--dry-run` writes nothing (users, profiles, settings identical); a second run says "already the Owner" and changes nothing | `SetOwnerCommandTest::test_S_385_D_1_…` | 2026-12-15 pass |
+| S-385.D.2 | happy | `--company --email --name` creates an Owner in that company (with its company row; none for the server's company while it is alone); the random password is never in the output or the log, only its hash is stored | `SetOwnerCommandTest::test_S_385_D_2_…` (2 tests) | 2026-12-15 pass |
+| S-385.D.3 | negative | It refuses a second Owner, a deactivated user, an unknown or inactive company, a used email; no other user's email is printed | `SetOwnerCommandTest::test_S_385_D_3_…` | 2026-12-15 pass |
+
+### S-385.E Site API
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-385.E.1 | happy | The identity API (sign-in, `users/{id}`, `users`) returns `Owner` for an Owner (any spelling), not CEO; `GET roles` lists Owner first and offers it only to an Owner | `OwnerSiteApiTest` (3 tests) | 2026-12-15 pass |
