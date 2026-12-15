@@ -1180,7 +1180,8 @@ class SuppliersGroupTest extends ItemTestCase
         $sent = json_decode($m[1], true);
         $this->assertContains('adspent', $sent['hidden']);
         $this->assertContains('promo', $sent['hidden']);
-        $this->assertSame(['hold', 'adspent', 'cpp'], array_slice($sent['order'], 0, 3));
+        // Spec 386: the shared order gets the Page Summary's adspent_1d after adspent (not a /item column: the page drops it).
+        $this->assertSame(['hold', 'adspent', 'adspent_1d', 'cpp'], array_slice($sent['order'], 0, 4));
         $this->assertSame($before, DB::table('app_settings')->where('key', 'owner_private_cols')->value('value'));
         // Ang fit ay nagsisimula sa this.cols, na wala na ang mga nakatago sa settings.
         $this->assertStringContainsString('fitAll(){ return ItemTableFit.mergeProfPct(this.cols); },', $body);

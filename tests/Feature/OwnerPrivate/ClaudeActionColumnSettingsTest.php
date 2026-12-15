@@ -73,8 +73,11 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
 
         foreach (['owner_private' => 'owner_private_cols', 'breakdown' => 'breakdown_cols'] as $table => $key) {
             $this->save($key, ['order' => $saved]);
+            // Spec 386: the Page Summary's Adspent (1D) also goes right after Adspent in an older order.
+            $want = $expected;
+            if ($table === 'owner_private') array_splice($want, array_search('adspent', $want, true) + 1, 0, ['adspent_1d']);
             foreach ([$ctl->loadConfig($table, 'CEO')['order'], $ctl->loadConfigMatrix($table)['order']] as $order) {
-                $this->assertSame($expected, array_slice($order, 0, 8), $table);
+                $this->assertSame($want, array_slice($order, 0, count($want)), $table);
             }
         }
     }
