@@ -1,3 +1,6 @@
+-- !!! THROWAWAY PERF DATABASE ONLY: this file EMPTIES macro_output, from_jnts, ads_manager_reports, cogs and more.
+-- The next statement stops the mysql client unless the current database's name contains 'perf'.
+DO IF(DATABASE() LIKE '%perf%', 0, (SELECT 1 UNION ALL SELECT 2));
 -- Spec 395 timing: made-up data sized like live (spec 388's sizes): 100 pages, 120 days to 2026-12-15,
 -- 13,000 orders a day (1.56 M), J&T rows for the shipped ones, 600 ad rows a day, a primary row per page and day.
 SET SESSION cte_max_recursion_depth = 2000000;

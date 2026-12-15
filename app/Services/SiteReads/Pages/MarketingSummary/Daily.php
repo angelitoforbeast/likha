@@ -34,7 +34,8 @@ final class Daily extends MarketingSummaryRead
         self::checkRange($params);
         // The Daily Summary is the whole company's, per day: someone the 389 teams narrow never reads it (the page serves
         // the CEO only, who is never narrowed; this is the second guard).
-        if ($params['_team_pages'] !== null) throw new PageReadRefused('actor');        $query = ['start_date' => $params['start_date'], 'end_date' => $params['end_date']];
+        if ($params['_team_pages'] !== null) throw new PageReadRefused('actor');
+        $query = ['start_date' => $params['start_date'], 'end_date' => $params['end_date']];
         [, $data] = AsSiteUser::json(self::asPage($siteUser, '/owner/private/daily/data', $query, fn ($p, $r) => $p->dailyData($r)));
         if (array_key_exists('error', $data)) throw new PageReadRefused('unavailable');
 

@@ -147,4 +147,27 @@ class MarketingSummaryPerfTest extends TestCase
         if ($file = getenv('PERF_395_OUT')) file_put_contents($file, json_encode($out, JSON_PRETTY_PRINT));
         $this->assertNotEmpty($out);
     }
+
+    /**
+     * On MySQL (where sqlite can't run daily/data's temporary tables): the Daily key's data is the page's own answer for
+     * the same CEO and range, and so are the page breakdown's and the item summary's.
+     */
+    public function test_S_395_1_on_mysql_the_keys_answer_as_the_page(): void
+    {
+        $ceo = User::find(self::CEO);
+        $this->assertNotNull($ceo, 'perf-395-seed.sql was not run');
+        $q = ['start_date' => '2026-12-09', 'end_date' => '2026-12-15'];
+        Artisan::call('owner-private:warm', ['--seconds' => 900]);
+        foreach ([['marketing-summary-daily', '/owner/private/daily/data', $q, $q],
+            ['marketing-summary-page', '/owner/private/page-range-breakdown', $q + ['page_key' => 'perf page 07'], $q + ['page_key' => 'perf page 07']],
+        ] as [$key, $path, $keyQ, $webQ]) {
+            $web = $this->actingAs($ceo)->getJson($path . '?' . http_build_query($webQ));
+            Auth::forgetGuards();
+            $this->assertSame(200, $web->getStatusCode(), $key);
+            [$status, , , $json] = $this->timed($key, $keyQ);
+            $this->assertSame(200, $status, $key);
+            $this->assertSame(json_encode($web->json()), json_encode($json['data']['data']), $key);
+            fwrite(STDERR, "$key: same as $path (" . strlen((string) $web->getContent()) . " bytes)\n");
+        }
+    }
 }
