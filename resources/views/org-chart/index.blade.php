@@ -31,7 +31,7 @@
     .oc-lines path { fill: none; stroke: #4b5563; stroke-width: 2; }
     .oc-lines path.temp { stroke-dasharray: 5 4; }
 
-    .oc-node { position: absolute; left: 0; top: 0; width: 248px; outline: none; border-radius: 12px; cursor: pointer; }
+    .oc-node { position: absolute; left: 0; top: 0; width: 264px; outline: none; border-radius: 12px; cursor: pointer; }
     .oc-node.movable { cursor: grab; }
     .oc-node:focus-visible { outline: 3px solid #4338ca; outline-offset: 2px; }
     .oc-node.dragging { z-index: 5; }
@@ -139,15 +139,11 @@
     .oc-dialog p { margin: 0; font-size: 16px; line-height: 24px; color: #111827; overflow-wrap: anywhere; }
     .oc-dialog .oc-row { flex-direction: column-reverse; gap: 12px; }
     @media (min-width: 640px) { .oc-dialog .oc-row { flex-direction: row; justify-content: flex-end; } }
-    /* Spec 411 amendment 3: the company's page access switch, a small card above the canvas (CEO and Owner). */
-    .oc-access { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; border: 1px solid #e5e7eb;
-      border-radius: 8px; background: #fff; padding: 12px 16px; box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
-    .oc-access > div { flex: 1 1 28rem; min-width: 0; }
-    .oc-access h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #111827; }
-    .oc-access p { margin: 2px 0 0; max-width: 56rem; font-size: 13px; line-height: 18px; color: #4b5563; }
-    .oc-access label { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; font-weight: 600; color: #111827; cursor: pointer; }
-    .oc-access input { width: 18px; height: 18px; accent-color: #4f46e5; }
-    .oc-access .oc-note { flex-basis: 100%; }
+    /* Spec 411 amendment 3: the company's page access switch, in the Levels and roles panel (CEO and Owner). */
+    .oc-access-switch { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; font-weight: 600; color: #111827; cursor: pointer; }
+    .oc-access-switch input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #4f46e5; }
+    .oc-access-state { margin-left: auto; border-radius: 999px; background: #f3f4f6; padding: 2px 8px; font-size: 12px; line-height: 16px; color: #374151; }
+    .oc-access-state.on { background: #e0e7ff; color: #3730a3; }
   </style>
 
   @php
@@ -173,15 +169,16 @@
       <p id="oc-error" class="oc-note err" role="alert" hidden></p>
 
       @if(($rights['levels'] ?? false) === true)
-        {{-- Spec 411 amendment 3: "Page access follows the org chart", the company's switch (CEO and Owner; the server checks). --}}
-        <section class="oc-access" data-page-access aria-labelledby="oc-access-title">
-          <div>
-            <h2 id="oc-access-title">Page access follows the org chart</h2>
-            <p>When on, only the chart gives access to pages: the CEO, the Owner and people on the top level see every page, a team member sees their team's pages, a Manager sees the teams under them, and anyone not placed in a team sees no pages. When off, people not in a team see every page.</p>
+        {{-- Spec 411 amendment 3: "Page access follows the org chart", the company's switch. Rendered for the CEO and the
+             Owner only (the server checks every change too); the Levels and roles panel shows it at its top. --}}
+        <template id="oc-access-tpl">
+          <div class="oc-sec" data-page-access>
+            <h3>Page access</h3>
+            <label class="oc-access-switch"><input type="checkbox" data-access-on> <span>Page access follows the org chart</span> <span class="oc-access-state" data-access-state>Off</span></label>
+            <p class="oc-hint">When on, only the chart gives access to pages: the CEO, the Owner and people on the top level see every page, a team member sees their team's pages, a Manager sees the teams under them, and anyone not placed in a team sees no pages. When off, people not in a team see every page.</p>
+            <p class="oc-note err" role="alert" data-access-error hidden></p>
           </div>
-          <label><input type="checkbox" id="oc-access-on" @checked(($org['page_access_by_chart'] ?? false) === true)> <span id="oc-access-state">{{ ($org['page_access_by_chart'] ?? false) === true ? 'On' : 'Off' }}</span></label>
-          <p id="oc-access-error" class="oc-note err" role="alert" hidden></p>
-        </section>
+        </template>
       @endif
 
       <div class="oc-canvas" id="oc-canvas" data-org-canvas>
@@ -618,7 +615,7 @@
             if (r.status === 422 && j.error === 'pages_held' && opts.onHeld) return opts.onHeld(j.message || '');
             if (!r.ok) return showError(j.message || ('The change was not saved (HTTP ' + r.status + ').'));
             chart = j.chart;
-            if (j.org) { org = j.org; pages = L.withHolders(pages, org); showAccess(org.page_access_by_chart); }
+            if (j.org) { org = j.org; pages = L.withHolders(pages, org); }
             render();
             if (opts.done) opts.done(); else reopen();
         } catch (e) {
@@ -630,40 +627,44 @@
     }
 
     // ---- spec 411 amendment 3: the page access switch (a company setting, not part of the chart: no version) ----
-    const accessBox = $('oc-access-on');
-    function showAccess(on) {
-        if (!accessBox) return;
-        accessBox.checked = on === true;
-        $('oc-access-state').textContent = on === true ? 'On' : 'Off';
-    }
-    if (accessBox) accessBox.addEventListener('change', async () => {
-        const want = accessBox.checked, err = $('oc-access-error');
-        accessBox.disabled = true;
-        err.hidden = true;
-        try {
-            const r = await fetch('/org-chart/page-access', {
-                method: 'PUT',
-                headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest'},
-                body: JSON.stringify({on: want}),
-            });
-            const j = await r.json().catch(() => ({}));
-            if (!r.ok) {
-                showAccess(org ? org.page_access_by_chart : !want);
-                err.textContent = j.message || ('The change was not saved (HTTP ' + r.status + ').');
+    // Its template is on the page for the CEO and the Owner only; the Levels and roles panel shows it at its top.
+    function accessSection() {
+        const tpl = $('oc-access-tpl');
+        if (!tpl || org === null) return null;
+        const node = document.importNode(tpl.content, true).firstElementChild;
+        const box = node.querySelector('[data-access-on]'), state = node.querySelector('[data-access-state]'), err = node.querySelector('[data-access-error]');
+        const show = (on) => { box.checked = on === true; state.textContent = on === true ? 'On' : 'Off'; state.classList.toggle('on', on === true); };
+        show(org.page_access_by_chart);
+        box.addEventListener('change', async () => {
+            const want = box.checked;
+            box.disabled = true;
+            err.hidden = true;
+            try {
+                const r = await fetch('/org-chart/page-access', {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest'},
+                    body: JSON.stringify({on: want}),
+                });
+                const j = await r.json().catch(() => ({}));
+                if (!r.ok) {
+                    show(org.page_access_by_chart);
+                    err.textContent = j.message || ('The change was not saved (HTTP ' + r.status + ').');
+                    err.hidden = false;
+                    return;
+                }
+                org.page_access_by_chart = j.page_access_by_chart;
+                show(j.page_access_by_chart);
+            } catch (e) {
+                show(org.page_access_by_chart);
+                err.textContent = 'The change was not saved. Check the connection and try again.';
                 err.hidden = false;
-                return;
+            } finally {
+                box.disabled = false;
             }
-            if (org) org.page_access_by_chart = j.page_access_by_chart;
-            showAccess(j.page_access_by_chart);
-        } catch (e) {
-            showAccess(org ? org.page_access_by_chart : !want);
-            err.textContent = 'The change was not saved. Check the connection and try again.';
-            err.hidden = false;
-        } finally {
-            accessBox.disabled = false;
-        }
-    });
+        });
 
+        return node;
+    }
     // ---- the confirmation ----
     let confirmGo = null;
     function ask(title, text, go, label, tone) {
@@ -924,6 +925,8 @@
         }
         const parts = [header('Levels and roles', 'Highest first. The top level sees every page; levels between it and the team level are managers.', 'Close levels and roles'),
             errorSlot(), section('Levels', levelParts), section('Roles and levels', roleParts)];
+        const access = editable ? accessSection() : null;
+        if (access) parts.splice(2, 0, access);
         if (!editable) parts.push(el('p', {style: 'margin:0;padding:12px 16px;border-top:1px solid #e5e7eb;font-size:14px;color:#4b5563', text: 'Only the CEO and the Owner change levels and roles.'}));
         showPanel('levels', parts);
     }

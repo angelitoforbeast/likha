@@ -177,16 +177,17 @@ test('413 opening view (as the bot 104): fit while box text stays 12 px or more 
     assert.equal(L.SMALLEST_BOX_TEXT, 14);
     assert.equal(L.READABLE_ZOOM, 12 / 14);
     assert.equal(L.FIT_MAX_ZOOM, 1);
+    assert.equal(L.NODE_W, 264, "the bot's box width");
     const P = (x, y) => ({x, y, stacked: false});
 
     // One box on a big canvas: fitted, never above 100%, centred.
     const one = L.openingView({a: P(0, 0)}, 1000, 700);
-    assert.deepEqual(one, {x: 1000 / 2 - (248 / 2), y: 700 / 2 - (120 / 2), z: 1, fit: true});
+    assert.deepEqual(one, {x: 1000 / 2 - (L.NODE_W / 2), y: 700 / 2 - (120 / 2), z: 1, fit: true});
 
     // Fits at READABLE_ZOOM or more: still a fit (the canvas less 15% on each side).
     const mid = L.openingView({a: P(226, 0), b: P(0, 200), c: P(452, 200)}, 900, 600);
     assert.equal(mid.fit, true);
-    assert.equal(mid.z, Math.min(1, 900 * 0.7 / 700, 600 * 0.7 / 320));
+    assert.equal(mid.z, Math.min(1, 900 * 0.7 / (452 + L.NODE_W), 600 * 0.7 / 320));
     assert.ok(mid.z >= L.READABLE_ZOOM);
 
     // The bot's 20-box chart (about 2000 px wide), wide or on a phone: READABLE_ZOOM on the top box, centred across,

@@ -5,7 +5,7 @@
 (function (root) {
     'use strict';
 
-    const NODE_W = 248;
+    const NODE_W = 264;
     const NODE_H = 120;
     const GAP_X = 32;
     const GAP_Y = 80;
