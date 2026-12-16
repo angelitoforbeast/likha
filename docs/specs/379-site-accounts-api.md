@@ -134,11 +134,20 @@ As a person, I want my Gmail linked to my site account so that the bot can sign 
 | GET `chart` | – | `{chart:{v:1, version, boxes:[{id,title,parent_id,user_id}]}}` |
 | POST `chart/boxes`, PATCH `chart/boxes/{box}`, DELETE same, POST `chart/moves` | the bot's chart edit shapes (`app/Chart/ChartWrites.php` there) + `version` (+ `add_key` on add) | `{chart}` |
 | PUT `chart` | `{chart, mode:"import"}` | `{chart}` |
+| GET `chart/pages` (spec 411) | – | `{version, pages:[{key, name, facebook_page_id, team_box_id}]}` (Owner, CEO, Admin, a Manager in their box; else 403 `forbidden`) |
+| PUT `chart/levels` (spec 411) | `{version, levels:[{id?, name, team?}]}` | `{chart, org}` (Owner, CEO; else 403 `forbidden`) |
+| PUT `chart/roles` (spec 411) | `{version, roles:{role: level id \| null}}` | `{chart, org}` (Owner, CEO; else 403 `forbidden`) |
 | GET `roles` | – | `{roles:["CEO","Admin","Marketing - OIC","Marketing","Data Encoder - OIC","Data Encoder"], creatable_by_actor:[…]}` |
 
 - **`user` shape:** `{id, name, email, company, role, active, google_linked, updated_at}`. Nothing else.
 - **Errors:** `{error:<code>, message:<text for people>}`, with the codes named in the cases.
 - **Changes since:** `users` and `chart` responses carry an `ETag`, and `If-None-Match` gives 304, so the bot can cache cheaply.
+- **Spec 389 and 411 additions** (the 379 rows above answer exactly as before):
+  - GET `chart?org=1` adds `org` (levels, `team_level`, role map, each box's level and team, the company's pages with `page_ids` and `team_box_id`, `actor_pages`).
+  - PATCH `chart/boxes/{box}` also takes exactly one of `level` (a level id or null) or `team` (`{name, pages: "all" | [page keys or names]}` or null), with `confirm_move: true` to take pages another team holds (without it: 422 `pages_held` with `held:[{page, box_id, team}]`); the answer is then `{chart, org}`.
+  - GET `chart/pages` lists every page a team can hold: the pages with a Facebook page id (`facebook_page_id` = the lowest of its ids) and the company's order pages without one (`facebook_page_id: null`), sorted by name; `key` is the page key a team's `pages` may name; `team_box_id` is the team box holding it, or null. It carries an `ETag`.
+  - PUT `chart/levels` and PUT `chart/roles` are the `/org-chart` page's saves (also PUT `chart` with `mode: "levels"` / `"roles"`, unchanged).
+  - Every chart write: `version` required; a stale one is 409 `stale_chart` with the current `chart`; a Manager outside their part of the chart, or anyone but the Owner and CEO on levels or roles, is 403 `forbidden`; a page that is not the company's is 422 `chart_refused`.
 
 **Chart storage:** app_settings rows (no new table), following the site's row-based precedent:
 - `company.<slug>.org_chart`: the JSON `{v:1, boxes, adds}`.

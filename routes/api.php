@@ -93,6 +93,10 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::delete('/users/{id}/google', 'unlinkGoogle')->name('users.google.destroy');
         Route::get('/chart', 'chart')->name('chart');
         Route::put('/chart', 'importChart')->name('chart.import');
+        // Spec 411: the team picker's pages, and the levels and role map as their own writes.
+        Route::get('/chart/pages', 'chartPages')->name('chart.pages');
+        Route::put('/chart/levels', 'chartLevels')->name('chart.levels');
+        Route::put('/chart/roles', 'chartRoles')->name('chart.roles');
         Route::post('/chart/boxes', 'addBox')->name('chart.boxes');
         Route::patch('/chart/boxes/{box}', 'patchBox')->name('chart.boxes.update');
         Route::delete('/chart/boxes/{box}', 'removeBox')->name('chart.boxes.destroy');

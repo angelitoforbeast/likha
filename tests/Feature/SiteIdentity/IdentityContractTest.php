@@ -69,6 +69,10 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['PATCH', 'chart/boxes/{box}', 'site-identity.chart.boxes.update'],
         ['DELETE', 'chart/boxes/{box}', 'site-identity.chart.boxes.destroy'],
         ['POST', 'chart/moves', 'site-identity.chart.moves'],
+        // Spec 411: the team picker's pages, the levels and the role map.
+        ['GET', 'chart/pages', 'site-identity.chart.pages'],
+        ['PUT', 'chart/levels', 'site-identity.chart.levels'],
+        ['PUT', 'chart/roles', 'site-identity.chart.roles'],
         // Spec 392 (also behind bot_sign_on.enabled).
         ['GET', 'menu', 'site-identity.menu'],
         ['POST', 'sign-on', 'site-identity.sign-on'],

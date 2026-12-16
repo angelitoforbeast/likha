@@ -141,6 +141,47 @@ class SiteIdentityController extends Controller
         });
     }
 
+    /**
+     * Spec 411 GET chart/pages: the company's pages for a team picker, {version, pages: [{key, name, facebook_page_id,
+     * team_box_id}]} (TeamPages::pickerList: pages with a Facebook page id and the order pages without one). Only for
+     * those who may edit the chart (Owner, CEO, Admin, a Manager in their box); anyone else 403 `forbidden`.
+     */
+    public function chartPages(Request $request): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) {
+            $editor = ChartEditor::of($actor->id, $actor->role);
+            [$chart, $version] = OrgChartStore::read($actor->company);
+            if (!$editor->managesBoxes() && ($chart === null || !$editor->mayEdit($chart))) throw new IdentityError('forbidden');
+            if ($chart === null) throw new IdentityError('chart_unreadable');
+
+            return ['version' => $version, 'pages' => TeamPages::pickerList($chart, $actor->company)];
+        }, tagged: true);
+    }
+
+    /** Spec 411 PUT chart/levels: the levels, body {version, levels} as the /org-chart page saves them; Owner and CEO only. */
+    public function chartLevels(Request $request): Response
+    {
+        return $this->orgWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::levels($actor->company, $body, $editor));
+    }
+
+    /** Spec 411 PUT chart/roles: the role map, body {version, roles} as the /org-chart page saves it; Owner and CEO only. */
+    public function chartRoles(Request $request): Response
+    {
+        return $this->orgWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::roles($actor->company, $body, $editor));
+    }
+
+    /** Spec 411: a levels or role-map write (ChartEditor::levels again inside the store's lock); the answer is {chart, org}. */
+    private function orgWrite(Request $request, Closure $write): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) use ($write) {
+            $editor = ChartEditor::of($actor->id, $actor->role);
+            if (!$editor->isTop()) throw new IdentityError('forbidden');
+            [$chart, $version] = $write($body, $actor, $editor);
+
+            return self::withOrg($chart, $version, $actor);
+        });
+    }
+
     public function addBox(Request $request): Response
     {
         return $this->chartWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::add($actor->company, $body, $editor));
