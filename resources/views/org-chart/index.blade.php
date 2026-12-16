@@ -42,13 +42,13 @@
     .oc-node.sel .oc-card { border-color: #0f766e; box-shadow: 0 0 0 2px rgb(15 118 110 / .3); }
     .oc-node.sel.team .oc-card { border-left-color: #0f766e; }
     .oc-head { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 8px; }
-    .oc-title { min-width: 0; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #111827; overflow-wrap: anywhere; }
-    .oc-level { flex: none; border-radius: 4px; background: #eef2ff; padding: 2px 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: #4338ca; }
-    .oc-who { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; line-height: 20px; color: #374151; }
+    .oc-title { min-width: 0; margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: #111827; overflow-wrap: anywhere; }
+    .oc-level { flex: none; border-radius: 4px; background: #eef2ff; padding: 2px 6px; font-size: 13px; line-height: 18px; font-weight: 600; color: #4338ca; }
+    .oc-who { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; line-height: 20px; color: #374151; }
     .oc-who.vacant { color: #6b7280; font-style: italic; }
     .oc-team { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 4px; background: #eef2ff; padding: 2px 6px;
-      font-size: 12px; line-height: 16px; font-weight: 600; color: #3730a3; }
-    .oc-noteam { margin: 0; font-size: 12px; line-height: 16px; color: #6b7280; }
+      font-size: 13px; line-height: 18px; font-weight: 600; color: #3730a3; }
+    .oc-noteam { margin: 0; font-size: 13px; line-height: 18px; color: #6b7280; }
     .oc-handle { position: absolute; left: 50%; width: 12px; height: 12px; box-sizing: border-box; margin-left: -6px; border: 2px solid #4b5563;
       border-radius: 999px; background: #fff; pointer-events: none; }
     .oc-handle.top { top: -6px; }
@@ -222,7 +222,7 @@
 
       @php($payload = ['chart' => $chart, 'org' => $org, 'pages' => $pages, 'people' => (object) $people, 'rights' => $rights])
       <script type="application/json" id="org-chart-data">@json($payload)</script>
-      <script src="{{ asset('js/org-chart-lib.js') }}?v={{ substr(md5_file(public_path('js/org-chart-lib.js')), 0, 10) }}"></script>
+      <script charset="utf-8" src="{{ asset('js/org-chart-lib.js') }}?v={{ substr(md5_file(public_path('js/org-chart-lib.js')), 0, 10) }}"></script>
       <script>
 // org-chart:begin
 (function () {
@@ -291,8 +291,9 @@
     function applyView() {
         world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
         // The dotted ground moves and scales with the boxes (16 px apart, as the flow builder's).
-        const gap = 16 * view.z, r = Math.max(0.5, 0.75 * view.z);
-        cv.style.backgroundImage = `radial-gradient(circle, #d1d5db ${r}px, transparent ${r + 0.5}px)`;
+        const gap = 16 * view.z, r = 0.75 * view.z;
+        // Zoomed far out the dots would run into a grey mesh, so they go until the chart is larger again.
+        cv.style.backgroundImage = gap < 6 ? 'none' : `radial-gradient(circle, #d1d5db ${r}px, transparent ${r + 0.5}px)`;
         cv.style.backgroundSize = `${gap}px ${gap}px`;
         cv.style.backgroundPosition = `${view.x}px ${view.y}px`;
         drawMap();
@@ -479,17 +480,25 @@
         const x1 = Math.max(...list.map((b) => places[b.id].x + L.NODE_W)), y1 = Math.max(...list.map((b) => places[b.id].y + hOf(b.id)));
         return {x0, y0, x1, y1};
     }
-    // The whole chart in view, 15% around it, never above 100%.
+    // The whole chart in view with 15% to spare (the flow builder's fit), never above 100%.
     function fit() {
         const b = bounds(), w = cv.clientWidth, h = cv.clientHeight;
         if (!b || !w || !h) { view = {x: 30, y: 30, z: 1}; return applyView(); }
         const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-        view.z = clampZ(Math.min(1, w / (bw * 1.3), h / (bh * 1.3)));
+        view.z = clampZ(Math.min(1, w / (bw * 1.15), h / (bh * 1.15)));
         view.x = (w - bw * view.z) / 2 - b.x0 * view.z;
         view.y = (h - bh * view.z) / 2 - b.y0 * view.z;
         applyView();
     }
     $('oc-fit').addEventListener('click', fit);
+    // On opening: the fit while box text stays 12 px or more on screen, else the top box centred at that zoom
+    // (L.openingView; the bot's canvas opens the same way). "Fit to screen" still shows the whole chart.
+    function openView() {
+        const top = (L.childrenOf(boxes()).get('') || [])[0];
+        const v = L.openingView(bounds(), top ? places[top] : null, cv.clientWidth, cv.clientHeight);
+        view = {x: v.x, y: v.y, z: clampZ(v.z)};
+        applyView();
+    }
     function centerOn(id) {
         const p = places[id];
         if (!p) return;
@@ -889,7 +898,7 @@
     });
 
     render();
-    fit();
+    openView();
     // Spec 391: /org-chart#box-<id> (from the accounts screen) opens that box.
     const asked = (location.hash.match(/^#box-([0-9a-f]{12})$/) || [])[1];
     if (asked && byId(asked)) openBox(asked);

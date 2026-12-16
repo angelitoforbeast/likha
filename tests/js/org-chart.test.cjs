@@ -130,9 +130,9 @@ test('413 levels panel: rows, reorder, body with new levels without id, used lev
 });
 
 test('413 team: summary, keys, picker rows with who holds each page, and the body', () => {
-    assert.equal(L.teamSummary(org.boxes.c.team), 'Glow Â· 2 pages');
-    assert.equal(L.teamSummary(org.boxes.e.team), 'Kusina Â· All pages');
-    assert.equal(L.teamSummary({name: 'X', pages: ['a']}), 'X Â· 1 page');
+    assert.equal(L.teamSummary(org.boxes.c.team), 'Glow · 2 pages');
+    assert.equal(L.teamSummary(org.boxes.e.team), 'Kusina · All pages');
+    assert.equal(L.teamSummary({name: 'X', pages: ['a']}), 'X · 1 page');
     assert.equal(L.teamSummary(null), null);
     assert.equal(L.pageKey('  Glow   Skin PH '), 'glow skin ph');
 
@@ -170,4 +170,38 @@ test('413 people: holder, labels, where a box can go, who can fill a box', () =>
     assert.deepEqual(L.parentChoices(boxes, null, people).map((c) => c.id), [null, 'a', 'b', 'c', 'd']);
     assert.deepEqual(L.unplaced(people, boxes).map((p) => p.name), ['Ben Ong', 'Cara Lim']);
     assert.match(L.newAddKey((a) => a.fill(171)), /^(ab){16}$/);
+});
+
+test('413 opening view: fit while box text stays 12 px or more on screen, else the top box centred at that zoom', () => {
+    // The smallest text on a box is NODE_SMALL_TEXT px; READ_ZOOM keeps it at MIN_SCREEN_TEXT px on screen.
+    assert.equal(L.MIN_SCREEN_TEXT, 12);
+    assert.ok(L.NODE_SMALL_TEXT > 12, 'node text is a little larger than 12 px, so the opening zoom is under 100%');
+    assert.equal(L.READ_ZOOM, 12 / L.NODE_SMALL_TEXT);
+    assert.ok(L.READ_ZOOM * L.NODE_SMALL_TEXT >= 12 - 1e-9);
+
+    // A small chart fits: whole chart in view with 15% to spare, never above 100%.
+    const small = {x0: 0, y0: 0, x1: 248, y1: 120};
+    const fitSmall = L.openingView(small, {x: 0, y: 0}, 1000, 700);
+    assert.deepEqual(fitSmall, {x: (1000 - 248) / 2, y: (700 - 120) / 2, z: 1, fit: true});
+
+    // Wide enough to fit at READ_ZOOM or above: still a fit.
+    const mid = {x0: 0, y0: 0, x1: 700, y1: 400};
+    const fitMid = L.openingView(mid, {x: 226, y: 0}, 760, 600);
+    assert.equal(fitMid.fit, true);
+    assert.ok(fitMid.z >= L.READ_ZOOM && fitMid.z <= 1);
+
+    // The bot's 20-box chart (about 1000 px wide) in a 1128 px canvas, or on a phone: the top box centred at READ_ZOOM.
+    const big = {x0: 0, y0: 0, x1: 1952, y1: 790};
+    for (const w of [1128, 358]) {
+        const v = L.openingView(big, {x: 852, y: 0}, w, 600);
+        assert.equal(v.fit, false);
+        assert.equal(v.z, L.READ_ZOOM);
+        // Centred across; at the top, below the top bar (TOP_ROOM px).
+        assert.ok(Math.abs(v.x + (852 + L.NODE_W / 2) * v.z - w / 2) < 1e-9);
+        assert.equal(v.y, L.TOP_ROOM);
+    }
+
+    // No boxes, or a canvas not laid out yet: the plain start.
+    assert.deepEqual(L.openingView(null, null, 1000, 700), {x: 30, y: 30, z: 1, fit: false});
+    assert.deepEqual(L.openingView(small, {x: 0, y: 0}, 0, 0), {x: 30, y: 30, z: 1, fit: false});
 });

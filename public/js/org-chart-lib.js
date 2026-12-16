@@ -132,11 +132,11 @@
         return own < 0 ? [] : org.levels.slice(own + 1);
     }
 
-    /** The words of a team on its box: "Glow Â· 3 pages", "Likha Â· All pages". */
+    /** The words of a team on its box: "Glow · 3 pages", "Likha · All pages". */
     function teamSummary(team) {
         if (!team) return null;
         const pages = team.pages === 'all' ? 'All pages' : team.pages.length === 1 ? '1 page' : team.pages.length + ' pages';
-        return team.name + ' Â· ' + pages;
+        return team.name + ' \u00b7 ' + pages;
     }
 
     /** The team names by their box id (for "in team X" in the picker). */
@@ -235,7 +235,7 @@
         const below = boxId === null ? new Set() : descendantsOf(boxes, boxId);
         return [{id: null, label: 'Top of the chart'}].concat(treeRows(boxes)
             .filter((row) => row.box.id !== boxId && !below.has(row.box.id))
-            .map((row) => ({id: row.box.id, label: 'Â Â '.repeat(row.depth) + boxLabel(row.box, people)})));
+            .map((row) => ({id: row.box.id, label: '\u00a0\u00a0'.repeat(row.depth) + boxLabel(row.box, people)})));
     }
 
     /** The company's active people in no box, by name (who can fill a vacant box). */
@@ -252,7 +252,30 @@
         return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
     }
 
+    /** Box text on screen is never under this many px when the page opens (the zoom buttons can go further). */
+    const MIN_SCREEN_TEXT = 12;
+    /** The smallest text on a box (level badge, team pill), in px at 100%; the page's CSS uses the same size. */
+    const NODE_SMALL_TEXT = 13;
+    const READ_ZOOM = MIN_SCREEN_TEXT / NODE_SMALL_TEXT;
+    /** Room above the top box when the page opens on it: the "Add a box" bar sits there. */
+    const TOP_ROOM = 80;
+
+    /**
+     * Where the canvas opens: the whole chart in view with 15% to spare, never above 100%, while box text stays
+     * MIN_SCREEN_TEXT px or more on screen; otherwise READ_ZOOM with the top box centred across, TOP_ROOM from the top.
+     * `bounds` {x0, y0, x1, y1} of every box, `top` the top box's place {x, y}, w and h the canvas size.
+     */
+    function openingView(bounds, top, w, h) {
+        if (!bounds || !top || !w || !h) return {x: 30, y: 30, z: 1, fit: false};
+        const bw = bounds.x1 - bounds.x0, bh = bounds.y1 - bounds.y0;
+        const z = Math.min(1, w / (bw * 1.15), h / (bh * 1.15));
+        if (z >= READ_ZOOM) return {x: (w - bw * z) / 2 - bounds.x0 * z, y: (h - bh * z) / 2 - bounds.y0 * z, z, fit: true};
+
+        return {x: w / 2 - (top.x + NODE_W / 2) * READ_ZOOM, y: TOP_ROOM - top.y * READ_ZOOM, z: READ_ZOOM, fit: false};
+    }
+
     const lib = {
+        MIN_SCREEN_TEXT, NODE_SMALL_TEXT, READ_ZOOM, TOP_ROOM, openingView,
         NODE_W, NODE_H, STACK_FROM, childrenOf, layoutChart, descendantsOf, canMoveUnder, boxAt, inScope, canAddUnder, metaOf,
         levelName, isTeamBox, levelChoices, teamSummary, teamNames, pageKey, teamKeys, withHolders, pageRows, heldElsewhere,
         teamBody, levelRows, levelsBody, moveRow, usedLevels, holderOf, boxLabel, treeRows, parentChoices, unplaced, newAddKey,
