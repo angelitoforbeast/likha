@@ -252,30 +252,47 @@
         return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
     }
 
-    /** Box text on screen is never under this many px when the page opens (the zoom buttons can go further). */
-    const MIN_SCREEN_TEXT = 12;
-    /** The smallest text on a box (level badge, team pill), in px at 100%; the page's CSS uses the same size. */
-    const NODE_SMALL_TEXT = 13;
-    const READ_ZOOM = MIN_SCREEN_TEXT / NODE_SMALL_TEXT;
-    /** Room above the top box when the page opens on it: the "Add a box" bar sits there. */
-    const TOP_ROOM = 80;
+    // The bot's 104 (lib/org-canvas.ts): the chart opens, and a chosen box is centred, where box text reads.
+    /** The smallest text in a box (the level badge, the team line), in px at zoom 1; the page's CSS uses the same. */
+    const SMALLEST_BOX_TEXT = 14;
+    /** Box text is never under this on screen when the chart opens or a box is chosen. */
+    const READABLE_TEXT = 12;
+    /** The zoom at which the smallest box text is READABLE_TEXT px on screen. */
+    const READABLE_ZOOM = READABLE_TEXT / SMALLEST_BOX_TEXT;
+    /** Fit to screen never zooms in past this. */
+    const FIT_MAX_ZOOM = 1;
+    const FIT_PADDING = 0.15;
+    /** Room above the top box when the chart opens zoomed in (the buttons over the canvas). */
+    const TOP_ROOM = 72;
 
     /**
-     * Where the canvas opens: the whole chart in view with 15% to spare, never above 100%, while box text stays
-     * MIN_SCREEN_TEXT px or more on screen; otherwise READ_ZOOM with the top box centred across, TOP_ROOM from the top.
-     * `bounds` {x0, y0, x1, y1} of every box, `top` the top box's place {x, y}, w and h the canvas size.
+     * Where the chart opens on a canvas of this size: the whole chart fitted, when its box text is still READABLE_TEXT px
+     * or more on screen at that zoom; otherwise at READABLE_ZOOM with the top box centred across and near the top.
+     * `places` {id: {x, y}} from layoutChart. Answer {x, y, z, fit}.
      */
-    function openingView(bounds, top, w, h) {
-        if (!bounds || !top || !w || !h) return {x: 30, y: 30, z: 1, fit: false};
-        const bw = bounds.x1 - bounds.x0, bh = bounds.y1 - bounds.y0;
-        const z = Math.min(1, w / (bw * 1.15), h / (bh * 1.15));
-        if (z >= READ_ZOOM) return {x: (w - bw * z) / 2 - bounds.x0 * z, y: (h - bh * z) / 2 - bounds.y0 * z, z, fit: true};
+    function openingView(places, w, h) {
+        const all = Object.values(places || {});
+        if (all.length === 0 || !(w > 0) || !(h > 0)) return {x: 0, y: 0, z: FIT_MAX_ZOOM, fit: false};
 
-        return {x: w / 2 - (top.x + NODE_W / 2) * READ_ZOOM, y: TOP_ROOM - top.y * READ_ZOOM, z: READ_ZOOM, fit: false};
+        const left = Math.min(...all.map((p) => p.x)), right = Math.max(...all.map((p) => p.x + NODE_W));
+        const top = Math.min(...all.map((p) => p.y)), bottom = Math.max(...all.map((p) => p.y + NODE_H));
+        const fit = Math.min(FIT_MAX_ZOOM, (w * (1 - 2 * FIT_PADDING)) / (right - left), (h * (1 - 2 * FIT_PADDING)) / (bottom - top));
+        if (fit >= READABLE_ZOOM) return {x: w / 2 - ((left + right) / 2) * fit, y: h / 2 - ((top + bottom) / 2) * fit, z: fit, fit: true};
+
+        // The top box: of the boxes on the first row, the one nearest the middle of the chart.
+        const middle = (left + right) / 2;
+        const first = all.filter((p) => p.y === top)
+            .sort((a, b) => Math.abs(a.x + NODE_W / 2 - middle) - Math.abs(b.x + NODE_W / 2 - middle))[0];
+
+        return {x: w / 2 - (first.x + NODE_W / 2) * READABLE_ZOOM, y: TOP_ROOM - first.y * READABLE_ZOOM, z: READABLE_ZOOM, fit: false};
     }
 
+    /** The zoom when a box is chosen and centred: the current one, raised to READABLE_ZOOM if under it. */
+    function focusZoom(z) {
+        return Math.max(z, READABLE_ZOOM);
+    }
     const lib = {
-        MIN_SCREEN_TEXT, NODE_SMALL_TEXT, READ_ZOOM, TOP_ROOM, openingView,
+        SMALLEST_BOX_TEXT, READABLE_TEXT, READABLE_ZOOM, FIT_MAX_ZOOM, openingView, focusZoom,
         NODE_W, NODE_H, STACK_FROM, childrenOf, layoutChart, descendantsOf, canMoveUnder, boxAt, inScope, canAddUnder, metaOf,
         levelName, isTeamBox, levelChoices, teamSummary, teamNames, pageKey, teamKeys, withHolders, pageRows, heldElsewhere,
         teamBody, levelRows, levelsBody, moveRow, usedLevels, holderOf, boxLabel, treeRows, parentChoices, unplaced, newAddKey,

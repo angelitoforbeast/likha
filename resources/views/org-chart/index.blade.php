@@ -36,19 +36,19 @@
     .oc-node:focus-visible { outline: 3px solid #4338ca; outline-offset: 2px; }
     .oc-node.dragging { z-index: 5; }
     .oc-node.dragging .oc-card { box-shadow: 0 10px 24px rgb(0 0 0 / .18); }
-    .oc-card { display: grid; gap: 4px; min-height: 112px; align-content: start; box-sizing: border-box; padding: 10px 12px; text-align: left;
+    .oc-card { display: grid; gap: 4px; min-height: 112px; box-sizing: border-box; padding: 10px 12px; text-align: left;
       background: #fff; border: 1px solid #9ca3af; border-radius: 12px; box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
     .oc-node.team .oc-card { border-left: 4px solid #6366f1; }
     .oc-node.sel .oc-card { border-color: #0f766e; box-shadow: 0 0 0 2px rgb(15 118 110 / .3); }
     .oc-node.sel.team .oc-card { border-left-color: #0f766e; }
     .oc-head { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 8px; }
-    .oc-title { min-width: 0; margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: #111827; overflow-wrap: anywhere; }
-    .oc-level { flex: none; border-radius: 4px; background: #eef2ff; padding: 2px 6px; font-size: 13px; line-height: 18px; font-weight: 600; color: #4338ca; }
-    .oc-who { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; line-height: 20px; color: #374151; }
+    .oc-title { min-width: 0; margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: #111827; overflow-wrap: anywhere; }
+    .oc-level { flex: none; border-radius: 4px; background: #eef2ff; padding: 2px 6px; font-size: 14px; line-height: 20px; font-weight: 600; color: #4338ca; }
+    .oc-who { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 16px; line-height: 24px; color: #374151; }
     .oc-who.vacant { color: #6b7280; font-style: italic; }
     .oc-team { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 4px; background: #eef2ff; padding: 2px 6px;
-      font-size: 13px; line-height: 18px; font-weight: 600; color: #3730a3; }
-    .oc-noteam { margin: 0; font-size: 13px; line-height: 18px; color: #6b7280; }
+      font-size: 14px; line-height: 20px; font-weight: 600; color: #3730a3; }
+    .oc-noteam { margin: 0; font-size: 14px; line-height: 20px; color: #6b7280; }
     .oc-handle { position: absolute; left: 50%; width: 12px; height: 12px; box-sizing: border-box; margin-left: -6px; border: 2px solid #4b5563;
       border-radius: 999px; background: #fff; pointer-events: none; }
     .oc-handle.top { top: -6px; }
@@ -515,15 +515,15 @@
     // On opening: the fit while box text stays 12 px or more on screen, else the top box centred at that zoom
     // (L.openingView; the bot's canvas opens the same way). "Fit to screen" still shows the whole chart.
     function openView() {
-        const top = (L.childrenOf(boxes()).get('') || [])[0];
-        const v = L.openingView(bounds(), top ? places[top] : null, cv.clientWidth, cv.clientHeight);
+        const v = L.openingView(places, cv.clientWidth, cv.clientHeight);
         view = {x: v.x, y: v.y, z: clampZ(v.z)};
         applyView();
     }
     function centerOn(id) {
         const p = places[id];
         if (!p) return;
-        view.z = Math.max(view.z, 0.6);
+        // As the bot's: never under the zoom where box text reads at 12 px (L.focusZoom).
+        view.z = clampZ(L.focusZoom(view.z));
         view.x = cv.clientWidth / 2 - (p.x + L.NODE_W / 2) * view.z;
         view.y = cv.clientHeight / 2 - (p.y + hOf(id) / 2) * view.z;
         applyView();

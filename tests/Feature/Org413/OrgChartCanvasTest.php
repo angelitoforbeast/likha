@@ -101,12 +101,13 @@ class OrgChartCanvasTest extends Org411TestCase
             $this->assertStringNotContainsString($old, $html, $old);
         }
         $this->assertStringContainsString('/js/org-chart-lib.js?v=', $html);
-        // Opens where box text reads at 12 px or more (the rule is in the library's node test); the smallest box text
-        // in the page's CSS is the library's NODE_SMALL_TEXT (13 px).
+        // Opens, and centres a chosen box, where box text reads at 12 px or more (the rules are in the library's node test,
+        // as the bot's 104); the smallest box text in the page's CSS is the library's SMALLEST_BOX_TEXT (14 px).
         $this->assertStringContainsString("render();\n    openView();", $html);
-        $this->assertStringContainsString('L.openingView(bounds()', $html);
-        $this->assertStringContainsString('.oc-noteam { margin: 0; font-size: 13px;', $html);
-        $this->assertStringContainsString('const NODE_SMALL_TEXT = 13;', file_get_contents(public_path('js/org-chart-lib.js')));
+        $this->assertStringContainsString('L.openingView(places, cv.clientWidth, cv.clientHeight)', $html);
+        $this->assertStringContainsString('view.z = clampZ(L.focusZoom(view.z));', $html);
+        $this->assertStringContainsString('.oc-noteam { margin: 0; font-size: 14px;', $html);
+        $this->assertStringContainsString('const SMALLEST_BOX_TEXT = 14;', file_get_contents(public_path('js/org-chart-lib.js')));
 
         // The Owner: everything, as the CEO.
         $owner = $this->person('likha', 'Owner');

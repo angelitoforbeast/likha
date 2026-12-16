@@ -172,36 +172,41 @@ test('413 people: holder, labels, where a box can go, who can fill a box', () =>
     assert.match(L.newAddKey((a) => a.fill(171)), /^(ab){16}$/);
 });
 
-test('413 opening view: fit while box text stays 12 px or more on screen, else the top box centred at that zoom', () => {
-    // The smallest text on a box is NODE_SMALL_TEXT px; READ_ZOOM keeps it at MIN_SCREEN_TEXT px on screen.
-    assert.equal(L.MIN_SCREEN_TEXT, 12);
-    assert.ok(L.NODE_SMALL_TEXT > 12, 'node text is a little larger than 12 px, so the opening zoom is under 100%');
-    assert.equal(L.READ_ZOOM, 12 / L.NODE_SMALL_TEXT);
-    assert.ok(L.READ_ZOOM * L.NODE_SMALL_TEXT >= 12 - 1e-9);
+test('413 opening view (as the bot 104): fit while box text stays 12 px or more on screen, else the top box at that zoom', () => {
+    assert.equal(L.READABLE_TEXT, 12);
+    assert.equal(L.SMALLEST_BOX_TEXT, 14);
+    assert.equal(L.READABLE_ZOOM, 12 / 14);
+    assert.equal(L.FIT_MAX_ZOOM, 1);
+    const P = (x, y) => ({x, y, stacked: false});
 
-    // A small chart fits: whole chart in view with 15% to spare, never above 100%.
-    const small = {x0: 0, y0: 0, x1: 248, y1: 120};
-    const fitSmall = L.openingView(small, {x: 0, y: 0}, 1000, 700);
-    assert.deepEqual(fitSmall, {x: (1000 - 248) / 2, y: (700 - 120) / 2, z: 1, fit: true});
+    // One box on a big canvas: fitted, never above 100%, centred.
+    const one = L.openingView({a: P(0, 0)}, 1000, 700);
+    assert.deepEqual(one, {x: 1000 / 2 - (248 / 2), y: 700 / 2 - (120 / 2), z: 1, fit: true});
 
-    // Wide enough to fit at READ_ZOOM or above: still a fit.
-    const mid = {x0: 0, y0: 0, x1: 700, y1: 400};
-    const fitMid = L.openingView(mid, {x: 226, y: 0}, 760, 600);
-    assert.equal(fitMid.fit, true);
-    assert.ok(fitMid.z >= L.READ_ZOOM && fitMid.z <= 1);
+    // Fits at READABLE_ZOOM or more: still a fit (the canvas less 15% on each side).
+    const mid = L.openingView({a: P(226, 0), b: P(0, 200), c: P(452, 200)}, 900, 600);
+    assert.equal(mid.fit, true);
+    assert.equal(mid.z, Math.min(1, 900 * 0.7 / 700, 600 * 0.7 / 320));
+    assert.ok(mid.z >= L.READABLE_ZOOM);
 
-    // The bot's 20-box chart (about 1000 px wide) in a 1128 px canvas, or on a phone: the top box centred at READ_ZOOM.
-    const big = {x0: 0, y0: 0, x1: 1952, y1: 790};
+    // The bot's 20-box chart (about 2000 px wide), wide or on a phone: READABLE_ZOOM on the top box, centred across,
+    // 72 px from the top. With two boxes on the first row, the one nearest the chart's middle.
+    const big = {a: P(852, 0), x: P(0, 0), b: P(0, 200), c: P(1952, 200)};
     for (const w of [1128, 358]) {
-        const v = L.openingView(big, {x: 852, y: 0}, w, 600);
+        const v = L.openingView(big, w, 600);
         assert.equal(v.fit, false);
-        assert.equal(v.z, L.READ_ZOOM);
-        // Centred across; at the top, below the top bar (TOP_ROOM px).
+        assert.equal(v.z, L.READABLE_ZOOM);
         assert.ok(Math.abs(v.x + (852 + L.NODE_W / 2) * v.z - w / 2) < 1e-9);
-        assert.equal(v.y, L.TOP_ROOM);
+        assert.equal(v.y, 72);
     }
 
-    // No boxes, or a canvas not laid out yet: the plain start.
-    assert.deepEqual(L.openingView(null, null, 1000, 700), {x: 30, y: 30, z: 1, fit: false});
-    assert.deepEqual(L.openingView(small, {x: 0, y: 0}, 0, 0), {x: 30, y: 30, z: 1, fit: false});
+    // No boxes, or a canvas not laid out yet.
+    assert.deepEqual(L.openingView({}, 1000, 700), {x: 0, y: 0, z: 1, fit: false});
+    assert.deepEqual(L.openingView({a: P(0, 0)}, 0, 0), {x: 0, y: 0, z: 1, fit: false});
+});
+
+test('413 choosing a box: centred at READABLE_ZOOM or more, never zoomed out', () => {
+    assert.equal(L.focusZoom(0.2), L.READABLE_ZOOM);
+    assert.equal(L.focusZoom(L.READABLE_ZOOM), L.READABLE_ZOOM);
+    assert.equal(L.focusZoom(1.2), 1.2);
 });
