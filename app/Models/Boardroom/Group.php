@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class Group extends Model
 {
-    use \App\Models\Concerns\BelongsToCompany; // spec 415: host_scope = the company (NULL = the server's own); background work reads by id without it
+    use \App\Models\Concerns\BelongsToCompanyWhenMigrated; // spec 415: host_scope = the company (NULL = the server's own); background work reads by id without it
 
     protected $table = 'br_groups';
 

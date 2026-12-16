@@ -53,6 +53,7 @@ return new class extends Migration
             }
         }
         \App\Support\Company::flush();
+        \App\Support\HostColumn::forget();
         SharedRows::tagAll();
     }
 
@@ -77,6 +78,7 @@ return new class extends Migration
             Schema::table($table, fn (Blueprint $t) => $t->dropColumn('host_scope'));
         }
         DB::table('app_settings')->where('key', SharedRows::SEQUENCES_SHARED)->delete();
+        \App\Support\HostColumn::forget();
     }
 
     /** The MySQL statements. Public for the test. */

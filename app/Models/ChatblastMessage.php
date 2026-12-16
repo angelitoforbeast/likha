@@ -20,7 +20,7 @@ class ChatblastMessage extends Model
     protected static function booted(): void
     {
         static::creating(function (self $m) {
-            if ($m->getAttribute('host_scope') === null && ($v = Company::hostValue()) !== null) $m->setAttribute('host_scope', $v);
+            if ($m->getAttribute('host_scope') === null && ($v = Company::hostValue()) !== null && \App\Support\HostColumn::has($m->getTable())) $m->setAttribute('host_scope', $v);
         });
     }
 
@@ -32,7 +32,7 @@ class ChatblastMessage extends Model
      */
     public function scopeOfCompany(Builder $q, ?string $co = null): Builder
     {
-        if ($co === null && Company::single()) return $q;
+        if (($co === null && Company::single()) || !\App\Support\HostColumn::has($q->getModel()->getTable())) return $q; // before the 415 migration: as before
         $co ??= Company::current();
         $used = self::usedBy($co);
         $host = $q->getModel()->qualifyColumn('host_scope');

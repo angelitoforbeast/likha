@@ -26,7 +26,7 @@ class ChatbotSequence extends Model
     {
         // Spec 415: a new sequence is its creator's company's (host_scope, NULL = the server's own; one company: NULL).
         static::creating(function (self $m) {
-            if ($m->getAttribute('host_scope') === null && ($v = Company::hostValue()) !== null) $m->setAttribute('host_scope', $v);
+            if ($m->getAttribute('host_scope') === null && ($v = Company::hostValue()) !== null && \App\Support\HostColumn::has($m->getTable())) $m->setAttribute('host_scope', $v);
         });
         static::saved(fn (self $m) => \App\Services\Chatbot\BotConfigCache::forgetSequence((int) $m->id));
         static::deleted(fn (self $m) => \App\Services\Chatbot\BotConfigCache::forgetSequence((int) $m->id));
@@ -40,7 +40,7 @@ class ChatbotSequence extends Model
      */
     public function scopeOfCompany(Builder $q, ?string $co = null): Builder
     {
-        if ($co === null && Company::single()) return $q;
+        if (($co === null && Company::single()) || !\App\Support\HostColumn::has($q->getModel()->getTable())) return $q; // before the 415 migration: as before
         $co ??= Company::current();
         $shared = SharedRows::sharedSequences()[$co] ?? [];
         $host = $q->getModel()->qualifyColumn('host_scope');
