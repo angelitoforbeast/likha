@@ -70,17 +70,23 @@ class Duplicates
         $wrap = fn (string $col) => DB::getQueryGrammar()->wrap($col);
         $q = MacroOutput::query()->where(function ($s) { $s->whereNull('STATUS')->orWhere('STATUS', '<>', 'CANNOT PROCEED'); });
         if ($o->macro_output_id) $q->where('id', '<>', $o->macro_output_id);
-        OrderPages::scope($q, 'PAGE', self::companyOf($o));   // spec 368: duplicates within the order's company only (368c-5: by its macro_output_pages row)
-        if ($o->psid) $q->where(fn ($s) => $s->whereNull('botcake_psid')->orWhere('botcake_psid', '<>', (string) $o->psid)->orWhere('PAGE', '<>', $page));
-        if (Schema::getColumnType('macro_output', 'ts_date') === 'date') $q->where('ts_date', '=', $date);
-        else $q->whereBetween('ts_date', [$date . ' 00:00:00', $date . ' 23:59:59']);
+        $dateType = Schema::getColumnType('macro_output', 'ts_date');
 
-        $q->where(function ($s) use ($phone, $name, $wrap) {
-            if ($phone !== '') $s->orWhereIn('PHONE NUMBER', [$phone, '0' . $phone]);
-            if ($name !== '') $s->orWhereRaw('LOWER(TRIM(' . $wrap('FULL NAME') . ')) = ?', [$name]);
-        });
+        // Spec 368: duplicates within the order's company only (368c-5: by its macro_output_pages row). Spec 404: as
+        // OrderPages::union's parts (each planned with joins on the day's ts_date rows, not scope()'s two subqueries per
+        // order), the first 50 by id of the parts together.
+        return OrderPages::union($q, 'PAGE', function ($q) use ($o, $page, $date, $dateType, $phone, $name, $wrap) {
+            if ($o->psid) $q->where(fn ($s) => $s->whereNull('botcake_psid')->orWhere('botcake_psid', '<>', (string) $o->psid)->orWhere('PAGE', '<>', $page));
+            if ($dateType === 'date') $q->where('ts_date', '=', $date);
+            else $q->whereBetween('ts_date', [$date . ' 00:00:00', $date . ' 23:59:59']);
 
-        return $q->orderBy('id')->limit(50)->get(['id', 'FULL NAME', 'PHONE NUMBER', 'CITY', 'BARANGAY']);
+            $q->where(function ($s) use ($phone, $name, $wrap) {
+                if ($phone !== '') $s->orWhereIn('PHONE NUMBER', [$phone, '0' . $phone]);
+                if ($name !== '') $s->orWhereRaw('LOWER(TRIM(' . $wrap('FULL NAME') . ')) = ?', [$name]);
+            });
+
+            return $q->select(['id', 'FULL NAME', 'PHONE NUMBER', 'CITY', 'BARANGAY']);
+        }, self::companyOf($o))->orderBy('id')->limit(50)->get();
     }
 
     /** Ang mga encode ng araw na wala pa sa macro_output (kung nasa macro_output na, doon na sila nabibilang). */

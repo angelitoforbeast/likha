@@ -7311,3 +7311,22 @@ Spec `docs/specs/402-botcake-messages-speed.md`. Result `docs/specs/402-botcake-
 | S-402.3 | happy | The migration is `ALGORITHM=INPLACE LOCK=NONE` with a 5 s lock wait, reruns safely, skips the same columns under another name, `down()` drops only its own | `test_S_402_3_the_index_builds_online_and_reruns_safely` | 2026-12-16 pass |
 | S-402.3 | edge | It is in `database/migrations/later/` (run by `migrate --path`), not the plain folder | `test_S_402_3_the_index_is_not_in_the_plain_migrate_folder` | 2026-12-16 pass |
 | S-402.4 | happy | The Chatblast and Botcake folders, CompanyScanTest and the 368c S2 / 368b A chatblast tests pass (the Chatblast folder's speed-screen failures pass file by file, see the result) | see the result | 2026-12-16 pass |
+
+## Slice 404 – Order pages and jobs read the company's orders through an index
+
+Spec `docs/specs/404-order-scope-speed.md`. Result `docs/specs/404-order-scope-speed.result.md`. Tests in `tests/Feature/Company/404/OrderScopeSpeedTest.php` (the dataset: both companies; orders with and without a macro_output_pages row, on each company's pages, on a shared channel name, on a page of no company and an empty page). "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-404.1 | happy | For each company, the hold snapshot by item and the live hold by item (and by item and page with the /item search) return the rows the old scope() query returns | `test_S_404_1_hold_snapshot_units_by_item`, `test_S_404_1_live_hold_by_item_and_by_item_and_page_with_search` | 2026-12-16 pass |
+| S-404.1 | security | Each company's live hold counts are exactly its own orders (a macro_output_pages row decides; a channel name with no row and a page of no company count for nobody; an empty page is the default company's) | `test_S_404_1_live_hold_counts_per_company_are_the_expected_orders`, `test_S_404_1_hold_by_base_is_the_companys` | 2026-12-16 pass |
+| S-404.1 | happy | /item stock demand, lifecycle counts, first dates and item values equal the old queries for each company | `test_S_404_1_item_stock_demand_lifecycle_first_dates_and_values` | 2026-12-16 pass |
+| S-404.1 | happy | Checker 1 summary reads the same orders and shows the same users per company | `test_S_404_1_checker1_summary_reads_the_same_orders` | 2026-12-16 pass |
+| S-404.1 | happy | Order-encode duplicates read the same orders for a page of each company; a page of no company reads none | `test_S_404_1_duplicates_read_the_same_orders` | 2026-12-16 pass |
+| S-404.1 | edge | Duplicates keep the first 50 by id over both parts | `test_S_404_1_duplicates_keep_the_first_50_by_id_over_both_parts` | 2026-12-16 pass |
+| S-404.1 | happy | Address-notes staff fixes read the same orders, in id order, by id (no OFFSET, no SELECT *) | `test_S_404_1_notes_builder_staff_fixes_read_the_same_orders_by_id` | 2026-12-16 pass |
+| S-404.1 | happy | /owner/private page range breakdown orders and hold equal the old queries for each company and page | `test_S_404_1_owner_page_range_breakdown_orders_and_hold` | 2026-12-16 pass |
+| S-404.2 | edge | No statement these callers send has `or (not exists` or DATE() on ts_date in WHERE | every S-404.1 test (`assertIndexedForm`) | 2026-12-16 pass |
+| S-404.2 | edge | With one company: one statement, no side table, the same SQL as before (except the date ranges) | `test_with_one_company_rollup_and_union_are_one_statement_without_the_side_table`, `368h/OneCompanySqlTest` | 2026-12-16 pass |
+| S-404.3 | negative | /jnt/supply?q=Soap answers 200 and the velocity query searches `` `ITEM_NAME` LIKE ? `` (before: "Unknown column") | `test_S_404_3_the_supply_search_returns_the_page_instead_of_an_error` | 2026-12-16 pass |
+| S-404.4 | security | CompanyScanTest and the 368*/380 company tests pass | `tests/Feature/Company` | 2026-12-16 pass |

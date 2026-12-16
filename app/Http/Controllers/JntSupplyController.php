@@ -288,7 +288,9 @@ class JntSupplyController extends Controller
             ->groupByRaw($itemCol);
 
         if ($q !== '') {
-            $velQuery->where($itemCol, $likeOp === 'ILIKE' ? 'ilike' : 'like', "%{$q}%");
+            // Spec 404: $itemCol is already quoted for the driver, so it goes in raw SQL; where() quoted it again
+            // (`ITEM_NAME` became ```ITEM_NAME```) and the search failed with "Unknown column".
+            $velQuery->whereRaw("$itemCol $likeOp ?", ["%{$q}%"]);
         }
 
         $velRows = $velQuery->get();

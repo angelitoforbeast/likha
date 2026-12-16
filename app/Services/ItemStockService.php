@@ -90,7 +90,9 @@ class ItemStockService
         sort($keys);
 
         $endDay    = Carbon::parse($end, 'Asia/Manila')->startOfDay();
-        $life      = $this->lifecycleInputs($end);
+        // Spec 404: warming (stock:warm) keeps only the cached inputs above and throws this result away, so it skips the
+        // two order reads below that feed nothing it keeps (the lifecycle counts and the item values).
+        $life      = $this->warming !== null ? [] : $this->lifecycleInputs($end);
         $palugit   = $this->palugitDefaults();
         $items     = [];
         $notInNexus = [];
@@ -175,7 +177,7 @@ class ItemStockService
             'stock_ready' => $ready,
             'categories'  => $this->categories(),
             'items'       => $items ?: new \stdClass(),
-            'values'      => $this->values($start, $end, $withCeoValue) ?: new \stdClass(),
+            'values'      => ($this->warming !== null ? [] : $this->values($start, $end, $withCeoValue)) ?: new \stdClass(), // spec 404: as $life
             'stock_meta'  => $nexus ? $src['meta']
                 : ['mode' => 'po_received', 'nexus' => ['configured' => false, 'previously_synced' => $this->nexusPreviouslySynced()]],
         ];
@@ -756,16 +758,21 @@ class ItemStockService
     {
         $endC  = Carbon::parse($end, 'Asia/Manila');
         $item  = $this->col('ITEM_NAME');
-        $rows  = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
-            ->whereBetween('mo.ts_date', [$endC->copy()->subDays(2 * self::DEMAND_DAYS - 1)->toDateString(), $end])
-            ->selectRaw(
-                "$item as item_name,
-                 SUM(CASE WHEN mo.ts_date >= ? THEN 1 ELSE 0 END) as recent,
-                 SUM(CASE WHEN mo.ts_date <= ? THEN 1 ELSE 0 END) as prev,
-                 MIN(mo.ts_date) as window_first",
-                [$endC->copy()->subDays(self::DEMAND_DAYS - 1)->toDateString(), $endC->copy()->subDays(self::DEMAND_DAYS)->toDateString()]
-            )
-            ->groupByRaw($item)
+        // Spec 404: OrderPages::rollup's parts, grouped and added up (as demandByBase).
+        $rows  = \App\Services\OrderEncode\OrderPages::rollup(DB::table('macro_output as mo'), 'mo.PAGE', // spec 368b: the company's orders
+            fn ($q) => $q
+                ->whereBetween('mo.ts_date', [$endC->copy()->subDays(2 * self::DEMAND_DAYS - 1)->toDateString(), $end])
+                ->selectRaw(
+                    "$item as item_name,
+                     SUM(CASE WHEN mo.ts_date >= ? THEN 1 ELSE 0 END) as recent,
+                     SUM(CASE WHEN mo.ts_date <= ? THEN 1 ELSE 0 END) as prev,
+                     MIN(mo.ts_date) as window_first",
+                    [$endC->copy()->subDays(self::DEMAND_DAYS - 1)->toDateString(), $endC->copy()->subDays(self::DEMAND_DAYS)->toDateString()]
+                )
+                ->groupByRaw($item),
+            fn ($o) => $o->select('item_name')
+                ->selectRaw('SUM(recent) as recent, SUM(prev) as prev, MIN(window_first) as window_first')
+                ->groupBy('item_name'))
             ->get();
 
         $out = [];
@@ -789,10 +796,12 @@ class ItemStockService
 
         return Cache::remember($key, self::FIRST_DATES_TTL, function () use ($end) {
             $item = $this->col('ITEM_NAME');
-            $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
-                ->where('mo.ts_date', '<=', $end)
-                ->selectRaw("$item as item_name, MIN(mo.ts_date) as first_date")
-                ->groupByRaw($item)
+            // Spec 404: OrderPages::rollup's parts, the least first date of the two.
+            $rows = \App\Services\OrderEncode\OrderPages::rollup(DB::table('macro_output as mo'), 'mo.PAGE', // spec 368b: the company's orders
+                fn ($q) => $q->where('mo.ts_date', '<=', $end)
+                    ->selectRaw("$item as item_name, MIN(mo.ts_date) as first_date")
+                    ->groupByRaw($item),
+                fn ($o) => $o->select('item_name')->selectRaw('MIN(first_date) as first_date')->groupBy('item_name'))
                 ->get();
 
             $out = [];
@@ -874,11 +883,7 @@ class ItemStockService
     private function holdByBase(string $start, string $end): array
     {
         $svc  = app(HoldService::class);
-        $item = $this->col('ITEM_NAME');
-        $rows = $svc->liveHoldQuery($start, $end)
-            ->selectRaw("$item as item_name, COUNT(*) as hold_count")
-            ->groupByRaw($item)
-            ->get();
+        $rows = $svc->liveHoldByItem($start, $end); // spec 404: the company's orders as parts, counted and added up
 
         $out = [];
         foreach ($svc->groupUnitsByBaseItem($rows) as $info) {
@@ -896,15 +901,21 @@ class ItemStockService
         $from  = Carbon::parse($end, 'Asia/Manila')->subDays(self::DEMAND_DAYS - 1)->toDateString();
         $from7 = Carbon::parse($end, 'Asia/Manila')->subDays(self::SCALING_DAYS - 1)->toDateString();
         $item  = $this->col('ITEM_NAME');
-        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
-            ->whereBetween('mo.ts_date', [$from, $end])
-            ->whereRaw($this->notCancelledSql(), HoldService::CANCELLED_STATUSES)
-            ->selectRaw(
-                "$item as item_name, COUNT(*) as cnt, MIN(mo.ts_date) as first_date,
-                 SUM(CASE WHEN mo.ts_date >= ? THEN 1 ELSE 0 END) as cnt7",
-                [$from7]
-            )
-            ->groupByRaw($item)
+        // Spec 404: the company's orders as OrderPages::rollup's parts, each grouped and added up (SUM of the counts, MIN
+        // of the first dates), not scope()'s two subqueries per order.
+        $rows = \App\Services\OrderEncode\OrderPages::rollup(DB::table('macro_output as mo'), 'mo.PAGE', // spec 368b: the company's orders
+            fn ($q) => $q
+                ->whereBetween('mo.ts_date', [$from, $end])
+                ->whereRaw($this->notCancelledSql(), HoldService::CANCELLED_STATUSES)
+                ->selectRaw(
+                    "$item as item_name, COUNT(*) as cnt, MIN(mo.ts_date) as first_date,
+                     SUM(CASE WHEN mo.ts_date >= ? THEN 1 ELSE 0 END) as cnt7",
+                    [$from7]
+                )
+                ->groupByRaw($item),
+            fn ($o) => $o->select('item_name')
+                ->selectRaw('SUM(cnt) as cnt, MIN(first_date) as first_date, SUM(cnt7) as cnt7')
+                ->groupBy('item_name'))
             ->get();
 
         $out = [];
@@ -1085,11 +1096,12 @@ class ItemStockService
     private function values(string $start, string $end, bool $withCeoValue): array
     {
         $item  = $this->col('ITEM_NAME');
-        $names = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
-            ->whereBetween('mo.ts_date', [$start, $end])
-            ->whereRaw("NULLIF(TRIM($item), '') IS NOT NULL")
-            ->distinct()
-            ->selectRaw("$item as item_name")
+        // Spec 404: the distinct names of OrderPages::union's parts (UNION drops the same name twice, as DISTINCT).
+        $names = \App\Services\OrderEncode\OrderPages::union(DB::table('macro_output as mo'), 'mo.PAGE', // spec 368b: the company's orders
+            fn ($q) => $q->whereBetween('mo.ts_date', [$start, $end])
+                ->whereRaw("NULLIF(TRIM($item), '') IS NOT NULL")
+                ->distinct()
+                ->selectRaw("$item as item_name"))
             ->pluck('item_name');
 
         // Isama rin ang mga pangalan sa cogs (page-only na item, walang order sa range) — parehong rows na binabasa.

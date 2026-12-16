@@ -139,6 +139,20 @@ class OwnerPrivateController extends Controller
     }
 
     /**
+     * Spec 404: scopeOrders() as OrderPages::scopeParts(): parts whose rows add up to the company's orders (each order in
+     * exactly one part), which MySQL plans as joins. Null company: [$query], the SQL as before.
+     *
+     * @return array<int, \Illuminate\Database\Query\Builder>
+     */
+    private function orderParts($query, string $pageColumn): array
+    {
+        $co = $this->orderCompany();
+        if ($co === null) return [$query];
+
+        return \App\Services\OrderEncode\OrderPages::scopeParts($query, $pageColumn, $co);
+    }
+
+    /**
      * Auto-mirror missing (item_name, date) pairs from `cogs` → `cogs_ceo`.
      *
      * Called after Marketing's cogs upsert / cascade. Only inserts rows na wala
@@ -4587,10 +4601,13 @@ class OwnerPrivateController extends Controller
 
         // Adspent per date — ads_manager_reports by page_name.
         $adsByDate = [];
+        $endNext   = date('Y-m-d', strtotime($endDate . ' +1 day'));
         $castSpend = $castMoney('amount_spent_php');
         $adsRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw("LOWER($trimFn(COALESCE(page_name,''))) = ?", [$pageNameNorm])
-            ->whereRaw('DATE(day) BETWEEN ? AND ?', [$startDate, $endDate])
+            // Spec 404: the day range as [first day, last day + 1) on the column (DATE(day) in WHERE reads every row).
+            ->where('day', '>=', $startDate)
+            ->where('day', '<', $endNext)
             ->selectRaw("DATE(day) AS d, SUM($castSpend) AS spent")
             ->groupByRaw('DATE(day)')
             ->get();
@@ -4632,10 +4649,17 @@ class OwnerPrivateController extends Controller
         $moItemTrim  = "$trimFn(COALESCE(mo.".$quote($moItemCol).",''))";
         $moStatusNrm = "LOWER(REPLACE(REPLACE($trimFn(mo.".$quote($moStatusCol)."),' ',''),'_',''))";
 
+        // Spec 404: the day range on mo.ts_date itself, [first day, last day + 1) (indexed), not DATE(mo.ts_date) in
+        // WHERE; DATE() stays in SELECT / GROUP BY. Without ts_date: the date expression, as before.
+        $moDateRange = fn ($q) => $moHasTsDate
+            ? $q->where('mo.ts_date', '>=', $startDate)->where('mo.ts_date', '<', $endNext)
+            : $q->whereRaw("$moDateExpr BETWEEN ? AND ?", [$startDate, $endDate]);
+
         $proceedByDateItem = []; // [date][canonKey] = ['orders'=>int, 'proceed'=>int]
-        $statRows = $this->scopeOrders(DB::table('macro_output as mo'), 'mo.' . $moPageCol)
-            ->whereRaw("$moPageKey = ?", [$pageNameNorm])
-            ->whereRaw("$moDateExpr BETWEEN ? AND ?", [$startDate, $endDate])
+        // Spec 404: the company's orders as OrderPages::scopeParts (each order in exactly one part); the rows of the parts
+        // add up below as the rows of one statement do.
+        $moParts = $this->orderParts(DB::table('macro_output as mo'), 'mo.' . $moPageCol);
+        $statRows = collect($moParts)->flatMap(fn ($part) => $moDateRange((clone $part)->whereRaw("$moPageKey = ?", [$pageNameNorm]))
             ->selectRaw("
                 $moDateExpr AS d,
                 $moItemTrim AS item_raw,
@@ -4643,7 +4667,7 @@ class OwnerPrivateController extends Controller
                 SUM(CASE WHEN $moStatusNrm = 'proceed' THEN 1 ELSE 0 END) AS proceed
             ")
             ->groupByRaw("$moDateExpr, $moItemTrim")
-            ->get();
+            ->get());
         foreach ($statRows as $s) {
             $canonKey = $aliases->canonicalKey((string)$s->item_raw);
             $d2 = (string)$s->d;
@@ -4662,15 +4686,14 @@ class OwnerPrivateController extends Controller
         $holdByDate     = []; // [date] = int             (lahat ng item ng page — nasa tooltip)
         if (Schema::hasColumn('macro_output', 'waybill') && Schema::hasTable('from_jnts')) {
             $moWaybill = 'mo.' . $quote('waybill');
-            $holdRows = $this->scopeOrders(DB::table('macro_output as mo'), 'mo.' . $moPageCol)
+            $holdRows = collect($moParts)->flatMap(fn ($part) => $moDateRange((clone $part) // spec 404: the parts, as above
                 ->leftJoin('from_jnts as fj', 'fj.waybill_number', '=', 'mo.waybill')
                 ->whereNull('fj.waybill_number')                              // wala pa sa J&T = HOLD
                 ->whereRaw("NULLIF($trimFn($moWaybill), '') IS NOT NULL")     // may waybill
-                ->whereRaw("$moPageKey = ?", [$pageNameNorm])
-                ->whereRaw("$moDateExpr BETWEEN ? AND ?", [$startDate, $endDate])
+                ->whereRaw("$moPageKey = ?", [$pageNameNorm]))
                 ->selectRaw("$moDateExpr AS d, $moItemTrim AS item_raw, COUNT(*) AS hold_orders")
                 ->groupByRaw("$moDateExpr, $moItemTrim")
-                ->get();
+                ->get());
             foreach ($holdRows as $h) {
                 $canonKey = $aliases->canonicalKey((string)$h->item_raw);
                 $d2 = (string)$h->d;
