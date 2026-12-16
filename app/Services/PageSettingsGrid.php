@@ -128,9 +128,12 @@ class PageSettingsGrid
 
         uasort($rows, fn ($a, $b) => ($b['info']['orders'] <=> $a['info']['orders']) ?: strnatcasecmp($a['name'], $b['name']));
 
+        $appointments = \App\Support\BusinessType::appointments(\App\Support\Company::current());
+
         return [
-            'columns' => $this->columns($active, $appointments = \App\Support\BusinessType::appointments(\App\Support\Company::current())), 'rows' => array_values($rows), 'now' => $now,
-            'business_type' => $appointments ? 'appointments' : 'orders', // spec 412 (amendment 412-2)
+            'columns' => $this->columns($active, $appointments), 'rows' => array_values($rows), 'now' => $now,
+            // Spec 412 (amendment 412-2): only an Appointments company's grid says so; an Orders company's data is as before.
+            ...($appointments ? ['business_type' => 'appointments'] : []),
             'sync_lock' => $this->syncLock(), 'sync_all' => $this->syncAll->panel(), 'order_days' => $this->orderDays(),
             'plan_summary' => BotcakeSyncAll::summary($next),
             // Ang Setup box: ang mga pangalan para sa lahat ng page at ang huling Check all.

@@ -53,6 +53,7 @@ return [
     // made per company after the first marking: 368c #16, 368d item 5, 368e merge (CompanySetting::KEYS)
     'chatblast.paused' => 'company',
     'order_encode_import_shadow' => 'company',
+    'business_type' => 'company', // spec 412 (amendment 412-1): Orders or Appointments
     'order_encode_import_daily_cap' => 'company',
     'order_encode_import_skip_pages' => 'company',
     'order_encode_import_skipped' => 'company',

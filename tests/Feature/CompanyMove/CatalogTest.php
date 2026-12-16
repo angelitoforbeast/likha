@@ -21,7 +21,7 @@ class CatalogTest extends MoveTestCase
         $catalog = array_keys(Catalog::tables());
         sort($catalog);
         $this->assertSame($this->schemaTables(), $catalog);
-        $this->assertSame(210, count($catalog));
+        $this->assertSame(215, count($catalog)); // 412: + booking_services, booking_staff, staff_hours, appointments, appointment_fields
     }
 
     public function test_every_id_like_column_is_an_id_or_listed_as_not_ours(): void
@@ -96,6 +96,6 @@ class CatalogTest extends MoveTestCase
 
     public function test_the_counts_per_strategy(): void
     {
-        $this->assertSame(['copy' => 112, 'host' => 68, 'map' => 5, 'special' => 13, 'skip' => 12], Catalog::counts());
+        $this->assertSame(['copy' => 114, 'host' => 71, 'map' => 5, 'special' => 13, 'skip' => 12], Catalog::counts());
     }
 }

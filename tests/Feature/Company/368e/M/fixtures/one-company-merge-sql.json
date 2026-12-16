@@ -88,6 +88,7 @@
             "select * from \"page_settings\" where \"active\" = ? and \"provider\" not in (?, ?) order by \"id\" asc",
             "select \"PAGE\", COUNT(*) AS n from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null group by \"PAGE\"",
             "select \"page_name\", \"key\", \"value\", \"created_at\", \"created_by\" from \"page_settings\" where \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?, ?, ?, ?) and \"page_name\" not in (?) order by \"id\" asc",
+            "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
             "select * from \"botcake_psid_import_runs\" where \"source\" = ? order by \"id\" desc limit 10",
             "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")"
         ]
@@ -182,6 +183,7 @@
             "select \"page_name\", \"key\", \"value\", \"created_at\", \"created_by\" from \"page_settings\" where \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?, ?, ?, ?) and \"page_name\" not in (?) order by \"id\" asc",
             "select exists (select 1 from \"main\".sqlite_master where name = 'botcake_messages' and type = 'table') as \"exists\"",
             "select distinct \"page_name\" from \"botcake_messages\"",
+            "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
             "select * from \"botcake_psid_import_runs\" where \"source\" = ? order by \"id\" desc limit 10"
         ]
     }

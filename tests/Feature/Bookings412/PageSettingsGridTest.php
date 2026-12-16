@@ -35,7 +35,7 @@ class PageSettingsGridTest extends ChatblastTestCase
     public function test_an_orders_company_keeps_its_grid(): void
     {
         $grid = app(PageSettingsGrid::class)->build();
-        $this->assertSame('orders', $grid['business_type']);
+        $this->assertArrayNotHasKey('business_type', $grid, 'the grid data of an Orders company is as before');
         $keys = array_column($grid['columns'], 'key');
         foreach (['botcake.flow.shipping', 'botcake.template.shipping', 'botcake.field.message', 'botcake.test_psid', 'telesms.order_calls', 'chatbot.price', 'order_encode.mode'] as $k) {
             $this->assertContains($k, $keys);

@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\Schema;
  * Spec 412: nav link "Bookings" -> /bookings, visible to the CEO (and so the Owner); every other role found in
  * nav_link_role_visibility, plus the standard ones, gets a hidden row, so the CEO turns it on per role in
  * /owner/nav-settings (that is also what opens the page: NavAccess). Only an Appointments company shows it (NavMenu).
- * When nav_links has a section column, the link goes in "Chat". Idempotent; down() removes the link and its rows.
+ * When nav_links has a section column, the link goes in "Chat". The link is inactive until a company of the server is
+ * an Appointments company (BusinessType::syncNav). Idempotent; down() removes the link and its rows.
  */
 return new class extends Migration
 {
@@ -29,7 +30,8 @@ return new class extends Migration
             'icon' => 'fa-solid fa-calendar-check',
             'active_pattern' => 'bookings*',
             'sort_order' => (int) DB::table('nav_links')->max('sort_order') + 1,
-            'is_active' => true,
+            // Active only while a company of the server takes appointments (BusinessType::syncNav): none at first.
+            'is_active' => \App\Support\BusinessType::anyAppointments(),
             'created_at' => $now,
             'updated_at' => $now,
         ];

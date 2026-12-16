@@ -46,8 +46,38 @@ final class BusinessType
         $key = CompanySetting::writeKey(self::KEY, $co);
         DB::table('app_settings')->updateOrInsert(['key' => $key], ['value' => $type, 'updated_at' => now()]
             + (DB::table('app_settings')->where('key', $key)->exists() ? [] : ['created_at' => now()]));
+        self::syncNav();
 
         return null;
+    }
+
+    /**
+     * Whether any active company of this server is an Appointments company (each company's own key, on purpose all of
+     * them: it is the server's switch for the Bookings link, not one company's data).
+     */
+    public static function anyAppointments(): bool
+    {
+        try {
+            $keys = array_values(array_unique(array_map(fn ($co) => CompanySetting::readKey(self::KEY, $co), Company::active())));
+
+            return DB::table('app_settings')->whereIn('key', $keys)->where('value', self::APPOINTMENTS)->exists();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * The Bookings nav link is active only while some company of the server takes appointments, so a server of Orders
+     * companies reads nothing more for its menu (NavLink::visibleFor leaves an inactive link out; ChatblastNav reads the
+     * company's type only when the link is there).
+     */
+    public static function syncNav(): void
+    {
+        try {
+            DB::table('nav_links')->where('key', 'bookings')->update(['is_active' => self::anyAppointments(), 'updated_at' => now()]);
+        } catch (Throwable) {
+            // no nav table (a bare test database)
+        }
     }
 
     public static function label(?string $co = null): string

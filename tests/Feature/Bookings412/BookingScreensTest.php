@@ -78,6 +78,26 @@ class BookingScreensTest extends BookingTestCase
         $this->assertNotContains('bookings', $keys($theirs, 'CEO'));
     }
 
+    public function test_the_bookings_link_is_on_only_while_a_company_takes_appointments(): void
+    {
+        $active = fn () => (bool) \Illuminate\Support\Facades\DB::table('nav_links')->where('key', 'bookings')->value('is_active');
+        $this->assertTrue($active(), 'Likha takes appointments');
+
+        BusinessType::set('likha', 'orders');
+        $this->assertFalse($active(), 'no Appointments company: the link is off');
+        $ceo = $this->person('incepxion', 'CEO');
+        \Illuminate\Support\Facades\DB::flushQueryLog();
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+        $keys = Company::as('incepxion', fn () => NavMenu::links('CEO', (int) $ceo->id)->pluck('key')->all());
+        $reads = array_filter(\Illuminate\Support\Facades\DB::getQueryLog(), fn ($q) => str_contains(json_encode($q['bindings']), 'business_type'));
+        \Illuminate\Support\Facades\DB::disableQueryLog();
+        $this->assertNotContains('bookings', $keys);
+        $this->assertSame([], array_values($reads), 'the menu of an Orders-only server reads no business type');
+
+        BusinessType::set('incepxion', 'appointments');
+        $this->assertTrue($active());
+    }
+
     public function test_the_business_type_box_on_integrations(): void
     {
         $ceo = $this->person('likha', 'CEO');

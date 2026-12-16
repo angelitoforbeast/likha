@@ -405,7 +405,8 @@
 
     // Ang mga cell ng bawat row, para walang horizontal scroll: ang mga column ay pinagsama ayon sa group (mula sa server).
     // Ang "Chatblast flow" ay ang shipping flow lang: dito dumadaan ang bawat sequence. Ang ibang flow slot ay nasa ▸.
-    const GROUPS = APPT ? [['botcake', 'Botcake'], ['booking', 'Booking']] : [['botcake', 'Botcake'], ['flows', 'Chatblast flow']];
+    const GROUPS = [['botcake', 'Botcake'], ['flows', 'Chatblast flow']];
+    if (APPT) GROUPS[1] = ['booking', 'Booking']; // spec 412: a Booking column in place of the Chatblast flow
     const WIDTHS = ['12%', '13%', '19%', '24%', '7%', '15%', '10%']; // Page, Check, Botcake, Flows, Orders / Customers, Sync, actions
     // Maikling label sa loob ng cell; ang buong label at key ay nasa hover.
     // Ayos ng mga linya sa Botcake cell: ID, token, status, saka ang message field at test PSID, saka ang Forbeast token at status.
@@ -426,7 +427,7 @@
             el('th', {class: 'sticky-col ' + th, text: 'Page'}),
             el('th', {class: th, text: 'Check', title: 'The setup check: flow, custom field and template by the names in "Setup for every page", and delivery'}),
             ...GROUPS.map(([, label]) => el('th', {class: th, text: label})),
-            el('th', {class: th, text: APPT ? 'Customers' : 'Orders / Customers', title: APPT ? 'Customers' : ORDERS_LABEL + ' / Customers'}),
+            APPT ? el('th', {class: th, text: 'Customers', title: 'Customers'}) : el('th', {class: th, text: 'Orders / Customers', title: ORDERS_LABEL + ' / Customers'}),
             el('th', {class: th, text: 'Sync', title: 'Last sync / Next sync'}),
             el('th', {class: 'bg-gray-100 px-2 py-2 border-b', text: ''}),
         ]);

@@ -565,4 +565,23 @@ return [
     'app/Services/Checker1/Checker1Edits.php::bulkUpdate@MacroOutput' => 'SAFE-WRITE: ids checked with OrderPages::scope (404 if any is another company\'s); PAGE values ensurePageName',
     'app/Services/Checker1/Checker1Edits.php::validate@MacroOutput' => 'SAFE-WRITE: records OrderPages::scope\'d; updates only on those ids',
     'app/Services/Checker1/Checker1Edits.php::updateField@MacroOutput' => 'SAFE-ROW: the record was found and OrderPages::ensure\'d by both callers (web updateField, gateway Checker1UpdateField); reads only its own ts_date',
+    // Spec 412: 'business_type' is an answer field or a request field here; the value is read and written only by BusinessType
+    // (CompanySetting::readKey / writeKey, per company).
+    'app/Http/Controllers/BookingsController.php::businessType@setting' => 'NO-READ: the request field business_type, saved by BusinessType::set (CompanySetting::writeKey)',
+    'app/Services/Bookings/BookingDesk.php::saveSettings@setting' => 'NO-READ: the answer field business_type from BusinessType::of (CompanySetting::readKey)',
+    'app/Services/Bookings/BookingDesk.php::setupOf@setting' => 'NO-READ: the answer field business_type from BusinessType::of (CompanySetting::readKey)',
+    'app/Services/PageSettingsGrid.php::build@setting' => 'NO-READ: the answer field business_type from BusinessType::appointments (CompanySetting::readKey)',
+    'app/Http/Controllers/BookingFlowApiController.php::row@BookingService' => 'SAFE-ROW: the service of a booking already read with Company::scopeHost (host_scope) for the key\'s company',
+    'app/Http/Controllers/BookingFlowApiController.php::row@BookingStaff' => 'SAFE-ROW: the staff member of a booking already read with Company::scopeHost for the key\'s company',
+    'app/Http/Controllers/BookingsController.php::setup@appointments' => 'NO-READ: $appointments is the business type flag (BusinessType::appointments), not the table',
+    'app/Services/Bookings/BookingFlow.php::graph@booking_staff' => 'NO-READ: booking_staff is the name of a chatbot customer field in the flow template, not the table',
+    'app/Services/Bookings/BookingPages.php::ofCompany@BookingService' => 'SAFE-ROW: Company::scopeHost($q, \'host_scope\', $co) on the same query',
+    'app/Services/Bookings/BookingPages.php::ofCompany@BookingStaff' => 'SAFE-ROW: Company::scopeHost($q, \'host_scope\', $co) on the same query',
+    'app/Services/Bookings/BookingView.php::cards@Appointment' => 'NO-READ: Appointment constants (labels); the bookings come in already scoped (Bookings::day / appointment, Company::scopeHost)',
+    'app/Services/Bookings/BookingView.php::reminder@Appointment' => 'NO-READ: Appointment::REMINDER labels only',
+    'app/Services/Bookings/Bookings.php::openStaff@BookingStaff' => 'SAFE-ROW: locks the ids of OpenTimes::eligible, which reads the company\'s staff with Company::scopeHost',
+    'app/Services/Bookings/Reminders.php::one@BookingService' => 'SAFE-ROW: the service of a booking claimed from the company-scoped due list (Reminders::run, Company::scopeHost)',
+    'app/Services/Bookings/Reminders.php::one@BookingStaff' => 'SAFE-ROW: the staff member of a booking claimed from the company-scoped due list',
+    'app/Services/Bookings/Reminders.php::run@Appointment' => 'SAFE-ROW: the due list is Company::scopeHost(Appointment::query(), \'host_scope\', $co); the claim and the result update by the id of a listed row',
+    'app/Services/PageSettingsGrid.php::build@appointments' => 'NO-READ: $appointments is the business type flag (BusinessType::appointments), not the table',
 ];
