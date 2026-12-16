@@ -1,0 +1,261 @@
+﻿// Spec 413: the org chart canvas on /org-chart, the same screen as the bot's spec 104 (its resources/js/lib/org-canvas.ts):
+// the layout of the boxes, who may change which box, levels, teams and the team pages picker. Pure functions only (no
+// DOM), so the page and tests/js/org-chart.test.cjs share them. The server decides every change; these only choose which
+// controls to show. Text from the chart is never turned into HTML here or on the page.
+(function (root) {
+    'use strict';
+
+    const NODE_W = 248;
+    const NODE_H = 120;
+    const GAP_X = 32;
+    const GAP_Y = 80;
+    /** Children that are all leaves are stacked in one column from this many on, so wide teams stay readable. */
+    const STACK_FROM = 4;
+    const STACK_INDENT = 40;
+    const STACK_GAP = 16;
+
+    const sum = (list) => list.reduce((a, b) => a + b, 0);
+
+    /** The children of each box, in the order given; a box whose parent is not in the list is at the top (key ''). */
+    function childrenOf(boxes) {
+        const ids = new Set(boxes.map((box) => box.id));
+        const children = new Map();
+        for (const box of boxes) {
+            const parent = box.parent_id !== null && ids.has(box.parent_id) ? box.parent_id : '';
+            if (!children.has(parent)) children.set(parent, []);
+            children.get(parent).push(box.id);
+        }
+        return children;
+    }
+
+    /**
+     * Top-down positions (top-left corners) of every box: each box centred over its children, subtrees side by side,
+     * top boxes side by side. Four or more children with no children of their own are stacked in one column under their
+     * parent instead of spread out, so a chart of ~100 boxes stays readable. Positions are computed, never stored.
+     */
+    function layoutChart(boxes) {
+        const children = childrenOf(boxes);
+        const kids = (id) => children.get(id) || [];
+        const stacks = (id) => kids(id).length >= STACK_FROM && kids(id).every((child) => kids(child).length === 0);
+        const widths = new Map();
+        const seen = new Set();
+
+        const width = (id) => {
+            if (widths.has(id)) return widths.get(id);
+            if (seen.has(id)) return NODE_W; // a cycle never comes from the site; drawn as a leaf rather than looping
+            seen.add(id);
+            const list = kids(id);
+            const w = list.length === 0 ? NODE_W
+                : stacks(id) ? NODE_W + STACK_INDENT
+                : Math.max(NODE_W, sum(list.map(width)) + GAP_X * (list.length - 1));
+            widths.set(id, w);
+            return w;
+        };
+
+        const placed = {};
+        const place = (id, left, top, stacked) => {
+            if (placed[id]) return;
+            const w = width(id);
+            const list = kids(id);
+            if (stacks(id)) {
+                placed[id] = {x: left, y: top, stacked};
+                list.forEach((child, i) => {
+                    placed[child] = {x: left + STACK_INDENT, y: top + NODE_H + STACK_GAP + i * (NODE_H + STACK_GAP), stacked: true};
+                });
+                return;
+            }
+            placed[id] = {x: left + (w - NODE_W) / 2, y: top, stacked};
+            let x = left + (w - (sum(list.map(width)) + GAP_X * Math.max(0, list.length - 1))) / 2;
+            for (const child of list) {
+                place(child, x, top + NODE_H + GAP_Y, false);
+                x += width(child) + GAP_X;
+            }
+        };
+
+        let left = 0;
+        for (const root of children.get('') || []) {
+            place(root, left, 0, false);
+            left += width(root) + GAP_X * 2;
+        }
+        return placed;
+    }
+
+    /** Every box under `id` (not `id` itself). */
+    function descendantsOf(boxes, id) {
+        const children = childrenOf(boxes);
+        const out = new Set();
+        const walk = (at) => {
+            for (const child of children.get(at) || []) {
+                if (!out.has(child)) { out.add(child); walk(child); }
+            }
+        };
+        walk(id);
+        return out;
+    }
+
+    /** Whether `id` may go under `parent` (null: the top): a change, and never under itself or a box under it. */
+    function canMoveUnder(boxes, id, parent) {
+        const box = boxes.find((b) => b.id === id);
+        if (!box || box.parent_id === parent || parent === id) return false;
+        return parent === null || (boxes.some((b) => b.id === parent) && !descendantsOf(boxes, id).has(parent));
+    }
+
+    /** The box under a point (a dragged box's centre), leaving out `skip` (the dragged box itself). */
+    function boxAt(point, rects, skip) {
+        const hit = rects.find((r) => r.id !== skip && point.x >= r.x && point.x <= r.x + r.w && point.y >= r.y && point.y <= r.y + r.h);
+        return hit ? hit.id : null;
+    }
+
+    /** Whether the person may change box `id` in `scope` ('all' | 'below' | 'none'; with 'below': strictly under `below`). */
+    function inScope(scope, below, boxes, id) {
+        if (scope === 'all') return true;
+        if (scope === 'none' || below === null) return false;
+        return descendantsOf(boxes, below).has(id);
+    }
+
+    /** Whether the person may add a box under `parent` (null: the top). A Manager adds under their own box too. */
+    function canAddUnder(rights, boxes, parent) {
+        if (rights.boxes === 'all') return true;
+        if (rights.boxes === 'none' || parent === null) return false;
+        return parent === rights.below || inScope('below', rights.below, boxes, parent);
+    }
+
+    const metaOf = (org, id) => (org && org.boxes && org.boxes[id]) || {level: null, team: null};
+    const levelName = (org, id) => (id && org && (org.levels.find((level) => level.id === id) || {}).name) || null;
+    /** A box on the team level: it can hold a team. */
+    const isTeamBox = (org, id) => !!org && metaOf(org, id).level === org.team_level;
+
+    /** The levels a box may be given by this person: a Manager gives only levels below the level of their role. */
+    function levelChoices(org, rights) {
+        if (rights.org !== 'below') return org.levels;
+        const own = org.levels.findIndex((level) => level.id === rights.level);
+        return own < 0 ? [] : org.levels.slice(own + 1);
+    }
+
+    /** The words of a team on its box: "Glow Â· 3 pages", "Likha Â· All pages". */
+    function teamSummary(team) {
+        if (!team) return null;
+        const pages = team.pages === 'all' ? 'All pages' : team.pages.length === 1 ? '1 page' : team.pages.length + ' pages';
+        return team.name + ' Â· ' + pages;
+    }
+
+    /** The team names by their box id (for "in team X" in the picker). */
+    function teamNames(org) {
+        const names = new Map();
+        for (const [id, meta] of Object.entries((org && org.boxes) || {})) if (meta.team) names.set(id, meta.team.name);
+        return names;
+    }
+
+    /** The site's key of a page name: lower case, trimmed, spaces collapsed (Company::pageKey). */
+    const pageKey = (name) => String(name).trim().replace(/\s+/g, ' ').toLowerCase();
+
+    /** The keys of a team's pages as stored (names): the key the page list gives that name, else its own key; none for "all pages". */
+    function teamKeys(team, pages) {
+        const byName = new Map((pages || []).map((page) => [page.name, page.key]));
+        return new Set(team && team.pages !== 'all' ? team.pages.map((name) => byName.get(name) || pageKey(name)) : []);
+    }
+
+    /** The picker's pages with who holds each now, from a write's answer (`org.pages`, by name). */
+    function withHolders(pages, org) {
+        const holder = new Map(((org && org.pages) || []).map((p) => [p.name, p.team_box_id]));
+        return pages.map((page) => (holder.has(page.name) ? Object.assign({}, page, {team_box_id: holder.get(page.name)}) : page));
+    }
+
+    /** The picker's rows: the pages whose name has the search, by name, each with whether it is picked and who holds it. */
+    function pageRows(pages, query, boxId, picked, teams) {
+        const q = String(query).trim().toLowerCase();
+        return pages
+            .filter((page) => q === '' || page.name.toLowerCase().includes(q))
+            .slice()
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((page) => ({
+                page,
+                selected: picked.has(page.key),
+                heldBy: page.team_box_id !== null && page.team_box_id !== boxId ? (teams.get(page.team_box_id) || 'another team') : null,
+            }));
+    }
+
+    /** The picked pages that another team holds now: saving them asks to move them. */
+    const heldElsewhere = (pages, picked, boxId) =>
+        pages.filter((page) => picked.has(page.key) && page.team_box_id !== null && page.team_box_id !== boxId);
+
+    /** The body of a team change (spec 411: pages by key). */
+    const teamBody = (name, all, picked) => ({name: String(name).trim(), pages: all ? 'all' : [...picked].sort()});
+
+    const levelRows = (org) => org.levels.map((level) => ({id: level.id, name: level.name, team: level.id === org.team_level}));
+
+    /** The body of a levels change: highest first; `team` on the one team level; no id on a new level. */
+    const levelsBody = (rows) => rows.map((row) => Object.assign(row.id === null ? {} : {id: row.id}, {name: row.name.trim()}, row.team ? {team: true} : {}));
+
+    /** The list with item `index` moved one place up (-1) or down (+1); unchanged at an end. */
+    function moveRow(list, index, delta) {
+        const to = index + delta;
+        if (to < 0 || to >= list.length) return list;
+        const next = list.slice();
+        [next[index], next[to]] = [next[to], next[index]];
+        return next;
+    }
+
+    /** The levels used by a box or a role (they can't be removed until those get another level). */
+    const usedLevels = (org) => new Set([...Object.values(org.boxes || {}).map((meta) => meta.level), ...Object.values(org.roles || {})].filter((id) => id));
+
+    /** The person in a box: their name, "left" (a person no longer active), or null (vacant). */
+    function holderOf(box, people) {
+        if (box.user_id === null || box.user_id === undefined) return null;
+        const name = people[String(box.user_id)];
+        return name === undefined ? {left: true, name: null} : {left: false, name};
+    }
+
+    /** A box's label in a list: "Title (Person)", "Title (vacant)". */
+    function boxLabel(box, people) {
+        const h = holderOf(box, people);
+        return box.title + ' (' + (h === null ? 'vacant' : h.left ? 'vacant, left' : h.name) + ')';
+    }
+
+    /** The boxes in tree order (each box, then the boxes under it), with their depth. */
+    function treeRows(boxes) {
+        const byId = new Map(boxes.map((b) => [b.id, b]));
+        const children = childrenOf(boxes);
+        const out = [];
+        const seen = new Set();
+        const walk = (id, depth) => {
+            for (const child of children.get(id) || []) {
+                if (seen.has(child)) continue;
+                seen.add(child);
+                out.push({box: byId.get(child), depth});
+                walk(child, depth + 1);
+            }
+        };
+        walk('', 0);
+        return out;
+    }
+
+    /** Where a box can go: the top of the chart, or any box but itself and the boxes below it. */
+    function parentChoices(boxes, boxId, people) {
+        const below = boxId === null ? new Set() : descendantsOf(boxes, boxId);
+        return [{id: null, label: 'Top of the chart'}].concat(treeRows(boxes)
+            .filter((row) => row.box.id !== boxId && !below.has(row.box.id))
+            .map((row) => ({id: row.box.id, label: 'Â Â '.repeat(row.depth) + boxLabel(row.box, people)})));
+    }
+
+    /** The company's active people in no box, by name (who can fill a vacant box). */
+    function unplaced(people, boxes) {
+        const placed = new Set(boxes.map((box) => String(box.user_id)));
+        return Object.entries(people).filter(([id]) => !placed.has(id)).map(([id, name]) => ({id: Number(id), name}))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    /** A new key per add, so a double submit adds one box. */
+    function newAddKey(random) {
+        const bytes = new Uint8Array(16);
+        random(bytes);
+        return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+
+    const lib = {
+        NODE_W, NODE_H, STACK_FROM, childrenOf, layoutChart, descendantsOf, canMoveUnder, boxAt, inScope, canAddUnder, metaOf,
+        levelName, isTeamBox, levelChoices, teamSummary, teamNames, pageKey, teamKeys, withHolders, pageRows, heldElsewhere,
+        teamBody, levelRows, levelsBody, moveRow, usedLevels, holderOf, boxLabel, treeRows, parentChoices, unplaced, newAddKey,
+    };
+    root.OrgChartLib = lib;
+})(typeof window !== 'undefined' ? window : globalThis);
