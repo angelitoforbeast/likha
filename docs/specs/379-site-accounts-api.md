@@ -137,6 +137,7 @@ As a person, I want my Gmail linked to my site account so that the bot can sign 
 | GET `chart/pages` (spec 411) | – | `{version, pages:[{key, name, facebook_page_id, team_box_id}]}` (Owner, CEO, Admin, a Manager in their box; else 403 `forbidden`) |
 | PUT `chart/levels` (spec 411) | `{version, levels:[{id?, name, team?}]}` | `{chart, org}` (Owner, CEO; else 403 `forbidden`) |
 | PUT `chart/roles` (spec 411) | `{version, roles:{role: level id \| null}}` | `{chart, org}` (Owner, CEO; else 403 `forbidden`) |
+| POST `chart/team-pages/claim` (spec 411 amendment 2) | `{facebook_page_id, name}` (+ optional `version`: checked when sent) | `{added:true, team_box_id}` or `{added:false, reason:"held"\|"no_team"\|"all_pages", team_box_id\|null}` (any active person of the company; the actor is who connected the Page) |
 | GET `roles` | – | `{roles:["CEO","Admin","Marketing - OIC","Marketing","Data Encoder - OIC","Data Encoder"], creatable_by_actor:[…]}` |
 
 - **`user` shape:** `{id, name, email, company, role, active, google_linked, updated_at}`. Nothing else.

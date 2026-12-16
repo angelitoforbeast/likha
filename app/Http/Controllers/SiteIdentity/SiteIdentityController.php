@@ -170,6 +170,20 @@ class SiteIdentityController extends Controller
         return $this->orgWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::roles($actor->company, $body, $editor));
     }
 
+    /**
+     * Spec 411 amendment 2 POST chart/team-pages/claim: a Page the actor connected on the bot joins the actor's team
+     * (OrgChartStore::claim). Body {facebook_page_id, name} (+ optional `version`). Answer {added: true, team_box_id}
+     * or {added: false, reason: held | no_team | all_pages, team_box_id}.
+     */
+    public function claimTeamPage(Request $request): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) {
+            [, , $result] = OrgChartStore::claim($actor->company, $actor->id, $body);
+
+            return $result;
+        });
+    }
+
     /** Spec 411: a levels or role-map write (ChartEditor::levels again inside the store's lock); the answer is {chart, org}. */
     private function orgWrite(Request $request, Closure $write): Response
     {

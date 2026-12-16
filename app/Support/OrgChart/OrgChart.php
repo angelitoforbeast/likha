@@ -655,6 +655,43 @@ final class OrgChart
         return $this->withOrgPart($org);
     }
 
+    /**
+     * Spec 411 amendment 2: one page added to the list of the team on box $id (a team with a list, not "all pages"),
+     * kept sorted; no change when the list has it. The page leaves the "last held" pages.
+     */
+    public function addTeamPage(string $id, string $name): self
+    {
+        $this->existing($id);
+        $org = $this->org();
+        $team = $org['boxes'][$id]['team'] ?? null;
+        if ($team === null || $team['pages'] === self::ALL_PAGES) throw new ChartRefused(self::UNKNOWN_PAGE);
+        $key = \App\Support\Company::pageKey($name);
+        foreach ($team['pages'] as $n) {
+            if (\App\Support\Company::pageKey($n) === $key) return $this;
+        }
+        if (count($team['pages']) >= self::MAX_TEAM_PAGES) throw new ChartRefused(self::TOO_MANY_PAGES);
+        $pages = [...$team['pages'], $name];
+        sort($pages, SORT_NATURAL | SORT_FLAG_CASE);
+        $org['boxes'][$id]['team']['pages'] = $pages;
+        unset($org['held'][$key]);
+
+        return $this->withOrgPart($org);
+    }
+
+    /** Spec 411 amendment 2: the team box whose own list names this page key (not an "all pages" team), or null. */
+    public function listedBy(string $key): ?string
+    {
+        foreach ($this->teamBoxes() as $box) {
+            $pages = $this->org['boxes'][$box]['team']['pages'];
+            if ($pages === self::ALL_PAGES) continue;
+            foreach ($pages as $n) {
+                if (\App\Support\Company::pageKey($n) === $key) return $box;
+            }
+        }
+
+        return null;
+    }
+
     private static function levelName(mixed $name): string
     {
         if (!is_string($name) || !mb_check_encoding($name, 'UTF-8')) throw new ChartRefused(self::LEVEL_NAME);

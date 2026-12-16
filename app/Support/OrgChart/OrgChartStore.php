@@ -202,6 +202,73 @@ final class OrgChartStore
         return new IdentityError('pages_held', $message, ['held' => $moves]);
     }
 
+    /** Spec 411 amendment 2: the claim's refusal of a page that is another company's. */
+    public const CLAIM_OTHER_COMPANY = 'This page belongs to another company.';
+
+    /**
+     * Spec 411 amendment 2: a Page the actor connected on the bot joins the actor's team. Body {facebook_page_id, name}
+     * (+ `version`, checked when sent). The page is named by the company's page list when its id is there (the list's
+     * name); else by the given name, unless a page with that id or name is another company's (422 chart_refused). In the
+     * lock: the actor's team is the nearest team box at or above their box. Added only when the actor has a team, the
+     * team lists its pages (not "all pages") and no team holds the page (listed, or a company page of an "all pages"
+     * team); otherwise nothing changes. Idempotent.
+     *
+     * @return array{0: OrgChart, 1: int, 2: array{added: bool, reason?: string, team_box_id: ?string}}
+     */
+    public static function claim(string $co, int $actorId, array $body): array
+    {
+        $id = \App\Services\MetaAds\AdPages::clean(is_string($body['facebook_page_id'] ?? null) || is_int($body['facebook_page_id'] ?? null) ? $body['facebook_page_id'] : null);
+        if ($id === null || preg_match('/^\d{1,32}$/D', $id) !== 1) throw IdentityError::invalid('Send the Facebook page id (digits).');
+        $given = $body['name'] ?? null;
+        if (!is_string($given) || !mb_check_encoding($given, 'UTF-8')) throw IdentityError::invalid('Send the page name (1 to 255 characters).');
+        $given = preg_replace('/\s+/u', ' ', trim($given));
+        if ($given === '' || mb_strlen($given) > TeamPages::MAX_NAME || preg_match('/[\x{0000}-\x{001F}\x{007F}-\x{009F}]/u', $given) === 1) {
+            throw IdentityError::invalid('Send the page name (1 to 255 characters).');
+        }
+
+        $pages = TeamPages::companyPages($co);
+        $name = null;
+        foreach (TeamPages::companyPageIds($co) as $key => $ids) {
+            if (in_array($id, $ids, true)) $name = $pages[(string) $key] ?? null;
+        }
+        if ($name === null) {
+            // Not (yet) in the company's page list: never another company's page, by its id or its name.
+            $known = \App\Models\BotcakeChat::pageMap()[$id] ?? null;
+            if ($known !== null && \App\Support\Company::ofPage((string) $known) !== $co) throw new IdentityError('chart_refused', self::CLAIM_OTHER_COMPANY);
+            $tag = \App\Support\Company::tagOf($given);
+            if ($tag !== null && $tag !== $co) throw new IdentityError('chart_refused', self::CLAIM_OTHER_COMPANY);
+            $name = $pages[\App\Support\Company::pageKey($given)] ?? $given;
+        }
+        $key = \App\Support\Company::pageKey($name);
+
+        $result = null;
+        [$chart, $version] = self::change($co, $body, function (OrgChart $c) use ($actorId, $name, $key, $pages, &$result) {
+            $box = $c->boxOf($actorId);
+            $team = $box === null ? null : $c->teamBoxOf((string) $box['id']);
+            if ($team === null) {
+                $result = ['added' => false, 'reason' => 'no_team', 'team_box_id' => null];
+
+                return $c;
+            }
+            if ($c->meta($team)['team']['pages'] === OrgChart::ALL_PAGES) {
+                $result = ['added' => false, 'reason' => 'all_pages', 'team_box_id' => $team];
+
+                return $c;
+            }
+            $holder = $c->listedBy($key) ?? $c->holders($pages)[$key] ?? null;
+            if ($holder !== null) {
+                $result = ['added' => false, 'reason' => 'held', 'team_box_id' => $holder];
+
+                return $c;
+            }
+            $result = ['added' => true, 'team_box_id' => $team];
+
+            return $c->addTeamPage($team, $name);
+        }, true);
+
+        return [$chart, $version, $result];
+    }
+
     /** @return array{0: OrgChart, 1: int} */
     public static function remove(string $co, string $box, array $body, ChartEditor $editor): array
     {
@@ -293,20 +360,22 @@ final class OrgChartStore
      * @param  Closure(OrgChart): OrgChart  $change
      * @return array{0: OrgChart, 1: int} the chart after the change and its version
      */
-    public static function change(string $co, array $body, Closure $change): array
+    public static function change(string $co, array $body, Closure $change, bool $versionOptional = false): array
     {
         $expected = $body['version'] ?? null;
         if (is_string($expected) && ctype_digit($expected)) $expected = (int) $expected;
-        if (!is_int($expected) || $expected < 0) throw IdentityError::invalid('Send the chart version you edited.');
+        // Spec 411 amendment 2: a write that may come without a version (the claim) is checked only when it has one.
+        $anyVersion = $versionOptional && !array_key_exists('version', $body);
+        if (!$anyVersion && (!is_int($expected) || $expected < 0)) throw IdentityError::invalid('Send the chart version you edited.');
 
         try {
-            return DB::transaction(function () use ($co, $expected, $change) {
+            return DB::transaction(function () use ($co, $expected, $change, $anyVersion) {
                 DB::table('app_settings')->insertOrIgnore(['key' => self::versionKey($co), 'value' => '0', 'created_at' => now(), 'updated_at' => now()]);
                 $version = (int) DB::table('app_settings')->where('key', self::versionKey($co))->lockForUpdate()->value('value');
                 $stored = DB::table('app_settings')->where('key', self::chartKey($co))->value('value');
                 $chart = OrgChart::fromStored($stored);
                 if ($chart === null) throw new IdentityError('chart_unreadable');
-                if ($version !== $expected) throw new IdentityError('stale_chart', null, ['chart' => self::view($chart, $version)]);
+                if (!$anyVersion && $version !== $expected) throw new IdentityError('stale_chart', null, ['chart' => self::view($chart, $version)]);
 
                 $next = $change($chart);
                 if ($next->toArray() === $chart->toArray()) return [$chart, $version];

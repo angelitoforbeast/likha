@@ -97,6 +97,8 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::get('/chart/pages', 'chartPages')->name('chart.pages');
         Route::put('/chart/levels', 'chartLevels')->name('chart.levels');
         Route::put('/chart/roles', 'chartRoles')->name('chart.roles');
+        // Spec 411 amendment 2: a Page a team member connects on the bot joins their team.
+        Route::post('/chart/team-pages/claim', 'claimTeamPage')->name('chart.team-pages.claim');
         Route::post('/chart/boxes', 'addBox')->name('chart.boxes');
         Route::patch('/chart/boxes/{box}', 'patchBox')->name('chart.boxes.update');
         Route::delete('/chart/boxes/{box}', 'removeBox')->name('chart.boxes.destroy');

@@ -73,6 +73,7 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['GET', 'chart/pages', 'site-identity.chart.pages'],
         ['PUT', 'chart/levels', 'site-identity.chart.levels'],
         ['PUT', 'chart/roles', 'site-identity.chart.roles'],
+        ['POST', 'chart/team-pages/claim', 'site-identity.chart.team-pages.claim'],
         // Spec 392 (also behind bot_sign_on.enabled).
         ['GET', 'menu', 'site-identity.menu'],
         ['POST', 'sign-on', 'site-identity.sign-on'],
