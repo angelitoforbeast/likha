@@ -57,6 +57,31 @@ class BookingSettings
      */
     public function save(string $page, array $in, ?int $userId): array
     {
+        [$rows, $errors] = self::check($in);
+        if ($errors) return $errors;
+        foreach ($rows as $k => $v) $this->settings->set($page, self::PROVIDER, $k, $v, false, $userId, true);
+
+        return [];
+    }
+
+    /**
+     * Amendment 412-2: one booking cell of the Page settings grid: the problem, or the value as stored ("on"/"off" for
+     * the switches). @return array{0: ?string, 1: string}
+     */
+    public static function cell(string $key, string $value): array
+    {
+        if (!array_key_exists($key, self::DEFAULTS)) return ['Booking keys: ' . implode(', ', array_keys(self::DEFAULTS)) . '.', $value];
+        if (in_array($key, ['enabled', 'auto_confirm'], true) && filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === null) {
+            return ['On or off (on, off, yes, no, 1, 0).', $value];
+        }
+        [$rows, $errors] = self::check([$key => $value]);
+
+        return $errors ? [(string) reset($errors), $value] : [null, (string) $rows[$key]];
+    }
+
+    /** @return array{0: array<string, string>, 1: array<string, string>} the rows to store, the problems by field */
+    public static function check(array $in): array
+    {
         $rows = [];
         $errors = [];
         $num = function (string $k, int $min, int $max, string $label) use ($in, &$rows, &$errors) {
@@ -91,10 +116,7 @@ class BookingSettings
         foreach (['enabled', 'auto_confirm'] as $k) {
             if (array_key_exists($k, $in)) $rows[$k] = filter_var($in[$k], FILTER_VALIDATE_BOOLEAN) ? 'on' : 'off';
         }
-        if ($errors) return $errors;
-        foreach ($rows as $k => $v) $this->settings->set($page, self::PROVIDER, $k, $v, false, $userId, true);
-
-        return [];
+        return [$rows, $errors];
     }
 
     // ---- the company's flow API key ----

@@ -208,6 +208,8 @@
     const ORDERS_LABEL = @json('Orders (' . $grid['order_days'] . ' days)');
 
     let columns = initial.columns;
+    // Spec 412 (amendment 412-2): an Appointments company's grid: no order columns, a Booking column instead of the Chatblast flow.
+    const APPT = initial.business_type === 'appointments';
     const SETUP = initial.setup.names; // ang mga pangalan ng Setup box (para sa mga gabay)
     const rows = new Map(initial.rows.map(r => [r.key, r]));
     let since = initial.now;
@@ -403,7 +405,7 @@
 
     // Ang mga cell ng bawat row, para walang horizontal scroll: ang mga column ay pinagsama ayon sa group (mula sa server).
     // Ang "Chatblast flow" ay ang shipping flow lang: dito dumadaan ang bawat sequence. Ang ibang flow slot ay nasa ▸.
-    const GROUPS = [['botcake', 'Botcake'], ['flows', 'Chatblast flow']];
+    const GROUPS = APPT ? [['botcake', 'Botcake'], ['booking', 'Booking']] : [['botcake', 'Botcake'], ['flows', 'Chatblast flow']];
     const WIDTHS = ['12%', '13%', '19%', '24%', '7%', '15%', '10%']; // Page, Check, Botcake, Flows, Orders / Customers, Sync, actions
     // Maikling label sa loob ng cell; ang buong label at key ay nasa hover.
     // Ayos ng mga linya sa Botcake cell: ID, token, status, saka ang message field at test PSID, saka ang Forbeast token at status.
@@ -412,7 +414,8 @@
         .sort((a, b) => (LINE_ORDER.indexOf(a.key) + 1 || 99) - (LINE_ORDER.indexOf(b.key) + 1 || 99));
     const SHORT = {'botcake.page_id': 'ID', 'botcake.token': 'Token', 'botcake.token_status': 'Status', 'botcake.field.message': 'Message field', 'forbeast.token': 'Forbeast', 'forbeast.token_status': 'Forbeast st.',
         'botcake.test_psid': 'Test PSID', 'botcake.test_ok': 'Test send', 'botcake.flow.shipping': 'Flow ID', 'botcake.flow.on_delivery': 'Delivering',
-        'botcake.flow.in_transit': 'In transit', 'botcake.flow.broadcast': 'Broadcast', 'botcake.template.shipping': 'Template'};
+        'botcake.flow.in_transit': 'In transit', 'botcake.flow.broadcast': 'Broadcast', 'botcake.template.shipping': 'Template',
+        'booking.enabled': 'On/off', 'booking.slot_step': 'Step', 'booking.horizon_days': 'Ahead', 'booking.min_notice_min': 'Notice', 'booking.reminder_lead_min': 'Reminder'};
 
     function render() {
         if (editing) { needsRender = true; return; }
@@ -423,18 +426,20 @@
             el('th', {class: 'sticky-col ' + th, text: 'Page'}),
             el('th', {class: th, text: 'Check', title: 'The setup check: flow, custom field and template by the names in "Setup for every page", and delivery'}),
             ...GROUPS.map(([, label]) => el('th', {class: th, text: label})),
-            el('th', {class: th, text: 'Orders / Customers', title: ORDERS_LABEL + ' / Customers'}),
+            el('th', {class: th, text: APPT ? 'Customers' : 'Orders / Customers', title: APPT ? 'Customers' : ORDERS_LABEL + ' / Customers'}),
             el('th', {class: th, text: 'Sync', title: 'Last sync / Next sync'}),
             el('th', {class: 'bg-gray-100 px-2 py-2 border-b', text: ''}),
         ]);
 
         // Walang order sa window: naka-gray ang buong row (maaari pa ring i-edit; hindi nawawala ang settings).
         const body = sortedRows().flatMap(r => {
-            const tr = el('tr', {class: 'hover:bg-blue-50/40' + (r.info.orders ? '' : ' text-gray-400'), 'data-pk': r.key}, [
+            const tr = el('tr', {class: 'hover:bg-blue-50/40' + (r.info.orders || APPT ? '' : ' text-gray-400'), 'data-pk': r.key}, [
                 pageTd(r),
-                el('td', {class: 'px-2 py-1 border-b border-r align-top text-xs', 'data-info': 'check'}, [...checkCell(r), ...imageCell(r)]),
+                el('td', {class: 'px-2 py-1 border-b border-r align-top text-xs', 'data-info': 'check'}, APPT
+                    ? [el('span', {class: 'text-gray-400', text: '—', title: 'The Chatblast setup check is for order pages'}), ...imageCell(r)] : [...checkCell(r), ...imageCell(r)]),
                 ...GROUPS.map(([group]) => el('td', {class: 'px-2 py-1 border-b border-r align-top'},
-                    group === 'flows' ? inGroup(group).filter(c => c.key === SHIPPING_KEY).map(c => flowBlock(r, c))
+                    group === 'booking' ? [...inGroup(group).map(c => line(r, c)), el('a', {class: 'text-blue-700 hover:underline text-xs', href: '/bookings/setup?page=' + encodeURIComponent(r.name), text: 'Services and staff ›'})]
+                    : group === 'flows' ? inGroup(group).filter(c => c.key === SHIPPING_KEY).map(c => flowBlock(r, c))
                         : [...inGroup(group).filter(c => !c.key.startsWith('forbeast.')).map(c => line(r, c)), group === 'botcake' ? connectionsLink() : null])),
                 el('td', {class: 'px-2 py-1 border-b border-r align-top text-right text-xs', 'data-info': 'oc', title: ORDERS_LABEL + ' / Customers'}, infoOc(r)),
                 paintSync(el('td', {class: 'px-2 py-1 border-b border-r align-top text-xs', 'data-info': 'sync'}), r),
@@ -728,7 +733,7 @@
 
     // Ang bilang ng customers ay dumarating pagkatapos ng grid (spec 341): hindi ito 0 hangga't hindi pa alam.
     const countText = (r, show) => r.info.customers !== undefined ? show(r.info.customers) : countsFailed ? 'unavailable' : 'loading…';
-    function infoOc(r) { return String(r.info.orders || 0) + ' / ' + countText(r, String); }
+    function infoOc(r) { return APPT ? countText(r, String) : String(r.info.orders || 0) + ' / ' + countText(r, String); }
     function countsLine(r) { return ORDERS_LABEL + ': ' + fmt(r.info.orders) + ' · Customers: ' + countText(r, fmt); }
 
     function infoSync(r) {
@@ -760,8 +765,8 @@
         loadValues(r);
         return el('tr', {class: 'detail bg-gray-50', 'data-detail': r.key}, el('td', {class: 'px-4 py-2 border-b text-xs', colspan: String(WIDTHS.length)}, [
             el('div', {class: 'grid grid-cols-3 gap-4'}, [
-                el('div', {}, [el('div', {'data-detail-flows': ''}, detailFlows(r)), ...otherFlows(r)]),
-                el('div', {}, [heading('Shipping template'), ...columns.filter(c => c.group === 'template').map(c => line(r, c)),
+                APPT ? el('div', {}, otherFlows(r)) : el('div', {}, [el('div', {'data-detail-flows': ''}, detailFlows(r)), ...otherFlows(r)]),
+                APPT ? el('div', {}) : el('div', {}, [heading('Shipping template'), ...columns.filter(c => c.group === 'template').map(c => line(r, c)),
                     el('div', {'data-detail-template': ''}, detailTemplate(r))]),
                 el('div', {'data-detail-sync': ''}, detailSync(r)),
             ]),

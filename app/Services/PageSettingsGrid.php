@@ -41,6 +41,33 @@ class PageSettingsGrid
         'telesms.order_calls'      => 'TeleSMS order calls', // spec 314: on/off ang confirmation call ng bagong order; walang laman = off
     ];
 
+    /**
+     * Spec 412 (amendment 412-2): for an Appointments company the grid hides the columns that only orders use:
+     * - the Chatblast shipping setup (shipping, delivering and in-transit flows, the shipping template, the message field
+     *   the shipping message is written to, and the test PSID and test send of that flow): they send J&T order updates;
+     * - order_encode.* (the sheet and macro encode of orders) and telesms.* (the confirmation call of a new order);
+     * - the order botfields of the page (chatbot.price, quantity, item name in the J&T dashboard, shop details, the order
+     *   forms and the after-order sequence).
+     * The page, Botcake ID and token, the Forbeast token, the broadcast flow and every other chatbot key (flow, AI,
+     * replies) stay. Orders companies see the grid as before.
+     */
+    public const ORDERS_ONLY = ['botcake.flow.shipping', 'botcake.flow.on_delivery', 'botcake.flow.in_transit', 'botcake.template.shipping',
+        'botcake.field.message', 'botcake.test_psid', 'botcake.test_ok'];
+    public const ORDERS_ONLY_PROVIDERS = ['order_encode', 'telesms'];
+    private const ORDERS_ONLY_CHATBOT = '/^chatbot\.(price|quantity|item_name_in_jnt_dashboard|shop_details|fill_up_form|loop_3_form|after_order_(img_)?\d+)$/';
+
+    /** Spec 412 (amendment 412-2): the booking columns of an Appointments company (page settings rows, provider booking). */
+    public const BOOKING = [
+        'booking.enabled' => 'Booking on/off', 'booking.slot_step' => 'Slot step (minutes)', 'booking.horizon_days' => 'Book ahead (days)',
+        'booking.min_notice_min' => 'Minimum notice (minutes)', 'booking.reminder_lead_min' => 'Reminder before (minutes)',
+    ];
+
+    /** A column only orders use (hidden for an Appointments company). */
+    public static function ordersOnly(string $key): bool
+    {
+        return in_array($key, self::ORDERS_ONLY, true) || in_array(strstr($key, '.', true), self::ORDERS_ONLY_PROVIDERS, true) || (bool) preg_match(self::ORDERS_ONLY_CHATBOT, $key);
+    }
+
     /** Ang resulta ng setup check at ng delivered check: nasa Check column (mula sa cells ng row), hindi sariling column. */
     public const CHECK_CELLS = ['botcake.setup.check', 'botcake.setup.delivery'];
 
@@ -102,7 +129,8 @@ class PageSettingsGrid
         uasort($rows, fn ($a, $b) => ($b['info']['orders'] <=> $a['info']['orders']) ?: strnatcasecmp($a['name'], $b['name']));
 
         return [
-            'columns' => $this->columns($active), 'rows' => array_values($rows), 'now' => $now,
+            'columns' => $this->columns($active, $appointments = \App\Support\BusinessType::appointments(\App\Support\Company::current())), 'rows' => array_values($rows), 'now' => $now,
+            'business_type' => $appointments ? 'appointments' : 'orders', // spec 412 (amendment 412-2)
             'sync_lock' => $this->syncLock(), 'sync_all' => $this->syncAll->panel(), 'order_days' => $this->orderDays(),
             'plan_summary' => BotcakeSyncAll::summary($next),
             // Ang Setup box: ang mga pangalan para sa lahat ng page at ang huling Check all.
@@ -307,7 +335,7 @@ class PageSettingsGrid
         return now()->subSeconds(2)->format('Y-m-d H:i:s');
     }
 
-    private function columns(Collection $active): array
+    private function columns(Collection $active, bool $appointments = false): array
     {
         $secret = $active->where('is_secret', true)->map(fn ($s) => $s->fullKey())->flip();
 
@@ -327,9 +355,20 @@ class PageSettingsGrid
             // Ang webhook secret ng Forbeast, ang talaan ng kusang lipat at ng chat block ay hindi column: system lang ang gumagamit nito.
             ->reject(fn ($k) => isset(self::KNOWN[$k]) || PageSettings::isDetailKey($k) || in_array($k, [...self::CHECK_CELLS, 'forbeast.webhook_secret', 'chatbot.auto_switch', 'botcake.chat_block'], true))->sort()->values();
 
+        // Spec 412 (amendment 412-2): booking.* rows are the booking columns of an Appointments company, never "other" keys.
+        $other = $other->reject(fn ($k) => str_starts_with($k, 'booking.'))->values();
+        if (!$appointments) {
+            return array_merge(
+                array_map($col, array_keys(self::KNOWN), array_values(self::KNOWN)),
+                $other->map(fn ($k) => $col($k, null))->all()
+            );
+        }
+        $known = array_filter(self::KNOWN, fn ($k) => !self::ordersOnly($k), ARRAY_FILTER_USE_KEY);
+
         return array_merge(
-            array_map($col, array_keys(self::KNOWN), array_values(self::KNOWN)),
-            $other->map(fn ($k) => $col($k, null))->all()
+            array_map($col, array_keys($known), array_values($known)),
+            array_map(fn ($k, $label) => ['group' => 'booking', 'readonly' => false] + $col($k, $label), array_keys(self::BOOKING), array_values(self::BOOKING)),
+            $other->reject(fn ($k) => self::ordersOnly($k))->map(fn ($k) => $col($k, null))->values()->all()
         );
     }
 
