@@ -22,6 +22,11 @@ class OrderEncodeCompareFinal extends Command
 
     public function handle(): int
     {
+        if (!\App\Services\OrderEncode\CompareSwitch::enabled()) { // spec 399: the off switch, before any order_encodes query
+            $this->info(\App\Services\OrderEncode\CompareSwitch::OFF_MESSAGE);
+
+            return self::SUCCESS;
+        }
         if (!Schema::hasTable('order_encodes') || !Schema::hasColumn('order_encodes', 'final_compare')) {
             $this->warn('order_encodes.final_compare does not exist yet (run the migration). Nothing to compare.');
 

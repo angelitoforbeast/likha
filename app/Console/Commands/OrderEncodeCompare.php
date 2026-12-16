@@ -24,6 +24,11 @@ class OrderEncodeCompare extends Command
 
     public function handle(Settings $settings, Sheets $sheets): int
     {
+        if (!\App\Services\OrderEncode\CompareSwitch::enabled()) { // spec 399: the off switch, before any order_encodes query
+            $this->info(\App\Services\OrderEncode\CompareSwitch::OFF_MESSAGE);
+
+            return self::SUCCESS;
+        }
         if (!Schema::hasTable('order_encodes')) {
             $this->warn('order_encodes does not exist yet (run the migration). Nothing to compare.');
 
