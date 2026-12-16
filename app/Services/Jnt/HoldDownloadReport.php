@@ -193,6 +193,10 @@ class HoldDownloadReport
         $pageRef = $driver === 'pgsql' ? 'mo."PAGE"' : 'mo.`PAGE`';
         $pagesQuery = $this->holdBaseQuery($driver, \App\Support\Company::current());
         $this->applyDateAndSearchOnly($pagesQuery, $request, $driver);
+        // With a date range, on MySQL the ts_date index (spec 393's TsDateIndex): the statement reads every hold order of the
+        // range, and MySQL's own choice was the STATUS index (STATUS = 'PROCEED' is most of the table; local MySQL 8.4,
+        // 3.4 M orders: 3.1 s on STATUS, see the 409 result). The list below keeps its plan (its newest 100 by id).
+        if ($rangeSta && $rangeEnd) \App\Services\SiteReads\Pages\Reports\TsDateIndex::force($pagesQuery);
         $groups = $pagesQuery
             ->selectRaw("$pageRef as page, COUNT(*) as c, MAX(CASE WHEN $pageRef != '' THEN 1 ELSE 0 END) as listed"
                 . ($page !== '' ? ", SUM(CASE WHEN $pageRef = ? THEN 1 ELSE 0 END) as on_page" : ''), $page !== '' ? [$page] : [])
