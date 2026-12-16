@@ -1,388 +1,902 @@
 <x-layout>
   <x-slot name="title">Org Chart</x-slot>
-  <x-slot name="heading">Org Chart — {{ $company }}</x-slot>
+  <x-slot name="heading">Org Chart</x-slot>
 
+  {{--
+    Spec 413: the org chart as boxes on a canvas, the same screen as the bot's spec 104 (its org-canvas, box-panel,
+    team-editor and levels-panel), built the way this site's flow editor is (chatbot/editor.blade.php: plain script,
+    SVG lines, pan, zoom, minimap). Every change is one call to this page's routes, which write through the same
+    OrgChartStore and ChartEditor as the identity API; the answer (or its refusal) is shown as the server gave it.
+    Names, titles and page names are set as text only.
+  --}}
   <style>
-    .oc-card { background:#fff; border:1px solid #e5e7eb; border-radius:12px; box-shadow:0 1px 2px rgba(0,0,0,0.04); }
-    .oc-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 14px; border-bottom:1px solid #f1f5f9; flex-wrap:wrap; }
-    .oc-title { font-size:13px; font-weight:600; color:#0f172a; }
-    .oc-sub { font-size:12px; color:#64748b; }
-    .oc-btn { display:inline-flex; align-items:center; gap:4px; background:#4f46e5; color:#fff; font-weight:600; font-size:12px; padding:5px 10px; border-radius:6px; border:0; cursor:pointer; }
-    .oc-btn:disabled { opacity:.5; cursor:default; }
-    .oc-btn.ghost { background:transparent; color:#475569; border:1px solid #e2e8f0; }
-    .oc-btn.danger { background:#dc2626; }
-    .oc-in { padding:5px 8px; border:1.5px solid #cbd5e1; border-radius:6px; font-size:12.5px; }
-    .oc-row { display:flex; align-items:center; gap:8px; padding:7px 14px; border-bottom:1px solid #f1f5f9; flex-wrap:wrap; font-size:12.5px; }
-    .oc-box { font-weight:600; color:#0f172a; min-width:160px; }
-    .oc-who { color:#475569; min-width:140px; }
-    .oc-left { color:#b45309; font-style:italic; }
-    .oc-vacant { color:#94a3b8; font-style:italic; }
-    .oc-msg { padding:9px 14px; font-size:12.5px; }
-    .oc-msg.err { background:#fef2f2; color:#991b1b; }
-    .oc-msg.warn { background:#fffbeb; color:#92400e; }
-    .oc-tag { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; padding:2px 7px; border-radius:999px; background:#f1f5f9; color:#334155; }
-    .oc-tag.team { background:#eef2ff; color:#3730a3; }
-    .oc-panel { padding:10px 14px 12px; border-bottom:1px solid #f1f5f9; background:#f8fafc; display:flex; flex-direction:column; gap:8px; font-size:12.5px; }
-    .oc-pages { max-height:260px; overflow:auto; border:1px solid #e2e8f0; border-radius:8px; background:#fff; }
-    .oc-page { display:flex; align-items:center; gap:8px; padding:5px 10px; border-bottom:1px solid #f1f5f9; }
-    .oc-page:last-child { border-bottom:0; }
-    .oc-held { font-size:11px; color:#92400e; }
-    .oc-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:8px; padding:10px 14px; }
-    .oc-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-    @media (max-width: 640px) {
-      .oc-row { padding-left:14px !important; }
-      .oc-row .oc-box, .oc-row .oc-who { min-width:0; width:100%; }
-      .oc-in { width:100%; }
-      .oc-depth { display:inline-block; }
+    .oc { display: grid; gap: 16px; min-width: 0; color: #111827; font-size: 14px; }
+    .oc [hidden] { display: none !important; }
+    .oc-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .oc-intro p { max-width: 48rem; margin: 0; font-size: 14px; line-height: 20px; color: #4b5563; }
+    .oc-links { display: flex; gap: 12px; font-size: 14px; font-weight: 600; }
+    .oc-links a { color: #4338ca; text-decoration: none; }
+    .oc-links a:hover { text-decoration: underline; }
+    .oc-note { margin: 0; border-radius: 6px; padding: 8px 12px; font-size: 14px; line-height: 20px; }
+    .oc-note.err { border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; }
+    .oc-note.warn { border: 1px solid #fcd34d; background: #fffbeb; color: #78350f; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .oc-muted { margin: 0; font-size: 14px; color: #4b5563; }
+
+    /* The canvas (the flow builder's look): grey dotted ground, the boxes and their lines move together. */
+    .oc-canvas { position: relative; height: calc(100svh - 12rem); min-height: 420px; overflow: hidden; border: 1px solid #d1d5db;
+      border-radius: 8px; background-color: #f3f4f6; box-shadow: 0 1px 2px rgb(0 0 0 / .05); touch-action: none; user-select: none; -webkit-user-select: none; }
+    .oc-canvas.moving, .oc-canvas.moving * { cursor: grabbing !important; }
+    .oc-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+    .oc-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+    .oc-lines path { fill: none; stroke: #4b5563; stroke-width: 2; }
+    .oc-lines path.temp { stroke-dasharray: 5 4; }
+
+    .oc-node { position: absolute; left: 0; top: 0; width: 248px; outline: none; border-radius: 12px; cursor: pointer; }
+    .oc-node.movable { cursor: grab; }
+    .oc-node:focus-visible { outline: 3px solid #4338ca; outline-offset: 2px; }
+    .oc-node.dragging { z-index: 5; }
+    .oc-node.dragging .oc-card { box-shadow: 0 10px 24px rgb(0 0 0 / .18); }
+    .oc-card { display: grid; gap: 4px; min-height: 112px; align-content: start; box-sizing: border-box; padding: 10px 12px; text-align: left;
+      background: #fff; border: 1px solid #9ca3af; border-radius: 12px; box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+    .oc-node.team .oc-card { border-left: 4px solid #6366f1; }
+    .oc-node.sel .oc-card { border-color: #0f766e; box-shadow: 0 0 0 2px rgb(15 118 110 / .3); }
+    .oc-node.sel.team .oc-card { border-left-color: #0f766e; }
+    .oc-head { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .oc-title { min-width: 0; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #111827; overflow-wrap: anywhere; }
+    .oc-level { flex: none; border-radius: 4px; background: #eef2ff; padding: 2px 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: #4338ca; }
+    .oc-who { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; line-height: 20px; color: #374151; }
+    .oc-who.vacant { color: #6b7280; font-style: italic; }
+    .oc-team { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 4px; background: #eef2ff; padding: 2px 6px;
+      font-size: 12px; line-height: 16px; font-weight: 600; color: #3730a3; }
+    .oc-noteam { margin: 0; font-size: 12px; line-height: 16px; color: #6b7280; }
+    .oc-handle { position: absolute; left: 50%; width: 12px; height: 12px; box-sizing: border-box; margin-left: -6px; border: 2px solid #4b5563;
+      border-radius: 999px; background: #fff; pointer-events: none; }
+    .oc-handle.top { top: -6px; }
+    .oc-handle.bottom { bottom: -6px; }
+    .oc-plus { position: absolute; bottom: -14px; left: 50%; display: inline-flex; width: 28px; height: 28px; box-sizing: border-box; margin-left: -14px;
+      align-items: center; justify-content: center; padding: 0; border: 1px solid #4f46e5; border-radius: 999px; background: #fff; color: #4338ca;
+      box-shadow: 0 1px 2px rgb(0 0 0 / .05); cursor: crosshair; }
+    .oc-plus:hover { background: #eef2ff; }
+    .oc-plus:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+
+    /* The controls over the canvas (top left, bottom left) and the overview (bottom right). */
+    .oc-bar { position: absolute; z-index: 4; display: flex; flex-wrap: wrap; gap: 8px; }
+    .oc-bar.top { left: 15px; top: 15px; }
+    .oc-bar.bottom { left: 15px; bottom: 15px; max-width: calc(100vw - 4rem); }
+    .oc-ctl, .oc-btn { display: inline-flex; min-height: 40px; flex: none; box-sizing: border-box; align-items: center; justify-content: center; gap: 6px; border-radius: 6px;
+      padding: 0 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 600; cursor: pointer; box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+    .oc-ctl, .oc-btn.secondary { border: 1px solid #d1d5db; background: #fff; color: #1f2937; }
+    .oc-ctl:hover, .oc-btn.secondary:hover { background: #f9fafb; }
+    .oc-btn.primary { border: 0; background: #4f46e5; color: #fff; }
+    .oc-btn.primary:hover { background: #4338ca; }
+    .oc-btn.danger { border: 0; background: #dc2626; color: #fff; }
+    .oc-btn.danger:hover { background: #b91c1c; }
+    .oc-btn.small { min-height: 32px; padding: 0 8px; font-size: 12px; line-height: 16px; }
+    .oc-ctl:disabled, .oc-btn:disabled { cursor: not-allowed; opacity: .6; }
+    .oc-btn.small:disabled { opacity: .5; }
+    .oc-ctl:focus-visible, .oc-btn:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+    .oc-ctl svg, .oc-btn svg { width: 16px; height: 16px; flex: none; }
+    .oc-minimap { position: absolute; right: 15px; bottom: 15px; z-index: 4; width: 200px; height: 150px; background: #fff; cursor: pointer; touch-action: none; }
+    .oc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    @media (max-width: 639px) { .oc-bar.bottom .oc-ctl span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+    @media (max-width: 767px) { .oc-minimap { display: none; } }
+
+    /* The panel of a box, the levels, or a new box: beside the canvas from 768 px; a bottom sheet on a phone. */
+    .oc-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; max-height: 75svh; overflow-y: auto; box-sizing: border-box; background: #fff;
+      border-top: 1px solid #d1d5db; border-radius: 16px 16px 0 0; box-shadow: 0 25px 50px -12px rgb(0 0 0 / .25); user-select: text; -webkit-user-select: text; cursor: auto; }
+    @media (min-width: 768px) {
+      .oc-sheet { position: absolute; left: auto; top: 0; right: 0; bottom: 0; z-index: 10; width: 380px; max-height: none; border-top: 0; border-left: 1px solid #d1d5db;
+        border-radius: 0; box-shadow: none; }
     }
+    .oc-sheet[hidden] { display: none; }
+    .oc-ph { position: sticky; top: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 16px;
+      border-bottom: 1px solid #e5e7eb; background: #fff; }
+    .oc-ph h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: #111827; overflow-wrap: anywhere; }
+    .oc-ph p { margin: 0; font-size: 14px; line-height: 20px; color: #4b5563; }
+    .oc-sec { display: grid; gap: 8px; padding: 12px 16px; border-top: 1px solid #e5e7eb; }
+    .oc-ph + .oc-sec, .oc-ph + .oc-err + .oc-sec { border-top: 0; }
+    .oc-sec h3 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .025em; text-transform: uppercase; color: #6b7280; }
+    .oc-err { padding: 12px 16px 0; }
+    .oc-row { display: flex; gap: 8px; }
+    .oc-in { display: block; width: 100%; min-width: 0; min-height: 40px; box-sizing: border-box; border: 1px solid #d1d5db; border-radius: 6px; background: #fff;
+      padding: 0 12px; font: inherit; font-size: 14px; color: #111827; box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+    .oc-in:focus { border-color: #6366f1; outline: none; box-shadow: 0 0 0 2px rgb(99 102 241 / .3); }
+    .oc-in:disabled { background: #f9fafb; color: #4b5563; }
+    .oc-hint { margin: 0; font-size: 12px; line-height: 16px; color: #6b7280; }
+    .oc-label { display: grid; gap: 4px; font-size: 14px; color: #374151; }
+    .oc-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #1f2937; }
+    .oc-check input { width: 16px; height: 16px; margin: 0; }
+    .oc-pages { max-height: 18rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid #e5e7eb; border-radius: 6px; }
+    .oc-pages li { border-bottom: 1px solid #f3f4f6; }
+    .oc-pages li:last-child { border-bottom: 0; }
+    .oc-pages label { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; font-size: 14px; color: #111827; }
+    .oc-pages input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
+    .oc-pages .none { padding: 8px 12px; color: #4b5563; }
+    .oc-held { margin-left: 4px; font-size: 12px; color: #b45309; }
+    .oc-nofb { margin-left: 4px; font-size: 12px; color: #6b7280; }
+    .oc-warn { margin: 0; font-size: 12px; color: #92400e; }
+    .oc-levels { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .oc-levels li { display: grid; gap: 6px; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px; }
+    .oc-lv-name { display: flex; align-items: center; gap: 8px; }
+    .oc-lv-name span { width: 20px; flex: none; font-size: 14px; color: #6b7280; }
+    .oc-lv-ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding-left: 28px; }
+    .oc-lv-ctl label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #374151; }
+    .oc-lv-ctl > div { display: flex; gap: 4px; }
+    .oc-roles { display: grid; gap: 8px; }
+    @media (min-width: 640px) { .oc-roles { grid-template-columns: 1fr 1fr; } }
+
+    /* "Not in a box" under the canvas. */
+    .oc-unplaced h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+    .oc-unplaced ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+    .oc-unplaced li { border: 1px solid #e5e7eb; border-radius: 6px; background: #fff; padding: 6px 12px; font-size: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / .05); overflow-wrap: anywhere; }
+
+    /* The confirmation (as the bot's ConfirmDialog): "Keep it" first. */
+    .oc-dialog { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / .5); }
+    .oc-dialog[hidden] { display: none; }
+    .oc-dialog > div { display: grid; gap: 20px; width: 100%; max-width: 32rem; box-sizing: border-box; border-radius: 12px; background: #fff; padding: 24px;
+      box-shadow: 0 25px 50px -12px rgb(0 0 0 / .25); }
+    .oc-dialog h2 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
+    .oc-dialog p { margin: 0; font-size: 16px; line-height: 24px; color: #111827; overflow-wrap: anywhere; }
+    .oc-dialog .oc-row { flex-direction: column-reverse; gap: 12px; }
+    @media (min-width: 640px) { .oc-dialog .oc-row { flex-direction: row; justify-content: flex-end; } }
   </style>
 
-  @if($unreadable)
-    <div class="oc-card"><div class="oc-msg err" data-unreadable>The chart can't be read. Nothing can be changed until it is fixed.</div></div>
-  @else
-  <div x-data="orgChartUI(@js($chart), @js((object) $people), @js($org), @js($me))" class="w-full flex flex-col gap-4 p-2">
-
-    <template x-if="conflict">
-      <div class="oc-card"><div class="oc-msg warn" data-conflict>
-        Someone else changed the chart. Reload.
-        <button type="button" class="oc-btn ghost" style="margin-left:8px;" @click="location.reload()">Reload</button>
-      </div></div>
-    </template>
-
-    {{-- Spec 389: the levels and the role map, Owner and CEO only. --}}
-    <template x-if="me.top">
-      <div class="oc-card" data-levels>
-        <div class="oc-head">
-          <div>
-            <div class="oc-title">Levels</div>
-            <div class="oc-sub">Highest first. The top level sees every page. Levels between it and the team level are managers: they see the teams under them.</div>
-          </div>
-          <button type="button" class="oc-btn" :disabled="busy" @click="saveLevels()">Save levels</button>
-        </div>
-        <template x-if="errors.levels"><div class="oc-msg err" x-text="errors.levels"></div></template>
-        <template x-for="(l, i) in levelsForm" :key="'lv' + i">
-          <div class="oc-row">
-            <span class="oc-sub" style="min-width:18px;" x-text="i + 1"></span>
-            <input class="oc-in" style="width:180px;" maxlength="40" x-model="l.name" aria-label="Level name">
-            <label class="oc-line oc-sub"><input type="radio" name="team-level" :checked="l.team" @change="levelsForm.forEach((x, j) => x.team = j === i)"> Teams sit on this level</label>
-            <button type="button" class="oc-btn ghost" :disabled="i === 0" @click="moveLevel(i, -1)" aria-label="Move up">Up</button>
-            <button type="button" class="oc-btn ghost" :disabled="i === levelsForm.length - 1" @click="moveLevel(i, 1)" aria-label="Move down">Down</button>
-            <button type="button" class="oc-btn ghost" @click="levelsForm.splice(i, 1)">Remove</button>
-          </div>
-        </template>
-        <div class="oc-row">
-          <input class="oc-in" style="width:180px;" maxlength="40" placeholder="New level name" x-model="newLevel">
-          <button type="button" class="oc-btn ghost" :disabled="!newLevel.trim()" @click="levelsForm.push({ name: newLevel.trim(), team: false }); newLevel = ''">Add level</button>
-        </div>
-
-        <div class="oc-head" style="border-top:1px solid #f1f5f9;">
-          <div>
-            <div class="oc-title">Roles and levels</div>
-            <div class="oc-sub">A role with no level keeps seeing every page. The Owner sits above every level.</div>
-          </div>
-          <button type="button" class="oc-btn" :disabled="busy" @click="saveRoles()">Save roles</button>
-        </div>
-        <template x-if="errors.roles"><div class="oc-msg err" x-text="errors.roles"></div></template>
-        <div class="oc-grid">
-          <template x-for="role in Object.keys(rolesForm)" :key="'r' + role">
-            <label class="oc-line"><span style="min-width:130px;" x-text="role"></span>
-              <select class="oc-in" x-model="rolesForm[role]">
-                <option value="">No level</option>
-                <template x-for="l in org.levels" :key="role + l.id"><option :value="l.id" x-text="l.name" :selected="rolesForm[role] === l.id"></option></template>
-              </select>
-            </label>
-          </template>
-        </div>
-      </div>
-    </template>
-
-    <div class="oc-card">
-      <div class="oc-head">
-        <div class="oc-title">Boxes (<span x-text="chart.boxes.length"></span>)</div>
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <input class="oc-in" x-model="addForm.title" maxlength="80" placeholder="New box title">
-          <select class="oc-in" x-model="addForm.parent_id">
-            <template x-if="me.boxes"><option value="">Directly under the company</option></template>
-            <template x-for="b in ordered().filter(x => me.boxes || x.id === me.box || below(x.id))" :key="'p'+b.id"><option :value="b.id" x-text="'— '.repeat(b.depth) + b.title"></option></template>
-          </select>
-          <button type="button" class="oc-btn" :disabled="busy" @click="add()">Add box</button>
-        </div>
-      </div>
-      <template x-if="errors.add"><div class="oc-msg err" x-text="errors.add"></div></template>
-
-      <template x-if="chart.boxes.length === 0">
-        <div class="oc-msg" style="color:#94a3b8;">No boxes yet. Add the first box above.</div>
-      </template>
-
-      <template x-for="b in ordered()" :key="b.id">
-        <div>
-          <div class="oc-row" :style="'padding-left:' + (14 + b.depth * 24) + 'px' + (focusBox === b.id ? ';background:#eef2ff' : '')" :data-box="b.id" :id="'box-' + b.id">
-            <span class="oc-box" x-text="b.title"></span>
-            <template x-if="levelOf(b.id)"><span class="oc-tag" x-text="levelName(levelOf(b.id))"></span></template>
-            <template x-if="teamOf(b.id)"><span class="oc-tag team" x-text="'Team ' + teamOf(b.id).name + ' · ' + (teamOf(b.id).pages === 'all' ? 'all pages' : teamOf(b.id).pages.length + ' pages')"></span></template>
-            <span class="oc-who">
-              <template x-if="b.user_id === null"><span class="oc-vacant">vacant</span></template>
-              <template x-if="b.user_id !== null && people[b.user_id] === undefined"><span class="oc-left">vacant (left)</span></template>
-              <template x-if="b.user_id !== null && people[b.user_id] !== undefined"><span x-text="people[b.user_id]"></span></template>
-            </span>
-
-            <template x-if="editable(b.id)">
-              <span class="oc-line">
-                <input class="oc-in" style="width:150px;" maxlength="80" placeholder="Rename to" x-model="forms[b.id].title">
-                <button type="button" class="oc-btn ghost" :disabled="busy" @click="send('PATCH', '/org-chart/boxes/' + b.id, { title: forms[b.id].title }, null, b.id)">Rename</button>
-
-                <select class="oc-in" x-model="forms[b.id].parent_id">
-                  <template x-if="me.boxes"><option value="">Under the company</option></template>
-                  <template x-for="p in ordered().filter(x => me.boxes || x.id === me.box || below(x.id))" :key="b.id+'u'+p.id"><option :value="p.id" x-text="p.title"></option></template>
-                </select>
-                <button type="button" class="oc-btn ghost" :disabled="busy" @click="send('PATCH', '/org-chart/boxes/' + b.id, { parent_id: forms[b.id].parent_id || null }, null, b.id)">Move under</button>
-
-                <template x-if="b.user_id === null || people[b.user_id] === undefined">
-                  <span style="display:inline-flex;gap:6px;">
-                    <select class="oc-in" x-model="forms[b.id].user_id">
-                      <option value="">Choose a person</option>
-                      <template x-for="[id, name] in personList()" :key="b.id+'f'+id"><option :value="id" x-text="name"></option></template>
-                    </select>
-                    <button type="button" class="oc-btn" :disabled="busy || !forms[b.id].user_id" @click="send('PATCH', '/org-chart/boxes/' + b.id, { user_id: parseInt(forms[b.id].user_id, 10) }, null, b.id)">Fill</button>
-                  </span>
-                </template>
-                <template x-if="b.user_id !== null">
-                  <span style="display:inline-flex;gap:6px;">
-                    <button type="button" class="oc-btn ghost" :disabled="busy" @click="send('PATCH', '/org-chart/boxes/' + b.id, { user_id: null }, null, b.id)">Empty</button>
-                    <template x-if="people[b.user_id] !== undefined">
-                      <span style="display:inline-flex;gap:6px;">
-                        <select class="oc-in" x-model="forms[b.id].to">
-                          <option value="">Move this person to…</option>
-                          <template x-for="t in ordered().filter(x => editable(x.id))" :key="b.id+'t'+t.id"><option :value="t.id" x-text="t.title"></option></template>
-                        </select>
-                        <button type="button" class="oc-btn ghost" :disabled="busy || !forms[b.id].to" @click="send('POST', '/org-chart/moves', { user_id: b.user_id, box_id: forms[b.id].to }, null, b.id)">Move person</button>
-                      </span>
-                    </template>
-                  </span>
-                </template>
-                <button type="button" class="oc-btn danger" :disabled="busy" @click="send('DELETE', '/org-chart/boxes/' + b.id, {}, null, b.id)">Remove</button>
-              </span>
-            </template>
-
-            <template x-if="organizable(b.id)">
-              <span class="oc-line">
-                <select class="oc-in" x-model="forms[b.id].level" aria-label="Level">
-                  <option value="">No level</option>
-                  <template x-for="l in levelChoices()" :key="b.id + 'l' + l.id"><option :value="l.id" x-text="l.name" :selected="forms[b.id].level === l.id"></option></template>
-                </select>
-                <button type="button" class="oc-btn ghost" :disabled="busy" @click="send('PATCH', '/org-chart/boxes/' + b.id, { level: forms[b.id].level || null }, null, b.id)">Set level</button>
-                <template x-if="!levelOf(b.id) || levelOf(b.id) === org.team_level">
-                  <button type="button" class="oc-btn ghost" @click="openTeam(b.id)" x-text="teamOf(b.id) ? 'Edit team' : 'Make a team'"></button>
-                </template>
-              </span>
-            </template>
-          </div>
-
-          <template x-if="errors[b.id]"><div class="oc-msg err" x-text="errors[b.id]" :data-error="b.id"></div></template>
-
-          <template x-if="held[b.id]">
-            <div class="oc-msg warn" data-move-confirm>
-              <div x-text="held[b.id].message"></div>
-              <ul style="margin:6px 0 6px 18px;list-style:disc;">
-                <template x-for="h in held[b.id].list" :key="b.id + 'h' + h.page"><li x-text="h.page + ' — now in team ' + h.team"></li></template>
-              </ul>
-              <button type="button" class="oc-btn" :disabled="busy" @click="confirmMove(b.id)">Move them</button>
-              <button type="button" class="oc-btn ghost" @click="delete held[b.id]">Cancel</button>
-            </div>
-          </template>
-
-          <template x-if="teamForms[b.id] && teamForms[b.id].open">
-            <div class="oc-panel" :data-team-panel="b.id">
-              <div class="oc-line">
-                <label class="oc-line">Team name <input class="oc-in" maxlength="80" x-model="teamForms[b.id].name" placeholder="Team name"></label>
-                <template x-if="me.top">
-                  <label class="oc-line"><input type="checkbox" x-model="teamForms[b.id].all"> All pages (includes pages added later)</label>
-                </template>
-              </div>
-              <template x-if="!teamForms[b.id].all">
-                <div style="display:flex;flex-direction:column;gap:6px;">
-                  <div class="oc-line">
-                    <input class="oc-in" style="width:220px;" placeholder="Search pages" x-model="teamForms[b.id].search" aria-label="Search pages">
-                    <span class="oc-sub" x-text="teamForms[b.id].pages.length + ' selected of ' + org.pages.length"></span>
-                    <button type="button" class="oc-btn ghost" @click="selectShown(b.id, true)">Select shown</button>
-                    <button type="button" class="oc-btn ghost" @click="selectShown(b.id, false)">Clear shown</button>
-                  </div>
-                  <div class="oc-pages">
-                    <template x-for="p in shownPages(b.id)" :key="b.id + 'pg' + p.name">
-                      <label class="oc-page">
-                        <input type="checkbox" :value="p.name" x-model="teamForms[b.id].pages">
-                        <span x-text="p.name"></span>
-                        <template x-if="!p.page_ids.length"><span class="oc-sub">no Facebook page id</span></template>
-                        <template x-if="p.team_box_id && p.team_box_id !== b.id">
-                          <span class="oc-held" x-text="'in team ' + (teamOf(p.team_box_id) ? teamOf(p.team_box_id).name : '?')"></span>
-                        </template>
-                      </label>
-                    </template>
-                    <template x-if="shownPages(b.id).length === 0"><div class="oc-page oc-sub">No page matches.</div></template>
-                  </div>
-                </div>
-              </template>
-              <div class="oc-line">
-                <button type="button" class="oc-btn" :disabled="busy" @click="saveTeam(b.id)">Save team</button>
-                <template x-if="teamOf(b.id)">
-                  <button type="button" class="oc-btn danger" :disabled="busy" @click="send('PATCH', '/org-chart/boxes/' + b.id, { team: null }, () => { teamForms[b.id].open = false }, b.id)">Remove team</button>
-                </template>
-                <button type="button" class="oc-btn ghost" @click="teamForms[b.id].open = false">Close</button>
-              </div>
-            </div>
-          </template>
-        </div>
-      </template>
+  @php
+    $viewerRole = Auth::user()?->employeeProfile?->role;
+  @endphp
+  <div class="oc" id="oc">
+    <div class="oc-intro">
+      <p>Boxes from the top down. A team's pages are the pages it handles, the pages its people see, and the pages counted for its incentive. Drag a box onto another box to move it there; click a box to change it.</p>
+      <nav aria-label="Users" class="oc-links">
+        @if(\App\Support\AccountRoles::managesUsersList($viewerRole))<a href="{{ route('owner.users') }}">People</a>@endif
+        @if(\App\Support\AccountRoles::isCeoOrOwner($viewerRole))<a href="{{ url('/roles/index') }}">Roles</a>@endif
+      </nav>
     </div>
-  </div>
 
-  <script>
-    function orgChartUI(chart, people, org, me) {
-      return {
-        chart, people, org, me, busy: false, conflict: false,
-        errors: {}, held: {},
-        addForm: { title: '', parent_id: '', key: null },
-        forms: {}, teamForms: {},
-        levelsForm: [], rolesForm: {}, newLevel: '',
+    @if($unreadable)
+      <p class="oc-note err" role="alert" data-unreadable>The chart can't be read. Nothing can be changed until it is fixed.</p>
+    @else
+      <div id="oc-old" class="oc-note warn" role="alert" hidden></div>
+      <div id="oc-conflict" class="oc-note warn" role="alert" hidden>
+        <span>Someone else changed the chart. Reload.</span>
+        <button type="button" class="oc-btn secondary small" id="oc-reload">Reload</button>
+      </div>
+      <p id="oc-error" class="oc-note err" role="alert" hidden></p>
 
-        // Spec 391: /org-chart#box-<id> (from the accounts screen) marks that box and scrolls to it.
-        focusBox: (location.hash.match(/^#box-([0-9a-f]{12})$/) || [])[1] || null,
-        init() { this.syncForms(); this.syncOrgForms(); if (!me.boxes && me.box) this.addForm.parent_id = me.box;
-          if (this.focusBox) this.$nextTick(() => document.getElementById('box-' + this.focusBox)?.scrollIntoView({ block: 'center' })); },
+      <div class="oc-canvas" id="oc-canvas" data-org-canvas>
+        <div class="oc-world" id="oc-world">
+          <svg class="oc-lines" id="oc-lines" width="1" height="1" aria-hidden="true"></svg>
+        </div>
 
-        syncForms() {
-          for (const b of this.chart.boxes) {
-            if (!this.forms[b.id]) this.forms[b.id] = { title: '', parent_id: b.parent_id || '', user_id: '', to: '', level: this.levelOf(b.id) || '' };
-            else this.forms[b.id].level = this.levelOf(b.id) || '';
-          }
-        },
+        <div class="oc-bar top">
+          <button type="button" class="oc-ctl" id="oc-add" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            Add a box
+          </button>
+          <button type="button" class="oc-ctl" id="oc-levels-open" data-levels-button>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+            Levels and roles
+          </button>
+        </div>
 
-        syncOrgForms() {
-          this.levelsForm = this.org.levels.map(l => ({ id: l.id, name: l.name, team: l.id === this.org.team_level }));
-          this.rolesForm = Object.fromEntries(Object.entries(this.org.roles).map(([r, l]) => [r, l || '']));
-        },
+        <div class="oc-bar bottom" role="toolbar" aria-label="Chart controls">
+          <button type="button" class="oc-ctl" id="oc-zoom-in">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+            <span>Zoom in</span>
+          </button>
+          <button type="button" class="oc-ctl" id="oc-zoom-out">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/></svg>
+            <span>Zoom out</span>
+          </button>
+          <button type="button" class="oc-ctl" id="oc-fit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+            <span>Fit to screen</span>
+          </button>
+        </div>
 
-        personList() {
-          return Object.entries(this.people).sort((a, b) => a[1].localeCompare(b[1]));
-        },
+        <canvas class="oc-minimap" id="oc-minimap" role="img" aria-label="Overview of the chart"></canvas>
 
-        box(id) { return this.chart.boxes.find(b => b.id === id); },
+        <aside class="oc-sheet" id="oc-panel" role="region" aria-label="Box details" hidden data-sheet></aside>
+      </div>
 
-        // True when the box is strictly below the Manager's own box.
-        below(id) {
-          if (!this.me.box) return false;
-          let at = this.box(id), steps = 0;
-          while (at && at.parent_id && steps++ < this.chart.boxes.length) {
-            if (at.parent_id === this.me.box) return true;
-            at = this.box(at.parent_id);
-          }
-          return false;
-        },
-        editable(id) { return this.me.boxes || this.below(id); },
-        organizable(id) { return this.me.top || this.below(id); },
+      <p class="oc-muted" id="oc-empty" hidden>No boxes yet. Start with the box at the top, for example the owner's.</p>
 
-        levelOf(id) { const m = this.org.boxes[id]; return m ? m.level : null; },
-        teamOf(id) { const m = this.org.boxes[id]; return m ? m.team : null; },
-        levelName(id) { const l = this.org.levels.find(x => x.id === id); return l ? l.name : ''; },
-        // A Manager gives only levels below their own.
-        levelChoices() {
-          if (this.me.top) return this.org.levels;
-          const own = this.org.levels.findIndex(l => l.id === this.me.level);
-          return own < 0 ? [] : this.org.levels.filter((l, i) => i > own);
-        },
+      <section class="oc-unplaced" id="oc-unplaced" aria-labelledby="oc-unplaced-h" hidden>
+        <h2 id="oc-unplaced-h">Not in a box</h2>
+        <p class="oc-muted">Active people of the company who are in no box yet. Put them in a box from the box's panel.</p>
+        <ul id="oc-unplaced-list"></ul>
+      </section>
 
-        // Depth-first, children in the order stored.
-        ordered() {
-          const kids = {}, out = [];
-          for (const b of this.chart.boxes) (kids[b.parent_id || ''] ||= []).push(b);
-          const walk = (pid, depth) => { for (const b of (kids[pid] || [])) { out.push({ ...b, depth }); walk(b.id, depth + 1); } };
-          walk('', 0);
-          return out;
-        },
+      <div class="oc-dialog" id="oc-dialog" role="dialog" aria-modal="true" aria-labelledby="oc-dialog-title" aria-describedby="oc-dialog-text" hidden>
+        <div>
+          <div style="display:grid;gap:8px;">
+            <h2 id="oc-dialog-title"></h2>
+            <p id="oc-dialog-text"></p>
+          </div>
+          <div class="oc-row">
+            <button type="button" class="oc-btn secondary" id="oc-dialog-keep">Keep it</button>
+            <button type="button" class="oc-btn primary" id="oc-dialog-go"></button>
+          </div>
+        </div>
+      </div>
 
-        moveLevel(i, step) {
-          const j = i + step, l = this.levelsForm;
-          [l[i], l[j]] = [l[j], l[i]];
-        },
+      @php($payload = ['chart' => $chart, 'org' => $org, 'pages' => $pages, 'people' => (object) $people, 'rights' => $rights])
+      <script type="application/json" id="org-chart-data">@json($payload)</script>
+      <script src="{{ asset('js/org-chart-lib.js') }}?v={{ substr(md5_file(public_path('js/org-chart-lib.js')), 0, 10) }}"></script>
+      <script>
+// org-chart:begin
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    // A page from before an update with a newer library (or none): nothing can be changed until it is reloaded.
+    if (typeof window.OrgChartLib === 'undefined' || !window.OrgChartLib.layoutChart) {
+        $('oc-old').hidden = false;
+        $('oc-old').textContent = 'The chart was updated. Reload this page to continue.';
+        return;
+    }
+    const L = window.OrgChartLib;
+    const data = JSON.parse($('org-chart-data').textContent);
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    const NS = 'http://www.w3.org/2000/svg';
+    const cv = $('oc-canvas'), world = $('oc-world'), lines = $('oc-lines'), sheet = $('oc-panel');
+    const STALE = 'Someone else changed the chart. Reload.';
 
-        openTeam(id) {
-          const t = this.teamOf(id);
-          this.teamForms[id] = { open: true, name: t ? t.name : (this.box(id)?.title || ''), all: !!t && t.pages === 'all',
-            pages: t && t.pages !== 'all' ? [...t.pages] : [], search: '' };
-        },
-        shownPages(id) {
-          const q = (this.teamForms[id].search || '').trim().toLowerCase();
-          return this.org.pages.filter(p => !q || p.name.toLowerCase().includes(q));
-        },
-        selectShown(id, on) {
-          const f = this.teamForms[id], shown = this.shownPages(id).map(p => p.name);
-          f.pages = on ? [...new Set([...f.pages, ...shown])] : f.pages.filter(n => !shown.includes(n));
-        },
-        saveTeam(id) {
-          const f = this.teamForms[id];
-          this.send('PATCH', '/org-chart/boxes/' + id, { team: { name: f.name, pages: f.all ? 'all' : f.pages } }, () => { f.open = false; }, id);
-        },
-        confirmMove(id) {
-          const h = this.held[id];
-          delete this.held[id];
-          this.send(h.method, h.url, { ...h.body, confirm_move: true }, h.done, id);
-        },
+    let chart = data.chart, org = data.org, pages = data.pages, people = data.people;
+    const rights = data.rights;
+    let places = {}, heights = {}, panel = null, busy = false;
+    let view = {x: 0, y: 0, z: 1};
+    const MIN_Z = 0.15, MAX_Z = 1.5, SLOP = 4;
 
-        saveLevels() {
-          this.send('PUT', '/org-chart/levels', { levels: this.levelsForm.map(l => (l.id ? { id: l.id, name: l.name, team: l.team } : { name: l.name, team: l.team })) }, null, 'levels');
-        },
-        saveRoles() {
-          this.send('PUT', '/org-chart/roles', { roles: Object.fromEntries(Object.entries(this.rolesForm).map(([r, l]) => [r, l || null])) }, null, 'roles');
-        },
+    // ---- small builders: every text from the chart goes in as text ----
+    function el(tag, attrs, children) {
+        const e = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs || {})) {
+            if (v === null || v === undefined || v === false) continue;
+            if (k === 'class') e.className = v;
+            else if (k === 'text') e.textContent = v;
+            else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+            else if (k === 'value') e.value = v;
+            else if (k === 'checked' || k === 'disabled' || k === 'selected') e[k] = !!v;
+            else e.setAttribute(k, v === true ? '' : v);
+        }
+        for (const c of [].concat(children || [])) if (c !== null && c !== undefined && c !== false) e.append(c);
+        return e;
+    }
+    function svg(tag, attrs) {
+        const e = document.createElementNS(NS, tag);
+        for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+        return e;
+    }
+    const ICONS = {plus: ['M5 12h14', 'M12 5v14'], x: ['M18 6 6 18', 'm6 6 12 12']};
+    function icon(name, size) {
+        const s = svg('svg', {viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round',
+            'stroke-linejoin': 'round', width: size || 16, height: size || 16, 'aria-hidden': 'true'});
+        for (const d of ICONS[name]) s.append(svg('path', {d}));
+        return s;
+    }
+    const button = (kind, text, onclick, attrs) => el('button', Object.assign({type: 'button', class: 'oc-btn ' + kind, onclick}, attrs || {}), text);
+    const section = (title, children) => el('section', {class: 'oc-sec'}, [el('h3', {text: title}), ...children]);
+    const refusal = (text) => text ? el('p', {class: 'oc-note err', role: 'alert', text}) : null;
 
-        newKey() {
-          const a = new Uint8Array(16); crypto.getRandomValues(a);
-          return Array.from(a, x => x.toString(16).padStart(2, '0')).join('');
-        },
+    const boxes = () => chart.boxes;
+    const byId = (id) => chart.boxes.find((b) => b.id === id) || null;
+    const holder = (box) => L.holderOf(box, people);
+    const who = (box) => { const h = holder(box); return h === null ? null : h.left ? null : h.name; };
+    const whoText = (box) => { const h = holder(box); return h === null ? 'Vacant' : h.left ? 'Vacant (left)' : h.name; };
+    const canBox = (id) => L.inScope(rights.boxes, rights.below, boxes(), id);
+    const canOrg = (id) => org !== null && L.inScope(rights.org, rights.below, boxes(), id);
+    const canAdd = (parent) => L.canAddUnder(rights, boxes(), parent);
 
-        add() {
-          // The same key until a save succeeds, so a double click makes one box.
-          this.addForm.key ||= this.newKey();
-          this.send('POST', '/org-chart/boxes', { title: this.addForm.title, parent_id: this.addForm.parent_id || null, add_key: this.addForm.key }, () => {
-            this.addForm.title = ''; this.addForm.key = null;
-          }, 'add');
-        },
+    // ---- the boxes and their lines ----
+    function applyView() {
+        world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+        // The dotted ground moves and scales with the boxes (16 px apart, as the flow builder's).
+        const gap = 16 * view.z, r = Math.max(0.5, 0.75 * view.z);
+        cv.style.backgroundImage = `radial-gradient(circle, #d1d5db ${r}px, transparent ${r + 0.5}px)`;
+        cv.style.backgroundSize = `${gap}px ${gap}px`;
+        cv.style.backgroundPosition = `${view.x}px ${view.y}px`;
+        drawMap();
+    }
 
-        // `where` names the place the error is shown: a box id, 'add', 'levels' or 'roles'.
-        async send(method, url, body, done, where) {
-          where = where || 'add';
-          this.busy = true; delete this.errors[where];
-          try {
+    function nodeEl(box) {
+        const meta = L.metaOf(org, box.id), level = L.levelName(org, meta.level), team = L.teamSummary(meta.team), teamBox = L.isTeamBox(org, box.id);
+        const movable = canBox(box.id) && rights.boxes !== 'none';
+        const h = holder(box);
+        const card = el('div', {class: 'oc-card'}, [
+            el('div', {class: 'oc-head'}, [el('p', {class: 'oc-title', text: box.title}), level ? el('span', {class: 'oc-level', 'data-level': '', text: level}) : null]),
+            el('p', {class: 'oc-who' + (h === null || h.left ? ' vacant' : ''), text: whoText(box)}),
+            team ? el('p', {class: 'oc-team', 'data-team': '', text: team}) : null,
+            teamBox && !team ? el('p', {class: 'oc-noteam', text: 'No team yet'}) : null,
+        ]);
+        const node = el('div', {class: 'oc-node' + (teamBox ? ' team' : '') + (movable ? ' movable' : '') + (panel && panel.kind === 'box' && panel.id === box.id ? ' sel' : ''),
+            'data-id': box.id, tabindex: '0', role: 'button', 'aria-label': box.title + ', ' + (who(box) || 'vacant') + '. Press Enter to open this box.'}, [
+            el('span', {class: 'oc-handle top'}), card, el('span', {class: 'oc-handle bottom'}),
+        ]);
+        if (canAdd(box.id)) {
+            const plus = el('button', {type: 'button', class: 'oc-plus', 'data-plus': box.id, 'aria-label': 'Add a box under ' + box.title,
+                title: 'Add a box under this one. Or drag from here to another box to move that box under this one.'}, icon('plus'));
+            node.append(plus);
+        }
+        return node;
+    }
+
+    function render() {
+        places = L.layoutChart(boxes());
+        world.querySelectorAll('.oc-node').forEach((n) => n.remove());
+        for (const box of boxes()) {
+            const p = places[box.id];
+            if (!p) continue;
+            const node = nodeEl(box);
+            node.style.transform = `translate(${p.x}px, ${p.y}px)`;
+            world.append(node);
+        }
+        heights = {};
+        world.querySelectorAll('.oc-node').forEach((n) => { heights[n.dataset.id] = n.offsetHeight || L.NODE_H - 8; });
+        drawLines();
+        $('oc-add').hidden = !canAdd(null);
+        $('oc-levels-open').hidden = org === null;
+        $('oc-empty').hidden = boxes().length > 0;
+        drawUnplaced();
+        drawMap();
+    }
+
+    const at = (id) => (drag && drag.kind === 'move' && drag.moved && drag.id === id ? {x: drag.x, y: drag.y} : places[id]);
+    const hOf = (id) => heights[id] || L.NODE_H - 8;
+    // Lines from a box's bottom to the top of each box under it (a stacked column: from its left, into each box's side),
+    // with small rounded corners, as the flow builder's smooth-step lines.
+    function stepPath(sx, sy, tx, ty) {
+        if (Math.abs(sx - tx) < 1) return `M${sx},${sy} L${tx},${ty}`;
+        const mid = (sy + ty) / 2, r = Math.min(5, Math.abs(tx - sx) / 2, Math.abs(ty - sy) / 2), dir = tx > sx ? 1 : -1;
+        return `M${sx},${sy} L${sx},${mid - r} Q${sx},${mid} ${sx + dir * r},${mid} L${tx - dir * r},${mid} Q${tx},${mid} ${tx},${mid + r} L${tx},${ty}`;
+    }
+    function sidePath(sx, sy, tx, ty) {
+        const r = Math.min(5, Math.abs(ty - sy), Math.abs(tx - sx));
+        return `M${sx},${sy} L${sx},${ty - r} Q${sx},${ty} ${sx + r},${ty} L${tx},${ty}`;
+    }
+    function drawLines(temp) {
+        lines.replaceChildren();
+        for (const box of boxes()) {
+            if (box.parent_id === null || !places[box.parent_id] || !places[box.id]) continue;
+            const p = at(box.parent_id), c = at(box.id);
+            const d = places[box.id].stacked
+                ? sidePath(p.x + 20, p.y + hOf(box.parent_id), c.x, c.y + hOf(box.id) / 2)
+                : stepPath(p.x + L.NODE_W / 2, p.y + hOf(box.parent_id), c.x + L.NODE_W / 2, c.y);
+            lines.append(svg('path', {d}));
+        }
+        if (temp) lines.append(svg('path', {d: `M${temp.a.x},${temp.a.y} L${temp.b.x},${temp.b.y}`, class: 'temp'}));
+    }
+
+    // ---- pan, zoom, drag a box onto another, draw a line from a box's "+" ----
+    const clampZ = (z) => Math.min(MAX_Z, Math.max(MIN_Z, z));
+    const toWorld = (cx, cy) => { const r = cv.getBoundingClientRect(); return {x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z}; };
+    const pts = new Map();
+    let drag = null;
+
+    cv.addEventListener('pointerdown', (ev) => {
+        if (ev.target.closest('.oc-bar, .oc-sheet, .oc-minimap')) return;
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        cv.setPointerCapture(ev.pointerId);
+        pts.set(ev.pointerId, {x: ev.clientX, y: ev.clientY});
+        if (pts.size === 2) { cancelDrag(); drag = pinch(); return; }
+        if (pts.size > 2 || drag) return;
+        const plus = ev.target.closest('.oc-plus'), node = ev.target.closest('.oc-node');
+        if (plus) {
+            drag = {kind: 'line', pid: ev.pointerId, from: plus.dataset.plus, sx: ev.clientX, sy: ev.clientY, moved: false};
+        } else if (node) {
+            const id = node.dataset.id, w = toWorld(ev.clientX, ev.clientY), p = places[id];
+            drag = {kind: 'move', pid: ev.pointerId, id, node, sx: ev.clientX, sy: ev.clientY, dx: w.x - p.x, dy: w.y - p.y, x: p.x, y: p.y, moved: false,
+                movable: node.classList.contains('movable')};
+        } else {
+            drag = {kind: 'pan', pid: ev.pointerId, sx: ev.clientX - view.x, sy: ev.clientY - view.y, ox: ev.clientX, oy: ev.clientY, moved: false};
+        }
+    });
+    cv.addEventListener('pointermove', (ev) => {
+        if (pts.has(ev.pointerId)) pts.set(ev.pointerId, {x: ev.clientX, y: ev.clientY});
+        if (!drag) return;
+        if (drag.kind === 'pinch') return pinchMove();
+        if (ev.pointerId !== drag.pid) return;
+        if (drag.kind === 'pan') {
+            if (!drag.moved && Math.hypot(ev.clientX - drag.ox, ev.clientY - drag.oy) < SLOP) return;
+            drag.moved = true; cv.classList.add('moving');
+            view.x = ev.clientX - drag.sx; view.y = ev.clientY - drag.sy; applyView();
+        } else if (drag.kind === 'move') {
+            if (!drag.movable) return;
+            if (!drag.moved) {
+                if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < SLOP) return;
+                drag.moved = true; cv.classList.add('moving'); drag.node.classList.add('dragging');
+            }
+            const w = toWorld(ev.clientX, ev.clientY);
+            drag.x = w.x - drag.dx; drag.y = w.y - drag.dy;
+            drag.node.style.transform = `translate(${drag.x}px, ${drag.y}px)`;
+            drawLines();
+        } else if (drag.kind === 'line') {
+            if (!drag.moved && Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < SLOP) return;
+            drag.moved = true; cv.classList.add('moving');
+            const p = places[drag.from];
+            drawLines({a: {x: p.x + L.NODE_W / 2, y: p.y + hOf(drag.from)}, b: toWorld(ev.clientX, ev.clientY)});
+        }
+    });
+    function cancelDrag() {
+        const d = drag; drag = null; cv.classList.remove('moving');
+        if (d && d.kind === 'move') { d.node.classList.remove('dragging'); d.node.style.transform = `translate(${places[d.id].x}px, ${places[d.id].y}px)`; }
+        drawLines();
+    }
+    function release(ev) {
+        pts.delete(ev.pointerId);
+        const d = drag;
+        if (!d) return;
+        if (d.kind === 'pinch') {
+            if (pts.size === 1) { const [[pid, q]] = pts; drag = {kind: 'pan', pid, sx: q.x - view.x, sy: q.y - view.y, ox: q.x, oy: q.y, moved: true}; }
+            else if (!pts.size) { drag = null; cv.classList.remove('moving'); }
+            return;
+        }
+        if (ev.pointerId !== d.pid) return;
+        if (ev.type === 'pointercancel') return cancelDrag();
+        drag = null; cv.classList.remove('moving');
+        if (d.kind === 'pan') { if (!d.moved) closePanel(); return; }
+        if (d.kind === 'move') {
+            d.node.classList.remove('dragging');
+            if (!d.moved) return openBox(d.id);
+            // Dropped on another box: ask to move it there. Anywhere else, or a drop that changes nothing: back to its place.
+            const rects = boxes().filter((b) => places[b.id]).map((b) => ({id: b.id, x: places[b.id].x, y: places[b.id].y, w: L.NODE_W, h: hOf(b.id)}));
+            const target = L.boxAt({x: d.x + L.NODE_W / 2, y: d.y + hOf(d.id) / 2}, rects, d.id);
+            d.node.style.transform = `translate(${places[d.id].x}px, ${places[d.id].y}px)`;
+            drawLines();
+            if (target !== null && L.canMoveUnder(boxes(), d.id, target) && canAdd(target)) askMove(d.id, target);
+            return;
+        }
+        if (d.kind === 'line') {
+            drawLines();
+            if (!d.moved) return openAdd(d.from);
+            // A line from a box's "+" to another box: that box moves under this one.
+            const hit = document.elementFromPoint(ev.clientX, ev.clientY), node = hit && hit.closest('.oc-node');
+            const target = node ? node.dataset.id : null;
+            if (target !== null && L.canMoveUnder(boxes(), target, d.from) && canBox(target) && canAdd(d.from)) askMove(target, d.from);
+        }
+    }
+    cv.addEventListener('pointerup', release);
+    cv.addEventListener('pointercancel', release);
+    const two = () => { const [p, q] = [...pts.values()]; return {d: Math.hypot(p.x - q.x, p.y - q.y) || 1, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2}; };
+    function pinch() { const t = two(); cv.classList.add('moving'); return {kind: 'pinch', d0: t.d, z0: view.z, w: toWorld(t.x, t.y)}; }
+    function pinchMove() {
+        const t = two(), r = cv.getBoundingClientRect(), z = clampZ(drag.z0 * t.d / drag.d0);
+        view.z = z; view.x = t.x - r.left - drag.w.x * z; view.y = t.y - r.top - drag.w.y * z; applyView();
+    }
+    const zoomAt = (mx, my, f) => { const z = clampZ(view.z * f); view.x = mx - (mx - view.x) * z / view.z; view.y = my - (my - view.y) * z / view.z; view.z = z; applyView(); };
+    cv.addEventListener('wheel', (ev) => {
+        if (ev.target.closest('.oc-sheet')) return;
+        ev.preventDefault();
+        const r = cv.getBoundingClientRect(), dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1);
+        zoomAt(ev.clientX - r.left, ev.clientY - r.top, Math.exp(-Math.max(-100, Math.min(100, dy)) * (ev.ctrlKey ? 0.01 : 0.002)));
+    }, {passive: false});
+    const zoomBy = (f) => zoomAt(cv.clientWidth / 2, cv.clientHeight / 2, f);
+    $('oc-zoom-in').addEventListener('click', () => zoomBy(1.2));
+    $('oc-zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
+    function bounds() {
+        const list = boxes().filter((b) => places[b.id]);
+        if (!list.length) return null;
+        const x0 = Math.min(...list.map((b) => places[b.id].x)), y0 = Math.min(...list.map((b) => places[b.id].y));
+        const x1 = Math.max(...list.map((b) => places[b.id].x + L.NODE_W)), y1 = Math.max(...list.map((b) => places[b.id].y + hOf(b.id)));
+        return {x0, y0, x1, y1};
+    }
+    // The whole chart in view, 15% around it, never above 100%.
+    function fit() {
+        const b = bounds(), w = cv.clientWidth, h = cv.clientHeight;
+        if (!b || !w || !h) { view = {x: 30, y: 30, z: 1}; return applyView(); }
+        const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+        view.z = clampZ(Math.min(1, w / (bw * 1.3), h / (bh * 1.3)));
+        view.x = (w - bw * view.z) / 2 - b.x0 * view.z;
+        view.y = (h - bh * view.z) / 2 - b.y0 * view.z;
+        applyView();
+    }
+    $('oc-fit').addEventListener('click', fit);
+    function centerOn(id) {
+        const p = places[id];
+        if (!p) return;
+        view.z = Math.max(view.z, 0.6);
+        view.x = cv.clientWidth / 2 - (p.x + L.NODE_W / 2) * view.z;
+        view.y = cv.clientHeight / 2 - (p.y + hOf(id) / 2) * view.z;
+        applyView();
+    }
+
+    // With a box in focus, Enter or Space opens its panel; "+" in focus adds a box under it.
+    world.addEventListener('keydown', (ev) => {
+        const node = ev.target.closest && ev.target.classList.contains('oc-node') ? ev.target : null;
+        if (node && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openBox(node.dataset.id); }
+    });
+    world.addEventListener('click', (ev) => {
+        // Keyboard "click" on "+" (a pointer click is handled on release).
+        const plus = ev.target.closest('.oc-plus');
+        if (plus && ev.detail === 0) openAdd(plus.dataset.plus);
+    });
+
+    // ---- the overview: the whole chart and the part in view; click or drag there to move ----
+    const map = $('oc-minimap');
+    let mapQueued = false, mapDrag = null;
+    function drawMap() { if (mapQueued) return; mapQueued = true; requestAnimationFrame(() => { mapQueued = false; paintMap(); }); }
+    function mapFrame() {
+        const vw = {x: -view.x / view.z, y: -view.y / view.z, w: cv.clientWidth / view.z, h: cv.clientHeight / view.z};
+        const b = bounds() || {x0: vw.x, y0: vw.y, x1: vw.x + vw.w, y1: vw.y + vw.h};
+        const x0 = Math.min(b.x0, vw.x), y0 = Math.min(b.y0, vw.y), x1 = Math.max(b.x1, vw.x + vw.w), y1 = Math.max(b.y1, vw.y + vw.h);
+        const mw = map.clientWidth, mh = map.clientHeight, s = Math.min(mw / (x1 - x0), mh / (y1 - y0)) * 0.9;
+        return {vw, mw, mh, s, ox: (mw - (x1 - x0) * s) / 2 - x0 * s, oy: (mh - (y1 - y0) * s) / 2 - y0 * s};
+    }
+    function paintMap() {
+        if (!map.clientWidth) return;
+        const f = mapFrame(), dpr = window.devicePixelRatio || 1, g = map.getContext('2d');
+        map.width = f.mw * dpr; map.height = f.mh * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.fillStyle = '#fff'; g.fillRect(0, 0, f.mw, f.mh);
+        g.fillStyle = '#c7d2fe'; g.strokeStyle = '#4f46e5'; g.lineWidth = 0.5;
+        for (const b of boxes()) {
+            const p = places[b.id];
+            if (!p) continue;
+            g.fillRect(f.ox + p.x * f.s, f.oy + p.y * f.s, Math.max(2, L.NODE_W * f.s), Math.max(2, hOf(b.id) * f.s));
+        }
+        // Outside the part in view: a light veil, as the flow builder's overview.
+        g.fillStyle = 'rgb(240 240 240 / .6)';
+        g.beginPath(); g.rect(0, 0, f.mw, f.mh);
+        g.rect(f.ox + f.vw.x * f.s, f.oy + f.vw.y * f.s, f.vw.w * f.s, f.vw.h * f.s);
+        g.fill('evenodd');
+    }
+    const mapGo = (ev) => {
+        const r = map.getBoundingClientRect(), f = mapDrag, wx = (ev.clientX - r.left - f.ox) / f.s, wy = (ev.clientY - r.top - f.oy) / f.s;
+        view.x = cv.clientWidth / 2 - wx * view.z; view.y = cv.clientHeight / 2 - wy * view.z; applyView();
+    };
+    map.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); map.setPointerCapture(ev.pointerId); mapDrag = mapFrame(); mapGo(ev); });
+    map.addEventListener('pointermove', (ev) => { if (mapDrag) mapGo(ev); });
+    map.addEventListener('pointerup', () => { mapDrag = null; });
+    map.addEventListener('pointercancel', () => { mapDrag = null; });
+    window.addEventListener('resize', drawMap);
+
+    // ---- "Not in a box" ----
+    function drawUnplaced() {
+        const list = L.unplaced(people, boxes());
+        $('oc-unplaced').hidden = list.length === 0 || boxes().length === 0;
+        $('oc-unplaced-list').replaceChildren(...list.map((p) => el('li', {text: p.name})));
+    }
+
+    // ---- writes: one at a time; the server's answer replaces the chart, its refusal is shown as it said it ----
+    let lastFocus = null;
+    function showError(text) {
+        // A refusal after a confirmation: the confirmation closes, so the sentence is seen.
+        if (text && !$('oc-dialog').hidden) { $('oc-dialog').hidden = true; confirmGo = null; }
+        const where = panel && sheet.querySelector('[data-panel-error]');
+        if (where) { where.replaceChildren(...(text ? [refusal(text)] : [])); where.hidden = !text; }
+        else { $('oc-error').textContent = text || ''; $('oc-error').hidden = !text; }
+    }
+    async function send(method, url, body, opts) {
+        opts = opts || {};
+        if (busy) return;
+        busy = true;
+        const btn = opts.button, label = btn ? btn.textContent : '';
+        if (btn) { btn.disabled = true; btn.textContent = opts.busyText || 'Saving…'; }
+        showError('');
+        $('oc-error').hidden = true;
+        try {
             const r = await fetch(url, {
-              method,
-              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
-              body: JSON.stringify({ ...body, version: this.chart.version }),
+                method,
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest'},
+                body: JSON.stringify(Object.assign({}, body, {version: chart.version})),
             });
             const j = await r.json().catch(() => ({}));
             if (r.status === 409) {
-              // Stale: keep everything typed on screen; the person reloads when ready.
-              this.conflict = true;
-              return;
+                // Stale: nothing typed is cleared; the person reloads when ready.
+                $('oc-conflict').hidden = false;
+                showError(j.message || STALE);
+                return;
             }
-            if (r.status === 422 && j.error === 'pages_held') {
-              // Pages of another team: say which, and move them only when confirmed.
-              this.held[where] = { message: j.message, list: j.held || [], method, url, body, done };
-              return;
-            }
-            if (!r.ok) { this.errors[where] = j.message || ('The change was not saved (HTTP ' + r.status + ').'); return; }
-            this.chart = j.chart;
-            if (j.org) { this.org = j.org; this.syncOrgForms(); }
-            this.syncForms();
-            if (done) done();
-          } catch (e) {
-            this.errors[where] = 'The change was not saved. Check the connection and try again.';
-          } finally {
-            this.busy = false;
-          }
-        },
-      };
+            if (r.status === 422 && j.error === 'pages_held' && opts.onHeld) return opts.onHeld(j.message || '');
+            if (!r.ok) return showError(j.message || ('The change was not saved (HTTP ' + r.status + ').'));
+            chart = j.chart;
+            if (j.org) { org = j.org; pages = L.withHolders(pages, org); }
+            render();
+            if (opts.done) opts.done(); else reopen();
+        } catch (e) {
+            showError('The change was not saved. Check the connection and try again.');
+        } finally {
+            busy = false;
+            if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; }
+        }
     }
-  </script>
-  @endif
+
+    // ---- the confirmation ----
+    let confirmGo = null;
+    function ask(title, text, go, label, tone) {
+        lastFocus = document.activeElement;
+        $('oc-dialog-title').textContent = title;
+        $('oc-dialog-text').textContent = text;
+        $('oc-dialog-go').textContent = label;
+        $('oc-dialog-go').className = 'oc-btn ' + (tone || 'danger');
+        confirmGo = go;
+        $('oc-dialog').hidden = false;
+        $('oc-dialog-keep').focus();
+    }
+    function closeDialog() {
+        if (busy) return;
+        $('oc-dialog').hidden = true; confirmGo = null;
+        if (lastFocus && lastFocus.isConnected) lastFocus.focus();
+    }
+    $('oc-dialog-keep').addEventListener('click', closeDialog);
+    $('oc-dialog').addEventListener('click', (ev) => { if (ev.target === $('oc-dialog')) closeDialog(); });
+    $('oc-dialog-go').addEventListener('click', () => { if (confirmGo) confirmGo($('oc-dialog-go')); });
+    const done = (then) => () => { $('oc-dialog').hidden = true; confirmGo = null; if (then) then(); else reopen(); };
+
+    function askMove(id, parent) {
+        const box = byId(id), target = parent === null ? null : byId(parent);
+        ask('Move ' + (box ? box.title : 'the box') + ' under ' + (target ? target.title : 'the company (top)') + '?',
+            'The box and every box under it move together. Who sees which pages follows the new place.',
+            (b) => send('PATCH', '/org-chart/boxes/' + id, {parent_id: parent}, {button: b, busyText: 'Moving...', done: done(),
+                onHeld: null}), 'Move the box', 'primary');
+    }
+
+    // ---- the panel: a box, the levels and roles, or a new box ----
+    function header(title, sub, closeLabel) {
+        return el('div', {class: 'oc-ph'}, [
+            el('div', {style: 'min-width:0'}, [el('h2', {text: title}), sub ? el('p', {text: sub}) : null]),
+            el('button', {type: 'button', class: 'oc-btn secondary', 'aria-label': closeLabel, onclick: closePanel}, icon('x')),
+        ]);
+    }
+    const errorSlot = () => el('div', {class: 'oc-err', 'data-panel-error': '', hidden: true});
+    function showPanel(kind, content) {
+        sheet.replaceChildren(...content);
+        sheet.hidden = false;
+        sheet.setAttribute('aria-label', kind === 'levels' ? 'Levels and roles' : kind === 'add' ? 'Add a box' : 'Box details');
+        sheet.scrollTop = 0;
+    }
+    function closePanel() {
+        const was = panel;
+        panel = null;
+        sheet.hidden = true;
+        sheet.replaceChildren();
+        if (was && was.kind === 'box') world.querySelectorAll('.oc-node.sel').forEach((n) => n.classList.remove('sel'));
+        if (history.replaceState && location.hash) history.replaceState(null, '', location.pathname + location.search);
+    }
+    function reopen() {
+        if (!panel) return;
+        if (panel.kind === 'box') return byId(panel.id) ? openBox(panel.id, true) : closePanel();
+        if (panel.kind === 'levels') return openLevels();
+        closePanel();
+    }
+    function select(id) {
+        world.querySelectorAll('.oc-node').forEach((n) => n.classList.toggle('sel', n.dataset.id === id));
+    }
+
+    function openBox(id, keepView) {
+        const box = byId(id);
+        if (!box) return;
+        panel = {kind: 'box', id};
+        select(id);
+        if (!keepView) centerOn(id);
+        const meta = L.metaOf(org, id), h = holder(box), mine = canBox(id), organize = canOrg(id);
+        const parts = [header(box.title, [L.levelName(org, meta.level), h === null ? 'Vacant' : h.left ? 'Vacant (left)' : h.name].filter(Boolean).join(' · '), 'Close the box panel'), errorSlot()];
+
+        // Title.
+        const title = el('input', {class: 'oc-in', 'aria-label': 'Title', value: box.title, maxlength: '80', disabled: !mine});
+        const rename = mine ? button('secondary', 'Rename', () => send('PATCH', '/org-chart/boxes/' + id, {title: title.value}, {button: rename}), {disabled: true}) : null;
+        title.addEventListener('input', () => { if (rename) rename.disabled = title.value.trim() === '' || title.value.trim() === box.title; });
+        parts.push(section('Title', [el('div', {class: 'oc-row'}, [title, rename])]));
+
+        // Under (also by dragging the box onto another).
+        const choices = L.parentChoices(boxes(), id, people).filter((c) => c.id === box.parent_id || (L.canMoveUnder(boxes(), id, c.id) && canAdd(c.id)));
+        const under = el('select', {class: 'oc-in', 'aria-label': 'Under', disabled: !mine},
+            choices.map((c) => el('option', {value: c.id === null ? '' : c.id, text: c.label, selected: c.id === box.parent_id})));
+        const moveBtn = mine ? button('secondary', 'Move under', () => askMove(id, under.value === '' ? null : under.value), {disabled: true}) : null;
+        under.addEventListener('change', () => { if (moveBtn) moveBtn.disabled = under.value === (box.parent_id || ''); });
+        parts.push(section('Under', [el('div', {class: 'oc-row'}, [under, moveBtn]), mine ? el('p', {class: 'oc-hint', text: 'Or drag the box onto another box on the chart.'}) : null]));
+
+        // Level.
+        if (org !== null) {
+            const levels = organize ? L.levelChoices(org, rights) : org.levels;
+            const opts = [el('option', {value: '', text: 'No level'}), ...levels.map((l) => el('option', {value: l.id, text: l.name, selected: l.id === meta.level}))];
+            if (meta.level && !levels.some((l) => l.id === meta.level)) opts.push(el('option', {value: meta.level, text: L.levelName(org, meta.level) || meta.level, selected: true}));
+            const level = el('select', {class: 'oc-in', 'aria-label': 'Level', disabled: !organize}, opts);
+            const setLevel = organize ? button('secondary', 'Set level', () => send('PATCH', '/org-chart/boxes/' + id, {level: level.value === '' ? null : level.value}, {button: setLevel}), {disabled: true}) : null;
+            level.addEventListener('change', () => { if (setLevel) setLevel.disabled = level.value === (meta.level || ''); });
+            parts.push(section('Level', [el('div', {class: 'oc-row'}, [level, setLevel])]));
+        }
+
+        // Person: fill a vacant box (or one whose person left), move the person to another vacant box, empty the box.
+        const person = [el('p', {style: 'margin:0;font-size:14px;color:#111827'}, h === null ? el('span', {style: 'color:#6b7280;font-style:italic', text: 'Vacant'})
+            : h.left ? [el('span', {style: 'color:#6b7280;font-style:italic', text: 'Vacant'}), el('span', {style: 'color:#6b7280', text: ' (left the company)'})]
+            : h.name)];
+        if (mine && (h === null || h.left)) {
+            const pick = el('select', {class: 'oc-in', 'aria-label': 'Person to put in'},
+                [el('option', {value: '', text: 'Choose a person'}), ...L.unplaced(people, boxes()).map((p) => el('option', {value: String(p.id), text: p.name}))]);
+            const fill = button('primary', 'Fill', () => send('PATCH', '/org-chart/boxes/' + id, {user_id: Number(pick.value)}, {button: fill}), {disabled: true});
+            pick.addEventListener('change', () => { fill.disabled = pick.value === ''; });
+            person.push(el('div', {class: 'oc-row'}, [pick, fill]));
+        }
+        if (mine && h !== null) {
+            const rows = [];
+            if (!h.left) {
+                const vacant = boxes().filter((o) => o.id !== id && (o.user_id === null || holder(o).left) && canBox(o.id));
+                const to = el('select', {class: 'oc-in', 'aria-label': 'Move this person to'},
+                    [el('option', {value: '', text: 'Move this person to…'}), ...vacant.map((o) => el('option', {value: o.id, text: o.title}))]);
+                const move = button('secondary', 'Move person', () => send('POST', '/org-chart/moves', {user_id: box.user_id, box_id: to.value}, {button: move, busyText: 'Moving…'}), {disabled: true});
+                to.addEventListener('change', () => { move.disabled = to.value === ''; });
+                rows.push(el('div', {class: 'oc-row'}, [to, move]));
+            }
+            rows.push(el('div', {}, button('secondary', 'Empty the box', () => ask('Take ' + (h.left ? 'them' : h.name) + ' out of ' + box.title + '?',
+                'The box stays, vacant. They stop seeing the pages of the boxes below.',
+                (b) => send('PATCH', '/org-chart/boxes/' + id, {user_id: null}, {button: b, busyText: 'Emptying...', done: done()}), 'Empty the box'))));
+            person.push(el('div', {style: 'display:grid;gap:8px'}, rows));
+        }
+        parts.push(section('Person', person));
+
+        // Team (team-level boxes): its name and pages.
+        if (org !== null && L.isTeamBox(org, id)) parts.push(section('Team', [teamEditor(box, meta.team, organize)]));
+
+        // A box under this one.
+        if (canAdd(id)) {
+            let key = L.newAddKey((a) => crypto.getRandomValues(a));
+            const child = el('input', {class: 'oc-in', 'aria-label': 'New box title', placeholder: 'New box title', maxlength: '80'});
+            const add = button('primary', 'Add box', () => send('POST', '/org-chart/boxes', {title: child.value, parent_id: id, add_key: key},
+                {button: add, busyText: 'Adding…', done: () => { key = L.newAddKey((a) => crypto.getRandomValues(a)); openBox(id, true); }}), {disabled: true});
+            child.addEventListener('input', () => { add.disabled = child.value.trim() === ''; });
+            parts.push(section('Add a box under this one', [el('div', {class: 'oc-row'}, [child, add])]));
+        }
+
+        if (mine) {
+            parts.push(section('Remove', [el('div', {}, button('danger', 'Remove the box', () => ask('Remove the box ' + box.title + '?',
+                'The box goes from the chart. Nobody loses their own pages.',
+                (b) => send('DELETE', '/org-chart/boxes/' + id, {}, {button: b, busyText: 'Removing...', done: done(closePanel)}), 'Remove the box')))]));
+        }
+        showPanel('box', parts);
+    }
+
+    // The team pages picker: every page of the company (spec 411: with and without a Facebook id), who holds each,
+    // search, select or clear the pages shown; "All pages" only for the top level and the Owner.
+    function teamEditor(box, team, editable) {
+        const names = L.teamNames(org);
+        const picked = L.teamKeys(team, pages);
+        const name = el('input', {class: 'oc-in', value: team ? team.name : '', maxlength: '80', disabled: !editable});
+        const all = el('input', {type: 'checkbox', checked: !!team && team.pages === 'all', disabled: !editable || rights.org !== 'all'});
+        const query = el('input', {type: 'search', class: 'oc-in', placeholder: 'Search pages', 'aria-label': 'Search pages', style: 'flex:1;min-width:10rem'});
+        const count = el('span', {style: 'font-size:14px;color:#4b5563', 'aria-live': 'polite'});
+        const list = el('ul', {class: 'oc-pages', 'aria-label': 'Pages of the company', 'data-page-list': ''});
+        const moving = el('p', {class: 'oc-warn'});
+        const save = editable ? button('primary', 'Save team', () => saveTeam(box, L.teamBody(name.value, all.checked, picked), false, save)) : null;
+        const remove = editable && team ? button('danger', 'Remove team', () => saveTeam(box, null, false, remove)) : null;
+        const shown = () => L.pageRows(pages, query.value, box.id, picked, names);
+        const pickBlock = el('div', {style: 'display:grid;gap:8px'}, [
+            el('div', {style: 'display:flex;flex-wrap:wrap;align-items:center;gap:8px'}, [query, count]),
+            editable ? el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px'}, [
+                button('secondary', 'Select shown', () => { shown().forEach((r) => picked.add(r.page.key)); draw(); }),
+                button('secondary', 'Clear shown', () => { shown().forEach((r) => picked.delete(r.page.key)); draw(); }),
+            ]) : null,
+            list, moving,
+        ]);
+        function draw() {
+            const rows = shown();
+            count.textContent = picked.size + ' selected of ' + pages.length;
+            list.replaceChildren(...rows.map((row) => {
+                const cb = el('input', {type: 'checkbox', checked: row.selected, disabled: !editable});
+                cb.addEventListener('change', () => { if (cb.checked) picked.add(row.page.key); else picked.delete(row.page.key); draw(); });
+                return el('li', {}, el('label', {}, [cb, el('span', {style: 'min-width:0;overflow-wrap:anywhere'}, [
+                    row.page.name,
+                    row.heldBy !== null ? el('span', {class: 'oc-held', text: 'in team ' + row.heldBy}) : null,
+                    row.page.facebook_page_id === null ? el('span', {class: 'oc-nofb', text: 'no Facebook id'}) : null,
+                ])]));
+            }));
+            if (!rows.length) list.append(el('li', {class: 'none', text: query.value.trim() ? 'No page matches.' : 'No pages.'}));
+            const held = L.heldElsewhere(pages, picked, box.id).length;
+            moving.textContent = held === 0 ? '' : (held === 1 ? '1 page is' : held + ' pages are') + ' in another team: saving asks to move ' + (held === 1 ? 'it.' : 'them.');
+            moving.hidden = held === 0;
+            pickBlock.hidden = all.checked;
+            if (save) save.disabled = name.value.trim() === '';
+        }
+        query.addEventListener('input', draw);
+        name.addEventListener('input', draw);
+        all.addEventListener('change', draw);
+        draw();
+        return el('div', {style: 'display:grid;gap:12px', 'data-team-editor': ''}, [
+            el('label', {class: 'oc-label'}, ['Team name', name]),
+            el('label', {class: 'oc-check'}, [all, 'All pages (includes pages added later)']),
+            pickBlock,
+            editable ? el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px'}, [save, remove]) : null,
+        ]);
+    }
+    // Pages another team holds come back as pages_held: the server's sentence, then "Move them" sends confirm_move.
+    function saveTeam(box, body, confirm, btn) {
+        send('PATCH', '/org-chart/boxes/' + box.id, Object.assign({team: body}, confirm ? {confirm_move: true} : {}), {
+            button: btn,
+            done: confirm ? done() : undefined,
+            onHeld: (message) => ask('Move the pages to this team?', message, (b) => saveTeam(box, body, true, b), 'Move them', 'primary'),
+        });
+    }
+
+    // The levels (highest first) and the role map; read-only for anyone but the CEO and the Owner.
+    function openLevels() {
+        if (org === null) return;
+        panel = {kind: 'levels'};
+        select(null);
+        const editable = rights.levels, used = L.usedLevels(org);
+        let rows = L.levelRows(org);
+        const roles = Object.assign({}, org.roles);
+        const list = el('ol', {class: 'oc-levels'});
+        const saveLevels = editable ? button('primary', 'Save levels', () => send('PUT', '/org-chart/levels', {levels: L.levelsBody(rows)}, {button: saveLevels})) : null;
+        function draw() {
+            list.replaceChildren(...rows.map((row, i) => {
+                const name = el('input', {class: 'oc-in', 'aria-label': 'Level ' + (i + 1) + ' name', value: row.name, maxlength: '40', disabled: !editable});
+                name.addEventListener('input', () => { row.name = name.value; if (saveLevels) saveLevels.disabled = rows.some((r) => r.name.trim() === ''); });
+                const radio = el('input', {type: 'radio', name: 'oc-team-level', checked: row.team, disabled: !editable || i === 0});
+                radio.addEventListener('change', () => { rows = rows.map((r, j) => Object.assign({}, r, {team: j === i})); draw(); });
+                const small = (text, label, off, go, title) => button('secondary small', text, go, {'aria-label': label, disabled: off, title});
+                return el('li', {'data-level-row': ''}, [
+                    el('div', {class: 'oc-lv-name'}, [el('span', {text: String(i + 1)}), name]),
+                    el('div', {class: 'oc-lv-ctl'}, [
+                        el('label', {}, [radio, 'Team level']),
+                        editable ? el('div', {}, [
+                            small('Up', 'Move level ' + (i + 1) + ' up', i === 0, () => { rows = L.moveRow(rows, i, -1); draw(); }),
+                            small('Down', 'Move level ' + (i + 1) + ' down', i === rows.length - 1, () => { rows = L.moveRow(rows, i, 1); draw(); }),
+                            small('Remove', 'Remove level ' + (i + 1), row.team || (row.id !== null && used.has(row.id)), () => { rows = rows.filter((_, j) => j !== i); draw(); },
+                                row.id !== null && used.has(row.id) ? 'A box or a role has this level' : null),
+                        ]) : null,
+                    ]),
+                ]);
+            }));
+            if (saveLevels) saveLevels.disabled = rows.some((r) => r.name.trim() === '');
+        }
+        draw();
+        const levelParts = [list];
+        if (editable) {
+            const added = el('input', {class: 'oc-in', placeholder: 'New level name', 'aria-label': 'New level name', maxlength: '40'});
+            const addBtn = button('secondary', 'Add level', () => { rows = [...rows, {id: null, name: added.value.trim(), team: false}]; added.value = ''; addBtn.disabled = true; draw(); }, {disabled: true});
+            added.addEventListener('input', () => { addBtn.disabled = added.value.trim() === ''; });
+            levelParts.push(el('div', {class: 'oc-row'}, [added, addBtn]), el('div', {}, saveLevels));
+        }
+        // The role map offers the levels as saved: a level added here has no id until "Save levels".
+        const roleParts = [el('p', {class: 'oc-hint', text: 'A role with no level keeps seeing every page. The Owner sits above every level.'}),
+            el('div', {class: 'oc-roles'}, Object.keys(roles).map((role) => {
+                const pick = el('select', {class: 'oc-in', disabled: !editable},
+                    [el('option', {value: '', text: 'No level'}), ...org.levels.map((l) => el('option', {value: l.id, text: l.name, selected: l.id === roles[role]}))]);
+                pick.addEventListener('change', () => { roles[role] = pick.value === '' ? null : pick.value; });
+                return el('label', {class: 'oc-label'}, [role, pick]);
+            }))];
+        if (editable) {
+            const saveRoles = button('primary', 'Save roles', () => send('PUT', '/org-chart/roles', {roles}, {button: saveRoles}));
+            roleParts.push(el('div', {}, saveRoles));
+        }
+        const parts = [header('Levels and roles', 'Highest first. The top level sees every page; levels between it and the team level are managers.', 'Close levels and roles'),
+            errorSlot(), section('Levels', levelParts), section('Roles and levels', roleParts)];
+        if (!editable) parts.push(el('p', {style: 'margin:0;padding:12px 16px;border-top:1px solid #e5e7eb;font-size:14px;color:#4b5563', text: 'Only the CEO and the Owner change levels and roles.'}));
+        showPanel('levels', parts);
+    }
+
+    // A new box: at the top ("Add a box") or under a box ("+").
+    function openAdd(parent) {
+        panel = {kind: 'add', parent};
+        select(null);
+        let key = L.newAddKey((a) => crypto.getRandomValues(a));
+        const under = parent === null ? null : byId(parent);
+        const title = el('input', {class: 'oc-in', 'aria-label': 'New box title', placeholder: 'For example: Sales Lead, or Team 2', maxlength: '80'});
+        const add = button('primary', 'Add box', () => send('POST', '/org-chart/boxes', {title: title.value, parent_id: parent, add_key: key},
+            {button: add, busyText: 'Adding…', done: () => { key = L.newAddKey((a) => crypto.getRandomValues(a)); if (parent) openBox(parent, true); else closePanel(); }}), {disabled: true});
+        title.addEventListener('input', () => { add.disabled = title.value.trim() === ''; });
+        title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !add.disabled) add.click(); });
+        showPanel('add', [header('Add a box', 'Under ' + (under ? under.title : 'the company (top)'), 'Close'), errorSlot(),
+            section('Title', [title, el('div', {}, add)])]);
+        title.focus();
+    }
+
+    $('oc-add').addEventListener('click', () => openAdd(null));
+    $('oc-levels-open').addEventListener('click', openLevels);
+    $('oc-reload').addEventListener('click', () => location.reload());
+    document.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Escape') return;
+        if (!$('oc-dialog').hidden) closeDialog();
+        else if (panel) closePanel();
+    });
+
+    render();
+    fit();
+    // Spec 391: /org-chart#box-<id> (from the accounts screen) opens that box.
+    const asked = (location.hash.match(/^#box-([0-9a-f]{12})$/) || [])[1];
+    if (asked && byId(asked)) openBox(asked);
+    window.addEventListener('resize', () => { if (!panel) drawMap(); });
+})();
+// org-chart:end
+      </script>
+    @endif
+  </div>
 </x-layout>

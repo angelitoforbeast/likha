@@ -1,4 +1,4 @@
-﻿// Spec 413: the org chart canvas on /org-chart, the same screen as the bot's spec 104 (its resources/js/lib/org-canvas.ts):
+// Spec 413: the org chart canvas on /org-chart, the same screen as the bot's spec 104 (its resources/js/lib/org-canvas.ts):
 // the layout of the boxes, who may change which box, levels, teams and the team pages picker. Pure functions only (no
 // DOM), so the page and tests/js/org-chart.test.cjs share them. The server decides every change; these only choose which
 // controls to show. Text from the chart is never turned into HTML here or on the page.

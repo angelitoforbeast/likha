@@ -24,14 +24,15 @@ class OrgChartPageTeamsTest extends Org389TestCase
         $this->actingAs($ceo);
 
         $html = $this->get('/org-chart')->assertOk()->getContent();
-        foreach (['Levels', 'Save levels', 'Add level', 'Teams sit on this level', 'Roles and levels', 'Save roles', 'Make a team', 'Search pages',
-            'All pages (includes pages added later)', 'Move them', 'data-move-confirm', 'Page One', 'Marketing Staff'] as $text) {
+        // Spec 413: the same editors on the canvas's panels (the levels and roles panel, the team pages picker).
+        foreach (['Levels', 'Save levels', 'Add level', 'Team level', 'Roles and levels', 'Save roles', 'Save team', 'Search pages',
+            'All pages (includes pages added later)', 'Move them', 'Move the pages to this team?', 'Page One', 'Marketing Staff'] as $text) {
             $this->assertStringContainsString($text, $html, $text);
         }
         $this->assertStringNotContainsString('Not Ours', $html, 'only the company\'s pages');
         // Errors in place, and the move confirmation, are in the page's script.
-        $this->assertStringContainsString("if (r.status === 422 && j.error === 'pages_held')", $html);
-        $this->assertMatchesRegularExpression('/if \(r\.status === 409\) \{\s*\/\/[^\n]*\n\s*this\.conflict = true;\s*return;/', $html);
+        $this->assertStringContainsString("if (r.status === 422 && j.error === 'pages_held' && opts.onHeld)", $html);
+        $this->assertMatchesRegularExpression(\Tests\Feature\SiteIdentity\OrgChartPageTest::STALE_RETURNS, $html);
 
         // The page's JSON calls.
         $this->postJson('/org-chart/boxes', ['title' => 'Team A', 'parent_id' => null, 'add_key' => str_repeat('1', 32), 'version' => 0])->assertOk();
@@ -61,10 +62,9 @@ class OrgChartPageTeamsTest extends Org389TestCase
         $this->w($ceo, 'PUT', 'chart', ['mode' => 'roles', 'roles' => ['CEO' => 'ceo', 'Marketing - OIC' => 'manager']])->assertOk();
         $mine = $this->box($ceo, 'Manager');
         $this->fill($ceo, $mine, $m);
+        // Spec 413: what the canvas shows controls for (not the top, their own box, their role's level).
         $html = $this->actingAs($m)->get('/org-chart')->assertOk()->getContent();
-        $this->assertStringContainsString('\\u0022top\\u0022:false', $html);
-        $this->assertStringContainsString('\\u0022box\\u0022:\\u0022' . $mine . '\\u0022', $html);
-        $this->assertStringContainsString('\\u0022level\\u0022:\\u0022manager\\u0022', $html);
+        $this->assertStringContainsString('"rights":{"boxes":"below","org":"below","levels":false,"below":"' . $mine . '","level":"manager"}', $html);
         $this->putJson('/org-chart/levels', ['levels' => [['id' => 'ceo', 'name' => 'X'], ['id' => 'team-leader', 'name' => 'Y']], 'version' => $this->ver()])->assertStatus(403);
         $this->putJson('/org-chart/roles', ['roles' => [], 'version' => $this->ver()])->assertStatus(403);
         $this->postJson('/org-chart/boxes', ['title' => 'Mine', 'parent_id' => $mine, 'add_key' => str_repeat('3', 32), 'version' => $this->ver()])->assertOk();

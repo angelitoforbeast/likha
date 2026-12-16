@@ -1,4 +1,4 @@
-﻿// Spec 413: the org chart canvas rules (public/js/org-chart-lib.js), as the bot's spec 104 test/builder/org-canvas.test.mjs:
+// Spec 413: the org chart canvas rules (public/js/org-chart-lib.js), as the bot's spec 104 test/builder/org-canvas.test.mjs:
 // layout, moves, rights, levels, the team pages picker. Run by tests/Feature/Org413/OrgChartCanvasTest.php with node --test.
 'use strict';
 const assert = require('node:assert/strict');

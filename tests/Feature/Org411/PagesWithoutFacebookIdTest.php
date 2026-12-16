@@ -48,7 +48,7 @@ class PagesWithoutFacebookIdTest extends Org411TestCase
         $this->assertSame(['Alpha FB' => ['1002', '1001'], 'Beta FB' => ['1003'], 'Shop Walang ID' => [], 'Testosterone Plus' => []], array_column($org['pages'], 'page_ids', 'name'));
         $html = $res->getContent();
         $this->assertStringContainsString('Shop Walang ID', $html);
-        $this->assertStringContainsString('no Facebook page id', $html);
+        $this->assertStringContainsString('no Facebook id', $html); // spec 413: the canvas picker's words, as the bot's
         foreach (['TEST PAGE', 'Rare Typo', 'Old Shop', 'Incepxion Shop', 'Dummy Shop', 'Page 12345'] as $junk) $this->assertStringNotContainsString($junk, $html, $junk);
 
         // The page's own save, by name.

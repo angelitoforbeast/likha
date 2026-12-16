@@ -8,6 +8,7 @@ use App\Support\Company;
 use App\Support\OrgChart\ChartEditor;
 use App\Support\OrgChart\OrgChart;
 use App\Support\OrgChart\OrgChartStore;
+use App\Support\OrgChart\TeamPages;
 use App\Support\UserCompanies;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -31,18 +32,30 @@ class OrgChartPageController extends Controller
     /** At most this many people in the picker (bounded read). */
     private const PEOPLE = 2000;
 
+    /**
+     * Spec 413: the canvas (as the bot's spec 104). The page gets the chart, its org part, the company's pages for the team
+     * picker (spec 411's list: pages without a Facebook id too) and what this person may change, so it shows only the
+     * controls they can use; the store and ChartEditor still decide every change.
+     */
     public function index()
     {
         [$co, $editor] = $this->company();
         [$chart, $version] = OrgChartStore::read($co);
+        $below = $chart === null ? null : $editor->managerBox($chart);
 
         return view('org-chart.index', [
             'company' => Company::name($co),
             'unreadable' => $chart === null,
             'chart' => $chart === null ? null : OrgChartStore::view($chart, $version),
             'org' => $chart === null ? null : OrgChartStore::orgView($chart, $co),
-            'me' => $chart === null ? null : ['top' => $editor->isTop(), 'boxes' => $editor->managesBoxes(), 'box' => $editor->managerBox($chart),
-                'level' => $chart->roleLevel($editor->role)],
+            'pages' => $chart === null ? [] : TeamPages::pickerList($chart, $co),
+            'rights' => $chart === null ? null : [
+                'boxes' => $editor->managesBoxes() ? 'all' : ($below !== null ? 'below' : 'none'),
+                'org' => $editor->isTop() ? 'all' : ($below !== null ? 'below' : 'none'),
+                'levels' => $editor->isTop(),
+                'below' => $below,
+                'level' => $chart->roleLevel($editor->role),
+            ],
             'people' => $this->people($co),
         ]);
     }

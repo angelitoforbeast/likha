@@ -9,6 +9,9 @@ use Illuminate\Support\Facades\DB;
  */
 class OrgChartPageTest extends SiteIdentityTestCase
 {
+    /** The page's script on a 409: the conflict note, the sentence, and a return before `chart = j.chart`. */
+    public const STALE_RETURNS = '/if \(r\.status === 409\) \{\s*\/\/[^\n]*\n\s*\$\(\'oc-conflict\'\)\.hidden = false;\s*showError\(j\.message \|\| STALE\);\s*return;\s*\}(?:(?!chart = j\.chart).)*chart = j\.chart;/s';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -82,7 +85,7 @@ class OrgChartPageTest extends SiteIdentityTestCase
             ['id' => 'aaaaaaaaaaaa', 'title' => 'Sales', 'parent_id' => null, 'user_id' => $gone->id]], 'adds' => []]), 'created_at' => now(), 'updated_at' => now()]);
 
         $html = $this->actingAs($ceo)->get('/org-chart')->assertOk()->getContent();
-        $this->assertStringContainsString('vacant (left)', $html);
+        $this->assertStringContainsString('Vacant (left)', $html); // spec 413: the canvas box's words
         $this->assertStringNotContainsString('Gone Person', $html);
         $this->patchJson('/org-chart/boxes/aaaaaaaaaaaa', ['user_id' => $new->id, 'version' => 0])->assertOk();
         $this->assertSame($new->id, $this->chart()['boxes'][0]['user_id']);
@@ -100,8 +103,8 @@ class OrgChartPageTest extends SiteIdentityTestCase
         $this->assertSame('Newer', $this->chart()['boxes'][0]['title']);
         $html = $this->get('/org-chart')->getContent();
         $this->assertStringContainsString('Someone else changed the chart. Reload.', $html);
-        // On a 409 the page sets the conflict note and returns before it replaces the chart or clears a form.
-        $this->assertMatchesRegularExpression('/if \(r\.status === 409\) \{\s*\/\/[^\n]*\n\s*this\.conflict = true;\s*return;/', $html);
+        // On a 409 the page shows the conflict note and returns before it replaces the chart or clears a form (spec 413 canvas).
+        $this->assertMatchesRegularExpression(self::STALE_RETURNS, $html);
     }
 
     public function test_D_8_an_unreadable_chart_is_said_on_the_page_with_no_500(): void
