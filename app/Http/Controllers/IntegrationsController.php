@@ -49,6 +49,9 @@ class IntegrationsController extends Controller
             'gateways' => $gateways,
             'company' => Company::name($co),
             'connectUrl' => self::connectUrl(),
+            // Amendment 412-1: the company's business type (Orders or Appointments), set here or on /bookings/setup.
+            'businessType' => \App\Support\BusinessType::of($co),
+            'businessTypes' => \App\Support\BusinessType::TYPES,
         ]);
     }
 

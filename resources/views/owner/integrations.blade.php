@@ -24,6 +24,38 @@
   @endphp
 
   <div class="w-full flex flex-col gap-4 p-2">
+    {{-- Amendment 412-1: one setting per company. Appointments turns on the Booking calendar for every page. --}}
+    <div class="i-card" data-business-type-card>
+      <div class="i-head">
+        <div>
+          <div class="i-title">Business type</div>
+          <div class="i-sub">Orders: the order screens. Appointments: the Booking calendar and the booking flow for every page of the company.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <select id="business-type" class="border rounded px-2 py-1 text-sm" aria-label="Business type">
+            @foreach ($businessTypes as $value => $label)
+              <option value="{{ $value }}" @selected($value === $businessType)>{{ $label }}</option>
+            @endforeach
+          </select>
+          <button type="button" class="i-btn" id="business-type-save" style="border:0;cursor:pointer;">Save</button>
+          @if ($businessType === 'appointments')
+            <a href="{{ url('/bookings/setup') }}" class="i-note" style="margin:0;color:#1877f2;">Booking setup</a>
+          @endif
+          <span class="i-note" id="business-type-msg" style="margin:0;"></span>
+        </div>
+      </div>
+    </div>
+    <script>
+      document.getElementById('business-type-save').addEventListener('click', async () => {
+        const msg = document.getElementById('business-type-msg');
+        const r = await fetch('/bookings/setup/business-type', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
+          body: JSON.stringify({ business_type: document.getElementById('business-type').value }) });
+        const j = await r.json().catch(() => ({}));
+        msg.textContent = r.ok ? 'Saved.' : (j.message || 'Not saved.');
+        if (r.ok) setTimeout(() => location.reload(), 400);
+      });
+    </script>
     <div class="i-card" data-facebook-card>
       <div class="i-head">
         <div>

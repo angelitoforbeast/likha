@@ -30,6 +30,11 @@ class NavMenu
                 }
             }
 
+            // Spec 412 (amendment 412-1): the Bookings link only in an Appointments company.
+            if ($links->contains('key', 'bookings') && !BusinessType::appointments($userId !== null ? Company::ofUser($userId) : Company::current())) {
+                $links = $links->reject(fn ($l) => $l->key === 'bookings')->values();
+            }
+
             return ChatblastNav::mainLinks($links);
         } catch (\Throwable $e) {
             return collect();
