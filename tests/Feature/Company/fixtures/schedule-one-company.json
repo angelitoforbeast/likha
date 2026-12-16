@@ -46,7 +46,8 @@
         "  10      *      * * *    php artisan nexus:sync-stock ..................................................................................................................................... Next Due: 10 minutes from now",
         "  40      2      * * *    php artisan nexus:sync-stock --days=7 .............................................................................................................................. Next Due: 17 hours from now",
         "  5-59/10 *      * * *    php artisan stock:warm ............................................................................................................................................ Next Due: 5 minutes from now",
-        "  55      2      * * *    php artisan stock:warm --closed-days=7 ............................................................................................................................. Next Due: 17 hours from now"
+        "  55      2      * * *    php artisan stock:warm --closed-days=7 ............................................................................................................................. Next Due: 17 hours from now",
+        "  25      */2    * * *    php artisan supply:warm .............................................................................................................................................. Next Due: 1 hour from now"
     ],
     "entries": [
         {
@@ -514,6 +515,16 @@
             "expression": "55 2 * * *",
             "timezone": "Asia/Manila",
             "mutex": "framework\\schedule-3d1a08ea78f150cd83e36cfec8046a7aff0bf7ec",
+            "overlap": true,
+            "expires": 30,
+            "background": true,
+            "one_server": false
+        },
+        {
+            "command": "supply:warm",
+            "expression": "25 */2 * * *",
+            "timezone": "Asia/Manila",
+            "mutex": "framework\\schedule-00778cd58b14881241df4e429277224546f1b55f",
             "overlap": true,
             "expires": 30,
             "background": true,

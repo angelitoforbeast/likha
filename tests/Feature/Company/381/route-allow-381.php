@@ -51,6 +51,8 @@ return [
             => 'FacebookName::allCompaniesPagesWithIds(): global by design, the server-wide one-page-ID-one-page check; the other company\'s page is never named (L37)',
         '/^select min\("sent_at"\) as aggregate from "chatbot_replies" where "via" = \? and "confirmed_status" = \?/'
             => 'global by design (372u): one date, no per-company meaning, pending the owner\'s word (scoping it defeats the MIN() index seek); spec 401: one MIN per via and status',
+        '/^select "batch_id", MAX\(created_at\) AS last_at from "ai_checker_logs" where "batch_id" is not null (and "created_at" >= \? )?group by "batch_id"/'
+            => 'AiCheckerLogs::latestBatches() step 1 (spec 408): batch ids and newest times only, the order to read candidates in; each candidate\'s rows are read with the company predicate and nothing of another company is shown (proof: S408 SiteReadSpeedTest, mixed-company batches)',
         '/^delete from "ai_checker_logs" where "created_at" < \?/'
             => 'MacroCheckerController::pruneAllCompaniesLogs(): the 90-day prune deletes by age only, for every company',
         '/from "employee_profiles" as "e" inner join "users" as "u" on "u"\."id" = "e"\."user_id" where \("u"\."id" not in \(/'
