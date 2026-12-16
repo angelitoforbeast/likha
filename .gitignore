@@ -23,6 +23,7 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 /storage/app/credentials.json
+/storage/app/google/
 /resources/views/encoder/tools/apikey.txt
 
 

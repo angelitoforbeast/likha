@@ -65,7 +65,7 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
         if ($run->status !== 'running') return;
 
         $client = new Google_Client();
-        $client->setAuthConfig(storage_path('app/credentials.json'));
+        \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
         $client->addScope(Google_Service_Sheets::SPREADSHEETS);
         $service = new Google_Service_Sheets($client);
 
@@ -179,6 +179,7 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
                 $run->increment('total_skipped',   $counters['skipped']);
 
             } catch (\Throwable $e) {
+                \App\Support\GoogleSheetsAuth::logIfDenied($e, $setting->id, 'likha_order'); // spec 416: 403 = not shared with the company's account
                 $runSheet->update([
                     'status'      => 'failed',
                     'message'     => mb_substr($e->getMessage(), 0, 1000),
