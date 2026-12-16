@@ -90,7 +90,7 @@ class FlowTemplateTest extends BookingTestCase
         $text = fn (array $v) => array_map(fn ($x) => ['text' => (string) $x], $v);
 
         Company::as('likha', function () use ($api, $text) {
-            $lookup = 'Luna Dental | 2026-12-16 | Cleaning';
+            $lookup = 'Luna Dental | 2026-12-16 | Cleaning | any';
             $found = $api('open')->find('lookup', $lookup, false, ['times', 'count', 'first', 'date_label']);
             $this->assertSame(1, $found['total']);
             $this->assertSame(['lookup' => $lookup, 'times' => $found['rows'][0]['values']['times'], 'count' => '24', 'first' => '9:00 AM', 'date_label' => 'Wednesday, Dec 16'], $found['rows'][0]['values']);
@@ -130,6 +130,23 @@ class FlowTemplateTest extends BookingTestCase
         sort($types);
         $this->assertSame(['ai', 'condition', 'get_row', 'insert_row', 'send', 'start'], $types, 'existing step types only');
         $this->assertStringContainsString('Cleaning, Filling', json_encode($flow->graph), 'the page\'s services in the instructions');
+        $this->assertStringContainsString('Dr. Sofia Reyes, Dr. Carlo Lim', json_encode($flow->graph), 'and its staff');
+
+        // Amendment 412-2: the customer fields the flow saves, and the booking takes them.
+        $saved = array_values(array_filter(array_map(fn ($n) => $n['config']['save_to'] ?? null, $flow->graph['nodes'])));
+        foreach (['booking_date', 'booking_service', 'booking_staff', 'customer_phone', 'booking_time', 'booking_preferred_branch', 'booking_payment_method'] as $f) {
+            $this->assertContains(\App\Services\Chatbot\ChatbotVars::norm($f), $saved, 'saved as the editor names it');
+        }
+        $byId = array_column($flow->graph['nodes'], null, 'id');
+        $insert = collect($flow->graph['nodes'])->firstWhere('type', 'insert_row');
+        $this->assertSame(['page', 'psid', 'customer_name', 'phone', 'service', 'staff', 'date', 'time', 'preferred_branch', 'payment_method'], array_column($insert['config']['values'], 'column'));
+        // Filling's fields are asked only for Filling.
+        $ask = collect($flow->graph['nodes'])->first(fn ($n) => ($n['config']['save_to'] ?? '') === 'booking preferred branch');
+        $into = collect($flow->graph['edges'])->where('to', $ask['id'])->all();
+        $this->assertCount(1, $into);
+        $cond = $byId[array_values($into)[0]['from']];
+        $this->assertSame('condition', $cond['type']);
+        $this->assertSame([['variable' => 'booking_service', 'rule' => 'is', 'value' => 'Filling']], $cond['config']['rows']);
 
         try {
             Company::as('likha', fn () => app(BookingFlow::class)->create('likha', self::PAGE, null));

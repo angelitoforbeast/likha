@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Schema;
  * Sources: the three API sources of the flow API (BookingFlowApiController), internal, on the company's own site address
  * (added to "Trusted internal API hosts" when missing), with the company's booking key as their key (X-Booking-Key):
  * - "Bookings: open times" (GET, lookup only, so the Test tab calls it): Get row by `lookup` = "{{page_name}} |
- *   {{booking_date}} | {{booking_service}}" (a fourth piece, the staff member, is optional); fields lookup, date, date_label, day, service, staff,
+ *   {{booking_date}} | {{booking_service}} | {{booking_staff}}" (the staff piece is optional; "any" = any staff member); fields lookup, date, date_label, day, service, staff,
  *   times, count, first;
  * - "Bookings: book" (POST): Insert row with page, psid, customer_name, phone, service, staff, date, time, notes and the
  *   custom field keys of the company's services (a key added later is a new line in the source's Fields);
@@ -28,7 +28,8 @@ use Illuminate\Support\Facades\Schema;
  * A source of that name already there is updated (link and key), never doubled.
  *
  * The booking flow: existing step types only (AI, Get row, Condition, Send message, Insert row), for one page. Create
- * never replaces a page's flow: a page that has one is refused.
+ * never replaces a page's flow: a page that has one is refused. Its customer fields (amendment 412-2) are CUSTOMER_FIELDS
+ * and booking_<key> for each custom field of the page's services, made by its steps as every flow's customer fields are.
  */
 class BookingFlow
 {
@@ -36,7 +37,12 @@ class BookingFlow
     public const OPEN_FIELDS = ['lookup', 'date', 'date_label', 'day', 'service', 'staff', 'times', 'count', 'first'];
     public const BOOK_FIELDS = ['page', 'psid', 'customer_name', 'phone', 'service', 'staff', 'date', 'time', 'notes', 'id', 'status'];
     public const CHANGE_FIELDS = ['id', 'psid', 'page', 'action', 'date', 'time', 'staff', 'reason', 'status'];
-    public const LOOKUP = '{{page_name}} | {{booking_date}} | {{booking_service}}';
+    public const LOOKUP = '{{page_name}} | {{booking_date}} | {{booking_service}} | {{booking_staff}}';
+    /** The customer fields the flow saves (amendment 412-2), besides booking_<key> for each custom field of the services. */
+    public const CUSTOMER_FIELDS = ['booking_date', 'booking_day', 'booking_service', 'booking_staff', 'customer_phone', 'booking_times', 'booking_count', 'booking_first',
+        'booking_answer', 'booking_reply', 'booking_time'];
+    /** At most this many custom fields are asked in the flow (the API refuses a booking whose required field is missing). */
+    public const MAX_ASKED = 20;
 
     public function __construct(private TableSources $sources, private TableSettings $tables, private BookingSettings $settings, private BookingSetup $setup,
         private PageSettings $pageSettings, private ChatbotPage $chatbotPage)
@@ -103,15 +109,18 @@ class BookingFlow
 
     /**
      * "Create booking flow": the sources, then a new published flow from the template, linked to the page. Refused when
-     * the page already has a flow (never replaced).
+     * the page already has a flow (never replaced). The flow's customer fields (the chatbot's custom fields of the page's
+     * customers: CUSTOMER_FIELDS, and booking_<key> for each custom field of the page's services) are made by its steps
+     * (save_to), as every flow's are, and show in the flow editor's field list.
      */
     public function create(string $co, string $page, ?int $userId): ChatbotFlow
     {
         if ($this->pageFlow($page) !== null) throw BookingError::invalid('This page already has a flow; the booking flow is not put in its place. Pick it on the page settings if you want it.');
         $ids = $this->ensureSources($co, $userId);
-        $services = array_map(fn ($s) => (string) $s->name, $this->setup->services($co, $page, true));
+        $services = $this->setup->services($co, $page, true);
+        $staff = array_map(fn ($s) => $s->label(), $this->setup->staff($co, $page, true));
         try {
-            $graph = FlowGraph::clean(self::graph($ids, $services));
+            $graph = FlowGraph::clean(self::graph($ids, array_map(fn ($s) => (string) $s->name, $services), $staff, self::customFields($services)));
             if ($problem = FlowGraph::publishProblems($graph)) throw new \InvalidArgumentException($problem);
         } catch (\InvalidArgumentException $e) {
             throw BookingError::invalid('The booking flow could not be made: ' . mb_substr($e->getMessage(), 0, 200));
@@ -133,48 +142,110 @@ class BookingFlow
     }
 
     /**
-     * The template graph. $ids: the three source ids; $services: the page's service names (put in the AI's instructions).
+     * The custom fields of the services, once per key, with the services that ask for each (at most MAX_ASKED).
+     * @param list<\App\Models\BookingService> $services
+     * @return list<array{key: string, label: string, services: list<string>}>
      */
-    public static function graph(array $ids, array $services): array
+    public static function customFields(array $services): array
     {
-        $list = $services ? implode(', ', $services) : '(no services yet)';
-        $node = fn (string $id, string $type, int $x, int $y, array $c) => ['id' => $id, 'type' => $type, 'x' => $x, 'y' => $y, 'config' => $c];
-        $ai = fn (string $system, string $saveTo, string $user = '{{last_input}}', int $tokens = 60) => ['model' => 'gpt-4o-mini', 'system' => $system, 'user' => $user,
+        $out = [];
+        foreach ($services as $s) {
+            foreach ((array) ($s->fields ?? []) as $f) {
+                $key = (string) ($f['key'] ?? '');
+                if ($key === '') continue;
+                $out[$key] ??= ['key' => $key, 'label' => (string) ($f['label'] ?? $key), 'services' => []];
+                $out[$key]['services'][] = (string) $s->name;
+            }
+        }
+
+        return array_slice(array_values($out), 0, self::MAX_ASKED);
+    }
+
+    /**
+     * The template graph. $ids: the three source ids; $services and $staff: the page's names (in the AI's instructions);
+     * $fields: customFields(). The steps, in order: the date, the service and the staff member the customer asks for (AI),
+     * their mobile number and each custom field of their service (Send message and wait), the open times (Get row), the
+     * offer and their pick (AI), then the booking (Insert row). A time just taken: the open times again and a new pick.
+     */
+    public static function graph(array $ids, array $services, array $staff = [], array $fields = []): array
+    {
+        $nodes = [];
+        $edges = [];
+        $n = 0;
+        $x = 0;
+        $add = function (string $type, array $c, int $y = 0) use (&$nodes, &$n, &$x): string {
+            $id = 'n' . (++$n);
+            $nodes[] = ['id' => $id, 'type' => $type, 'x' => $x, 'y' => $y, 'config' => $c];
+            $x += 260;
+
+            return $id;
+        };
+        $wire = function (string $from, string $port, string $to) use (&$edges) {
+            $edges[] = ['from' => $from, 'port' => $port, 'to' => $to];
+        };
+        $ai = fn (string $system, string $saveTo, int $tokens = 60) => ['model' => 'gpt-4o-mini', 'system' => $system, 'user' => '{{last_input}}',
             'history' => 10, 'max_tokens' => $tokens, 'save_to' => $saveTo, 'send' => false];
+        $ask = fn (string $text, string $saveTo) => ['items' => [['type' => 'text', 'value' => $text]], 'wait' => true, 'save_to' => $saveTo];
+        $say = fn (string $text) => ['items' => [['type' => 'text', 'value' => $text]], 'wait' => false];
         $open = fn () => ['source' => $ids['open'], 'column' => 'lookup', 'value' => self::LOOKUP, 'pick' => 'newest', 'match' => 'exact',
             'save' => [['column' => 'date', 'field' => 'booking_date'], ['column' => 'date_label', 'field' => 'booking_day'], ['column' => 'times', 'field' => 'booking_times'],
                 ['column' => 'count', 'field' => 'booking_count'], ['column' => 'first', 'field' => 'booking_first']]];
+        $serviceList = $services ? implode(', ', $services) : '(no services yet)';
+        $staffList = $staff ? implode(', ', $staff) : '(none)';
 
-        $nodes = [
-            $node('n1', 'start', 0, 0, []),
-            $node('n2', 'ai', 260, 0, $ai("Today is {{current_date}} (Manila). Read the date the customer asks for an appointment and answer with that date only, as YYYY-MM-DD. If they give no date, answer with today's date.", 'booking_date')),
-            $node('n3', 'ai', 520, 0, $ai('The services are: ' . $list . '. Answer with the one service the customer wants, written exactly as in the list. If it is not clear, answer with the first service.', 'booking_service')),
-            $node('n4', 'get_row', 780, 0, $open()),
-            $node('n5', 'condition', 1040, 0, ['rows' => [['variable' => 'booking_count', 'rule' => 'is', 'value' => '0']]]),
-            $node('n6', 'send', 1300, -160, ['items' => [['type' => 'text', 'value' => 'Sorry, there are no open times for {{booking_service}} on {{booking_day}}. Which other date works for you?']], 'wait' => false]),
-            $node('n7', 'ai', 1300, 80, $ai('You book appointments for this page. Tell the customer, in their language, the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which time they want. Keep it short.', 'booking_answer', '{{last_input}}', 200)),
-            $node('n8', 'send', 1560, 80, ['items' => [['type' => 'text', 'value' => '{{booking_answer}}']], 'wait' => true, 'save_to' => 'booking_reply']),
-            $node('n9', 'ai', 1820, 80, $ai('The open times are: {{booking_times}}. Answer with the one time the customer picked, exactly as written in the list (e.g. 9:00 AM). If they did not pick one, answer with {{booking_first}}.', 'booking_time')),
-            $node('n10', 'insert_row', 2080, 80, ['source' => $ids['book'], 'values' => [
-                ['column' => 'page', 'value' => '{{page_name}}'], ['column' => 'psid', 'value' => '{{psid}}'], ['column' => 'customer_name', 'value' => '{{full_name}}'],
-                ['column' => 'service', 'value' => '{{booking_service}}'],
-                ['column' => 'date', 'value' => '{{booking_date}}'], ['column' => 'time', 'value' => '{{booking_time}}'],
-            ]]),
-            $node('n11', 'send', 2340, 0, ['items' => [['type' => 'text', 'value' => "You're booked: {{booking_service}} on {{booking_day}} at {{booking_time}} (Manila time). We'll send you a reminder before your appointment."]], 'wait' => false]),
-            $node('n12', 'get_row', 2340, 240, $open()),
-            $node('n13', 'ai', 2600, 240, $ai('The time the customer picked was just taken. Say so briefly, in their language, and offer these open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which one they want.', 'booking_answer', '{{last_input}}', 200)),
-            $node('n14', 'send', 2860, 240, ['items' => [['type' => 'text', 'value' => '{{booking_answer}}']], 'wait' => true, 'save_to' => 'booking_reply']),
-            $node('n15', 'send', 1040, 240, ['items' => [['type' => 'text', 'value' => "Sorry, I couldn't check the schedule right now. Please try again in a few minutes."]], 'wait' => false]),
-        ];
-        $edges = [
-            ['from' => 'n1', 'port' => 'next', 'to' => 'n2'], ['from' => 'n2', 'port' => 'success', 'to' => 'n3'], ['from' => 'n3', 'port' => 'success', 'to' => 'n4'],
-            ['from' => 'n4', 'port' => 'found', 'to' => 'n5'], ['from' => 'n4', 'port' => 'not_found', 'to' => 'n15'], ['from' => 'n4', 'port' => 'failed', 'to' => 'n15'],
-            ['from' => 'n5', 'port' => 'row_1', 'to' => 'n6'], ['from' => 'n5', 'port' => 'no', 'to' => 'n7'], ['from' => 'n7', 'port' => 'success', 'to' => 'n8'],
-            ['from' => 'n8', 'port' => 'reply', 'to' => 'n9'], ['from' => 'n9', 'port' => 'success', 'to' => 'n10'],
-            ['from' => 'n10', 'port' => 'next', 'to' => 'n11'], ['from' => 'n10', 'port' => 'failed', 'to' => 'n12'],
-            ['from' => 'n12', 'port' => 'found', 'to' => 'n13'], ['from' => 'n12', 'port' => 'not_found', 'to' => 'n15'], ['from' => 'n12', 'port' => 'failed', 'to' => 'n15'],
-            ['from' => 'n13', 'port' => 'success', 'to' => 'n14'], ['from' => 'n14', 'port' => 'reply', 'to' => 'n9'],
-        ];
+        $start = $add('start', []);
+        $date = $add('ai', $ai("Today is {{current_date}} (Manila). Read the date the customer asks for an appointment and answer with that date only, as YYYY-MM-DD. If they give no date, answer with today's date.", 'booking_date'));
+        $wire($start, 'next', $date);
+        $service = $add('ai', $ai('The services are: ' . $serviceList . '. Answer with the one service the customer wants, written exactly as in the list. If it is not clear, answer with the first service.', 'booking_service'));
+        $wire($date, 'success', $service);
+        $who = $add('ai', $ai('The staff are: ' . $staffList . '. If the customer asks for one of them, answer with that name exactly as written in the list. Otherwise answer with: any', 'booking_staff'));
+        $wire($service, 'success', $who);
+        $phone = $add('send', $ask('May we have your mobile number, in case we need to reach you about your appointment?', 'customer_phone'));
+        $wire($who, 'success', $phone);
+        $pending = [[$phone, 'reply']]; // the ports the next step is wired from
+        foreach ($fields as $f) {
+            $q = $add('send', $ask('Please tell us your ' . mb_strtolower($f['label']) . '.', 'booking_' . $f['key']));
+            $for = array_slice(array_values(array_unique($f['services'])), 0, FlowGraph::MAX_ROWS);
+            if (count($for) < count($services)) {
+                // Asked only when the service has the field; the others go on past it.
+                $cond = $add('condition', ['rows' => array_map(fn ($s) => ['variable' => 'booking_service', 'rule' => 'is', 'value' => $s], $for)], 160);
+                foreach ($pending as [$from, $port]) $wire($from, $port, $cond);
+                foreach (array_keys($for) as $i) $wire($cond, 'row_' . ($i + 1), $q);
+                $pending = [[$cond, 'no'], [$q, 'reply']];
+                continue;
+            }
+            foreach ($pending as [$from, $port]) $wire($from, $port, $q);
+            $pending = [[$q, 'reply']];
+        }
+        $find = $add('get_row', $open());
+        foreach ($pending as [$from, $port]) $wire($from, $port, $find);
+        $none = $add('condition', ['rows' => [['variable' => 'booking_count', 'rule' => 'is', 'value' => '0']]]);
+        $wire($find, 'found', $none);
+        $noTimes = $add('send', $say('Sorry, there are no open times for {{booking_service}} on {{booking_day}}. Which other date works for you?'), -200);
+        $wire($none, 'row_1', $noTimes);
+        $offer = $add('ai', $ai('You book appointments for this page. Tell the customer, in their language, the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which time they want. Keep it short.', 'booking_answer', 200));
+        $wire($none, 'no', $offer);
+        $offerSend = $add('send', $ask('{{booking_answer}}', 'booking_reply'));
+        $wire($offer, 'success', $offerSend);
+        $pick = $add('ai', $ai('The open times are: {{booking_times}}. Answer with the one time the customer picked, exactly as written in the list (e.g. 9:00 AM). If they did not pick one, answer with {{booking_first}}.', 'booking_time'));
+        $wire($offerSend, 'reply', $pick);
+        $values = [['column' => 'page', 'value' => '{{page_name}}'], ['column' => 'psid', 'value' => '{{psid}}'], ['column' => 'customer_name', 'value' => '{{full_name}}'],
+            ['column' => 'phone', 'value' => '{{customer_phone}}'], ['column' => 'service', 'value' => '{{booking_service}}'], ['column' => 'staff', 'value' => '{{booking_staff}}'],
+            ['column' => 'date', 'value' => '{{booking_date}}'], ['column' => 'time', 'value' => '{{booking_time}}']];
+        foreach ($fields as $f) $values[] = ['column' => $f['key'], 'value' => '{{booking_' . $f['key'] . '}}'];
+        $book = $add('insert_row', ['source' => $ids['book'], 'values' => $values]);
+        $wire($pick, 'success', $book);
+        $done = $add('send', $say("You're booked: {{booking_service}} on {{booking_day}} at {{booking_time}} (Manila time). We'll send you a reminder before your appointment."));
+        $wire($book, 'next', $done);
+        $again = $add('get_row', $open(), 260);
+        $wire($book, 'failed', $again);
+        $retry = $add('ai', $ai('The time the customer picked could not be booked. Say so briefly, in their language, and offer these open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which one they want.', 'booking_answer', 200), 260);
+        $wire($again, 'found', $retry);
+        $retrySend = $add('send', $ask('{{booking_answer}}', 'booking_reply'), 260);
+        $wire($retry, 'success', $retrySend);
+        $wire($retrySend, 'reply', $pick);
+        $sorry = $add('send', $say("Sorry, I couldn't check the schedule right now. Please try again in a few minutes."), 260);
+        foreach ([[$find, 'not_found'], [$find, 'failed'], [$again, 'not_found'], [$again, 'failed']] as [$from, $port]) $wire($from, $port, $sorry);
 
         return ['nodes' => $nodes, 'edges' => $edges];
     }
