@@ -242,7 +242,7 @@ class SiteIdentityController extends Controller
             try {
                 $req = CompanySignup::submit(['gmail' => $body['gmail'] ?? null, 'subject' => $body['google_subject'] ?? null, 'host' => null], $fields, $logo, 'api');
             } catch (SignupRefused $e) {
-                throw new IdentityError($e->errorCode, $e->getMessage());
+                throw new IdentityError($e->errorCode, $e->getMessage(), $e->errors === [] ? [] : ['errors' => $e->errors]);
             }
 
             return ['request' => CompanySignup::shape($req)];
@@ -280,7 +280,7 @@ class SiteIdentityController extends Controller
             try {
                 $out = CompanySignup::approve((int) $id, $actor->id);
             } catch (SignupRefused $e) {
-                throw new IdentityError($e->errorCode, $e->getMessage());
+                throw new IdentityError($e->errorCode, $e->getMessage(), $e->errors === [] ? [] : ['errors' => $e->errors]);
             }
             $company = array_values(array_filter(CompanySignup::companies(), fn (array $c) => $c['slug'] === $out['slug']))[0] ?? null;
 
@@ -296,7 +296,7 @@ class SiteIdentityController extends Controller
             try {
                 $req = CompanySignup::reject((int) $id, $actor->id, $body['reason'] ?? null);
             } catch (SignupRefused $e) {
-                throw new IdentityError($e->errorCode, $e->getMessage());
+                throw new IdentityError($e->errorCode, $e->getMessage(), $e->errors === [] ? [] : ['errors' => $e->errors]);
             }
 
             return ['request' => CompanySignup::shape($req)];

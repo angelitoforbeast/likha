@@ -57,7 +57,9 @@ class SignupApiTest extends Signup414TestCase
         $this->assertError($this->api('POST', 'signup/company', $this->body(), 0), 409, 'account_exists');
         $this->assertError($this->api('POST', 'signup/company', $this->body(['gmail' => 'not-an-address']), 0), 422, 'invalid');
         $this->assertError($this->api('POST', 'signup/company', $this->body(['gmail' => 'x@gmail.com', 'google_subject' => '']), 0), 422, 'invalid');
-        $this->assertError($this->api('POST', 'signup/company', $this->body(['gmail' => 'x@gmail.com', 'name' => '']), 0), 422, 'invalid');
+        $noName = $this->api('POST', 'signup/company', $this->body(['gmail' => 'x@gmail.com', 'name' => '']), 0);
+        $this->assertError($noName, 422, 'invalid');
+        $this->assertSame(['name'], array_keys($noName->json('errors')));
         // A person's actor is not allowed: sign-up is actor 0.
         $ceo = $this->person('incepxion', 'CEO');
         $this->assertError($this->api('POST', 'signup/company', $this->body(['gmail' => 'y@gmail.com']), $ceo), 403, 'forbidden');
