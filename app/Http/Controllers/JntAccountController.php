@@ -81,6 +81,11 @@ class JntAccountController extends Controller
             ->distinct()
             ->orderBy('PAGE')
             ->pluck('PAGE');
+        // Spec 400-1: a page whose name is tagged to another company is that company's, even when this company has old
+        // orders with that name: not listed (the save skips it too). One company: no page is another company's.
+        if (!\App\Support\Company::single()) {
+            $pages = $pages->reject(fn ($page) => $this->isOtherCompanysPage((string) $page))->values();
+        }
 
         $mappings = PageJntMapping::with('account')
             ->get()
@@ -130,15 +135,25 @@ class JntAccountController extends Controller
     }
 
     /**
-     * Spec 400: the company may map $page when it is its page by name or one of its order channels (368d-C1, no SQL), or
-     * when it has orders with that exact page name (the pages mapping() lists by their order rows: one indexed lookup).
+     * Spec 400: the company may map $page when it is its page by name or one of its order channels (368d-C1, no SQL), or,
+     * for a name tagged to no company, when it has orders with that exact page name (one indexed lookup). A name tagged
+     * to another company: never (400-1), whatever orders this company has with it.
      */
     private function mayMapPage(string $page): bool
     {
         if (\App\Services\OrderEncode\OrderPages::isOwnPageName($page)) return true;
+        if ($this->isOtherCompanysPage($page)) return false;
 
         return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->where('PAGE', $page)
             ->exists();
+    }
+
+    /** Spec 400-1: $page's name is tagged to a company other than the current one (no SQL: the cached company map). */
+    private function isOtherCompanysPage(string $page): bool
+    {
+        $co = \App\Support\Company::ofPage($page);
+
+        return $co !== null && $co !== \App\Support\Company::current();
     }
 }
