@@ -4,6 +4,9 @@ namespace App\Http\Controllers\SiteIdentity;
 
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\SiteIdentityGuard;
+use App\Services\CompanySignup\CompanySignup;
+use App\Services\CompanySignup\SignupRefused;
+use App\Services\CompanySignup\SignupRequests;
 use App\Services\GoogleSignIn\GmailLinks;
 use App\Services\SiteIdentity\Actor;
 use App\Services\SiteIdentity\BotSignOn;
@@ -13,6 +16,7 @@ use App\Services\SiteIdentity\People;
 use App\Services\SiteIdentity\SignInCheck;
 use App\Services\SiteIdentity\SiteMenu;
 use App\Support\AccountRoles;
+use App\Support\PlatformAdmins;
 use App\Support\OrgChart\ChartEditor;
 use App\Support\OrgChart\OrgChart;
 use App\Support\OrgChart\OrgChartStore;
@@ -225,6 +229,85 @@ class SiteIdentityController extends Controller
         }, signIn: true);
     }
 
+    /**
+     * Spec 414 POST signup/company (actor 0): a company request for a Gmail the bot verified with Google. Body:
+     * google_subject, gmail, name, and optional business_type, industry, industry_other, profile, logo_base64. 201 {request}.
+     */
+    public function signupCompany(Request $request): Response
+    {
+        return $this->run($request, function (array $body) {
+            $logo = $body['logo_base64'] ?? null;
+            if ($logo !== null && !is_string($logo)) $logo = '!';
+            $fields = array_intersect_key($body, array_flip(['name', 'business_type', 'industry', 'industry_other', 'profile']));
+            try {
+                $req = CompanySignup::submit(['gmail' => $body['gmail'] ?? null, 'subject' => $body['google_subject'] ?? null, 'host' => null], $fields, $logo, 'api');
+            } catch (SignupRefused $e) {
+                throw new IdentityError($e->errorCode, $e->getMessage());
+            }
+
+            return ['request' => CompanySignup::shape($req)];
+        }, signIn: true, status: 201);
+    }
+
+    /** Spec 414 GET signup/status?gmail= (actor 0): {request} of that Gmail's newest request, null when none. */
+    public function signupStatus(Request $request): Response
+    {
+        return $this->run($request, function () use ($request) {
+            $gmail = GmailLinks::normalize($request->query('gmail'));
+            if ($gmail === null) throw IdentityError::invalid('Send gmail, the verified Gmail.');
+            $req = SignupRequests::latestFor($gmail);
+
+            return ['request' => $req === null ? null : CompanySignup::shape($req)];
+        }, signIn: true);
+    }
+
+    /** Spec 414 GET platform/companies (a platform admin; 404 for anyone else): {requests, companies, admins}. */
+    public function platformCompanies(Request $request): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) {
+            self::platformAdmin($actor);
+
+            return ['requests' => array_map(fn (array $r) => CompanySignup::shape($r), SignupRequests::all()),
+                'companies' => CompanySignup::companies(), 'admins' => PlatformAdmins::people()];
+        });
+    }
+
+    /** Spec 414 POST platform/companies/{id}/approve: {request, company}. */
+    public function platformApprove(Request $request, string $id): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) use ($id) {
+            self::platformAdmin($actor);
+            try {
+                $out = CompanySignup::approve((int) $id, $actor->id);
+            } catch (SignupRefused $e) {
+                throw new IdentityError($e->errorCode, $e->getMessage());
+            }
+            $company = array_values(array_filter(CompanySignup::companies(), fn (array $c) => $c['slug'] === $out['slug']))[0] ?? null;
+
+            return ['request' => CompanySignup::shape($out['request']), 'company' => $company];
+        });
+    }
+
+    /** Spec 414 POST platform/companies/{id}/reject {reason}: {request}. */
+    public function platformReject(Request $request, string $id): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) use ($id) {
+            self::platformAdmin($actor);
+            try {
+                $req = CompanySignup::reject((int) $id, $actor->id, $body['reason'] ?? null);
+            } catch (SignupRefused $e) {
+                throw new IdentityError($e->errorCode, $e->getMessage());
+            }
+
+            return ['request' => CompanySignup::shape($req)];
+        });
+    }
+
+    private static function platformAdmin(Actor $actor): void
+    {
+        if (!PlatformAdmins::is($actor->id)) throw new IdentityError('not_found');
+    }
+
     private static function botSignOn(Actor $actor): Actor
     {
         return BotSignOn::enabled() ? $actor : throw new IdentityError('not_found');
@@ -239,7 +322,7 @@ class SiteIdentityController extends Controller
      * Decodes the signed body, resolves the actor (none for the sign-in calls, which must be actor 0) and turns refusals
      * into {error, message}.
      */
-    private function run(Request $request, Closure $work, bool $signIn = false, bool $tagged = false): Response
+    private function run(Request $request, Closure $work, bool $signIn = false, bool $tagged = false, int $status = 200): Response
     {
         try {
             $ctx = (array) $request->attributes->get('site_identity', []);
@@ -252,7 +335,7 @@ class SiteIdentityController extends Controller
                 $data = $work($body, Actor::of($actorId));
             }
 
-            return $tagged ? IdentityResponse::tagged($request, $data) : IdentityResponse::json($data);
+            return $tagged ? IdentityResponse::tagged($request, $data) : IdentityResponse::json($data, $status);
         } catch (IdentityError $e) {
             return $e->render();
         } catch (Throwable $e) {
