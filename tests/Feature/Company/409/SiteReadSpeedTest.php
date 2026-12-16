@@ -437,13 +437,13 @@ class SiteReadSpeedTest extends SliceCTestCase
             Company::as($co, fn () => (new SupplyReport())->warmItemDates());
             $req = Request::create('/jnt/supply');
             $orderReads = fn (array $log) => array_values(array_filter(self::reads($log, 'macro_output'),
-                fn ($q) => !str_contains($q, 'AS page_label') && !str_starts_with($q, 'select max("ts_date")')));
+                fn ($q) => !str_contains($q, 'AS page_label')));
             $base = $orderReads($this->statements(fn () => Company::as($co, fn () => (new BaseSupplyReport())->build($req, $viewer))));
             $now = $orderReads($this->statements(fn () => Company::as($co, fn () => (new SupplyReport())->build($req, $viewer))));
             $this->assertCount(count($base) - 4, $now, "$co: velocity, recent, previous, class and proceed in one pass\n" . implode("\n", $now));
             $holds = array_values(array_filter($now, fn ($q) => str_contains($q, '"from_jnts"')));
             $this->assertCount(1, $holds);
-            $this->assertMatchesRegularExpression('/"mo"\."ts_date" >= \? and "mo"\."ts_date" <= \?/', $holds[0], 'the holds read has an upper bound');
+            $this->assertStringContainsString('"mo"."ts_date" >= ? and mo.ts_date <= (SELECT MAX(ts_date) FROM macro_output)', $holds[0], 'the holds read has an upper bound');
         }
     }
 

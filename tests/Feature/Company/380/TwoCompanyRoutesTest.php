@@ -83,9 +83,6 @@ class TwoCompanyRoutesTest extends JntCompanyTestCase
                     foreach (self::TABLES as $t) {
                         if (!preg_match('/\b(?:from|join)\s+"' . $t . '"/i', $sql)) continue;
                         $seen[$t] = true;
-                        // Spec 409: /jnt/supply's holds read takes the newest ts_date of the table as its upper bound (a
-                        // date, no row of any company).
-                        if ($sql === 'select max("ts_date") as aggregate from "macro_output"') continue;
                         if (!preg_match(self::PREDICATE, $sql)) $bad[] = "{$co} {$url}: {$sql}";
                     }
                 }

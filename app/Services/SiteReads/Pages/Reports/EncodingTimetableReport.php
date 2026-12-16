@@ -153,6 +153,9 @@ final class EncodingTimetableReport
             ->selectRaw('ref, MIN(created_at) AS started, MAX(created_at) AS finished');
         $groups = $orders($byRef)
             ->groupBy('mo.ts_date', 'mo.PAGE')
+            // The pages of a day in the order 408's outer GROUP BY gave them (by date and page), so each day's map of pages
+            // keeps its order (MySQL returns a GROUP BY's groups in no set order).
+            ->orderBy('mo.ts_date')->orderBy('mo.PAGE')
             // MySQL 8 hint (comment lang sa ibang DB): ang mga order mula sa staff_events muna, saka macro_output sa PRIMARY.
             ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, mo.PAGE AS page, MIN(se.started) AS started, MAX(se.finished) AS finished, COUNT(*) AS orders')
             ->get();

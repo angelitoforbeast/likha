@@ -661,13 +661,13 @@
                 []
             ],
             [
-                "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? group by mo.`ITEM_NAME`",
+                "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? and mo.ts_date <= (SELECT MAX(ts_date) FROM macro_output) group by mo.`ITEM_NAME`",
                 [
                     "2026-11-01"
                 ]
             ],
             [
-                "select `ITEM_NAME` as item_name, COUNT(*) as order_count from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                "select mo.ts_date as ts, DATE(mo.ts_date) as d, LOWER(TRIM(COALESCE(mo.`PAGE`,''))) as page_key, mo.`ITEM_NAME` as item_name, COUNT(*) as cnt,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) as proceed_orders from \"macro_output\" as \"mo\" where \"mo\".\"ts_date\" between ? and ? group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), mo.`ITEM_NAME`",
                 [
                     "2026-11-02",
                     "2026-12-01"
@@ -698,27 +698,6 @@
                 []
             ],
             [
-                "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
-                [
-                    "2026-11-18",
-                    "2026-12-01"
-                ]
-            ],
-            [
-                "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
-                [
-                    "2026-11-04",
-                    "2026-11-17"
-                ]
-            ],
-            [
-                "select `ITEM_NAME` as item_name, ts_date, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`, ts_date",
-                [
-                    "2026-11-02",
-                    "2026-12-01"
-                ]
-            ],
-            [
                 "select \"page_name\" from \"supply_excluded_pages\"",
                 []
             ],
@@ -727,13 +706,6 @@
                 [
                     "2026-11-02",
                     "2026-12-01"
-                ]
-            ],
-            [
-                "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) != '' and \"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
-                [
-                    "2026-11-02",
-                    "2026-12-02"
                 ]
             ],
             [
@@ -1564,13 +1536,13 @@
                 []
             ],
             [
-                "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? group by mo.`ITEM_NAME`",
+                "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? and mo.ts_date <= (SELECT MAX(ts_date) FROM macro_output) group by mo.`ITEM_NAME`",
                 [
                     "2026-11-01"
                 ]
             ],
             [
-                "select `ITEM_NAME` as item_name, COUNT(*) as order_count from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                "select mo.ts_date as ts, DATE(mo.ts_date) as d, LOWER(TRIM(COALESCE(mo.`PAGE`,''))) as page_key, mo.`ITEM_NAME` as item_name, COUNT(*) as cnt,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) as proceed_orders from \"macro_output\" as \"mo\" where \"mo\".\"ts_date\" between ? and ? group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), mo.`ITEM_NAME`",
                 [
                     "2026-11-02",
                     "2026-12-01"
@@ -1601,27 +1573,6 @@
                 []
             ],
             [
-                "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
-                [
-                    "2026-11-18",
-                    "2026-12-01"
-                ]
-            ],
-            [
-                "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
-                [
-                    "2026-11-04",
-                    "2026-11-17"
-                ]
-            ],
-            [
-                "select `ITEM_NAME` as item_name, ts_date, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`, ts_date",
-                [
-                    "2026-11-02",
-                    "2026-12-01"
-                ]
-            ],
-            [
                 "select \"page_name\" from \"supply_excluded_pages\"",
                 []
             ],
@@ -1630,13 +1581,6 @@
                 [
                     "2026-11-02",
                     "2026-12-01"
-                ]
-            ],
-            [
-                "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) != '' and \"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
-                [
-                    "2026-11-02",
-                    "2026-12-02"
                 ]
             ],
             [

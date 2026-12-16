@@ -188,13 +188,26 @@ final class OrderPages
      * Spec 409: the key under which the database's GROUP BY puts a text value, for a report that adds finer groups up in
      * PHP (by item and day, added up by item): MySQL / MariaDB with the tables' case-insensitive, trailing-space-padded
      * collation: case and trailing spaces ignored (as distinctValues() and SupplyReport::itemDates() fold them); other
-     * drivers (sqlite, the tests): the value as written. NULL is a group of its own.
+     * drivers (sqlite, the tests): the value as written. NULL is a group of its own. On MySQL with intl loaded, the key is
+     * the Unicode collation's primary-strength sort key (case- and accent-blind, as utf8mb4_unicode_ci compares: "Café"
+     * and "cafe" are one group), else the lower-cased value.
      */
     public static function groupKey(?string $value): string
     {
         if ($value === null) return "\0";
+        if (!in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) return '=' . $value;
+        $value = rtrim($value, ' ');
+        if (class_exists(\Collator::class)) {
+            static $collator = null;
+            if ($collator === null) {
+                $collator = new \Collator('root');
+                $collator->setStrength(\Collator::PRIMARY);
+            }
+            $key = $collator->getSortKey($value);
+            if (is_string($key)) return 'k' . $key;
+        }
 
-        return in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) ? mb_strtolower(rtrim($value, ' '), 'UTF-8') : '=' . $value;
+        return mb_strtolower($value, 'UTF-8');
     }
 
     /**

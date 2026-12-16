@@ -304,8 +304,7 @@ class SiteReadSpeedTest extends SliceCTestCase
         $supply = array_values(array_filter($supply, fn ($l) => !str_contains($l['query'], 'AS page_label')));
         $this->assertIndexedForm($supply, 'macro_output');
         $this->assertIndexedForm($supply, 'ads_manager_reports');
-        // Spec 409: the holds' upper bound (MAX of the ts_date index, one dive) reads no order.
-        foreach (array_filter(array_column($supply, 'query'), fn ($q) => str_contains($q, '"macro_output"') && !str_starts_with($q, 'select max("ts_date")')) as $q) {
+        foreach (array_filter(array_column($supply, 'query'), fn ($q) => str_contains($q, '"macro_output"')) as $q) {
             $this->assertStringContainsString('ts_date', preg_replace('/^.*? from /s', '', $q), 'with the copy, every order read is bounded by ts_date: ' . $q);
         }
 

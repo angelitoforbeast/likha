@@ -303,15 +303,15 @@ class SupplyReport
             ->subMonth()
             ->toDateString();
 
-        // Spec 409: an upper bound too, the newest ts_date of the table (MAX of its index: one dive), so the range is closed
-        // for the planner's estimate; it keeps every order the open range kept (none has a later ts_date).
-        $holdToDate = DB::table('macro_output')->max('ts_date');
         $holdBase = DB::table('macro_output as mo') // spec 408: the company per part (countByItem)
             ->leftJoin('from_jnts as fj', 'fj.waybill_number', '=', 'mo.waybill')
             ->whereNull('fj.waybill_number')
             ->whereRaw("NULLIF(TRIM($moWaybill), '') IS NOT NULL")
             ->where('mo.ts_date', '>=', $holdFromDate)
-            ->when($holdToDate !== null, fn ($b) => $b->where('mo.ts_date', '<=', $holdToDate));
+            // Spec 409: an upper bound too, the newest ts_date of the table (a subquery MySQL reads once from the end of the
+            // ts_date index while planning: "Select tables optimized away"), so the range is closed; it keeps every order the
+            // open range kept (none has a later ts_date).
+            ->whereRaw('mo.ts_date <= (SELECT MAX(ts_date) FROM macro_output)');
 
         if ($q !== '') {
             $holdBase->where(function ($w) use ($q, $likeOp, $moItem, $moWaybill) {
@@ -358,24 +358,25 @@ class SupplyReport
         $pageExpr   = $driver === 'pgsql' ? 'mo."PAGE"' : 'mo.`PAGE`';
         $trimSql    = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
         $passKey    = "LOWER($trimSql(COALESCE($pageExpr,'')))";
+        $statusNorm = 'LOWER(REPLACE(REPLACE(' . $trimSql . '(' . $statusExpr . "),' ',''),'_',''))";
         $passFrom   = min($velocityFrom, $recentFrom, $prevFrom, $classFromDate, $profitFrom);
         $passRows = $this->grouped(DB::table('macro_output as mo')->whereBetween('mo.ts_date', [$passFrom, $asOfDate]), 'mo.PAGE',
             fn ($p) => $p->selectRaw("mo.ts_date as ts, DATE(mo.ts_date) as d, $passKey as page_key, $moItem as item_name, COUNT(*) as cnt,
-                SUM(CASE WHEN LOWER(REPLACE(REPLACE($trimSql($statusExpr),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) as proceed_orders"
-                . ($q !== '' ? ", SUM(CASE WHEN $moItem $likeOp ? THEN 1 ELSE 0 END) as q_cnt" : ''), $q !== '' ? ["%{$q}%"] : [])
+                SUM(CASE WHEN $statusNorm = 'proceed' THEN 1 ELSE 0 END) as proceed_orders"
+                . ($q !== '' ? ", SUM(CASE WHEN $moItem $likeOp ? THEN 1 ELSE 0 END) as q_cnt" : ''), $q !== '' ? ['%' . $q . '%'] : [])
                 ->groupByRaw("mo.ts_date, $passKey, $moItem"),
             fn ($o) => $o);
 
         // The item-name groups of a window: [{item_name, n}] with n > 0, as GROUP BY item name over that window gave them.
         $byItemIn = function (string $from, string $to, string $count) use ($passRows) {
             $out = [];
-            foreach ($passRows as $r) {
-                $ts = (string) $r->ts;
+            foreach ($passRows as $pg) {
+                $ts = (string) $pg->ts;
                 if ($ts < $from || $ts > $to) continue;
-                $name = $r->item_name === null ? null : (string) $r->item_name;
+                $name = $pg->item_name === null ? null : (string) $pg->item_name;
                 $k = \App\Services\OrderEncode\OrderPages::groupKey($name);
                 $out[$k] ??= (object) ['item_name' => $name, $count => 0];
-                $out[$k]->{$count} += (int) ($count === 'order_count' && property_exists($r, 'q_cnt') ? $r->q_cnt : $r->cnt);
+                $out[$k]->{$count} += (int) ($count === 'order_count' && property_exists($pg, 'q_cnt') ? $pg->q_cnt : $pg->cnt);
             }
 
             return array_values(array_filter($out, fn ($g) => $g->{$count} > 0));
@@ -478,13 +479,13 @@ class SupplyReport
         // Spec 409: the window ($classFromDate, $maxClassWindow) is set above the pass; the (item name, day) groups are the
         // pass's, added up per item name key and day.
         $classRows = [];
-        foreach ($passRows as $r) {
-            $ts = (string) $r->ts;
+        foreach ($passRows as $pg) {
+            $ts = (string) $pg->ts;
             if ($ts < $classFromDate || $ts > $asOfNorm) continue;
-            $name = $r->item_name === null ? null : (string) $r->item_name;
+            $name = $pg->item_name === null ? null : (string) $pg->item_name;
             $k = \App\Services\OrderEncode\OrderPages::groupKey($name) . "\0" . $ts;
-            $classRows[$k] ??= (object) ['item_name' => $name, 'ts_date' => $r->ts, 'cnt' => 0];
-            $classRows[$k]->cnt += (int) $r->cnt;
+            $classRows[$k] ??= (object) ['item_name' => $name, 'ts_date' => $pg->ts, 'cnt' => 0];
+            $classRows[$k]->cnt += (int) $pg->cnt;
         }
 
         // daily[base][yyyy-mm-dd] = units that day
@@ -567,11 +568,11 @@ class SupplyReport
         // name (TRIM(COALESCE(ITEM_NAME,''))) and kept non-blank pages only; here the item name is trimmed in PHP (SQL TRIM:
         // spaces only) and a blank page key is skipped below, as it was. Every count is added up per key below, as before.
         $proceedRows = [];
-        foreach ($passRows as $r) {
-            $ts = (string) $r->ts;
+        foreach ($passRows as $pg) {
+            $ts = (string) $pg->ts;
             if ($ts < $profitFrom || $ts > $asOfNorm) continue;
-            $proceedRows[] = (object) ['d' => $r->d, 'page_key' => $r->page_key, 'item_raw' => trim((string) ($r->item_name ?? ''), ' '),
-                'orders_live' => (int) $r->cnt, 'proceed_orders' => (int) $r->proceed_orders];
+            $proceedRows[] = (object) ['d' => $pg->d, 'page_key' => $pg->page_key, 'item_raw' => trim((string) ($pg->item_name ?? ''), ' '),
+                'orders_live' => (int) $pg->cnt, 'proceed_orders' => (int) $pg->proceed_orders];
         }
 
         // $proceedMap[base_key][date][page_key] = proceed_orders (summed across qty variants)
