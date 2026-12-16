@@ -11,6 +11,7 @@ use App\Services\PageSettings;
 use App\Support\BusinessType;
 use App\Support\Company;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Spec 412: the ready-made pieces of the booking flow.
@@ -18,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  * Sources: the three API sources of the flow API (BookingFlowApiController), internal, on the company's own site address
  * (added to "Trusted internal API hosts" when missing), with the company's booking key as their key (X-Booking-Key):
  * - "Bookings: open times" (GET, lookup only, so the Test tab calls it): Get row by `lookup` = "{{page_name}} |
- *   {{booking_date}} | {{booking_service}} | {{booking_staff}}"; fields lookup, date, date_label, day, service, staff,
+ *   {{booking_date}} | {{booking_service}}" (a fourth piece, the staff member, is optional); fields lookup, date, date_label, day, service, staff,
  *   times, count, first;
  * - "Bookings: book" (POST): Insert row with page, psid, customer_name, phone, service, staff, date, time, notes and the
  *   custom field keys of the company's services (a key added later is a new line in the source's Fields);
@@ -35,7 +36,7 @@ class BookingFlow
     public const OPEN_FIELDS = ['lookup', 'date', 'date_label', 'day', 'service', 'staff', 'times', 'count', 'first'];
     public const BOOK_FIELDS = ['page', 'psid', 'customer_name', 'phone', 'service', 'staff', 'date', 'time', 'notes', 'id', 'status'];
     public const CHANGE_FIELDS = ['id', 'psid', 'page', 'action', 'date', 'time', 'staff', 'reason', 'status'];
-    public const LOOKUP = '{{page_name}} | {{booking_date}} | {{booking_service}} | {{booking_staff}}';
+    public const LOOKUP = '{{page_name}} | {{booking_date}} | {{booking_service}}';
 
     public function __construct(private TableSources $sources, private TableSettings $tables, private BookingSettings $settings, private BookingSetup $setup,
         private PageSettings $pageSettings, private ChatbotPage $chatbotPage)
@@ -109,14 +110,22 @@ class BookingFlow
         if ($this->pageFlow($page) !== null) throw BookingError::invalid('This page already has a flow; the booking flow is not put in its place. Pick it on the page settings if you want it.');
         $ids = $this->ensureSources($co, $userId);
         $services = array_map(fn ($s) => (string) $s->name, $this->setup->services($co, $page, true));
-        $graph = FlowGraph::clean(self::graph($ids, $services));
+        try {
+            $graph = FlowGraph::clean(self::graph($ids, $services));
+            if ($problem = FlowGraph::publishProblems($graph)) throw new \InvalidArgumentException($problem);
+        } catch (\InvalidArgumentException $e) {
+            throw BookingError::invalid('The booking flow could not be made: ' . mb_substr($e->getMessage(), 0, 200));
+        }
         $base = 'Booking – ' . mb_substr($page, 0, 80);
         $name = $base;
         for ($i = 2; ChatbotFlow::where('name', $name)->exists(); $i++) $name = $base . ' (' . $i . ')';
 
         return DB::transaction(function () use ($name, $graph, $page, $userId) {
             $flow = ChatbotFlow::create(['name' => $name, 'graph' => $graph, 'updated_by' => $userId]);
-            $flow->forceFill(['published_at' => now()])->save();
+            $flow->forceFill(['published_at' => now()] + (Schema::hasColumn('chatbot_flows', 'published_by') ? ['published_by' => $userId] : []))->save();
+            if (Schema::hasTable('chatbot_flow_versions')) {
+                DB::table('chatbot_flow_versions')->insert(['flow_id' => $flow->id, 'graph' => json_encode($graph), 'note' => 'Booking flow (spec 412)', 'published_by' => $userId, 'created_at' => now()]);
+            }
             $this->chatbotPage->link($page, $flow, $userId);
 
             return $flow->fresh();
@@ -148,7 +157,7 @@ class BookingFlow
             $node('n9', 'ai', 1820, 80, $ai('The open times are: {{booking_times}}. Answer with the one time the customer picked, exactly as written in the list (e.g. 9:00 AM). If they did not pick one, answer with {{booking_first}}.', 'booking_time')),
             $node('n10', 'insert_row', 2080, 80, ['source' => $ids['book'], 'values' => [
                 ['column' => 'page', 'value' => '{{page_name}}'], ['column' => 'psid', 'value' => '{{psid}}'], ['column' => 'customer_name', 'value' => '{{full_name}}'],
-                ['column' => 'service', 'value' => '{{booking_service}}'], ['column' => 'staff', 'value' => '{{booking_staff}}'],
+                ['column' => 'service', 'value' => '{{booking_service}}'],
                 ['column' => 'date', 'value' => '{{booking_date}}'], ['column' => 'time', 'value' => '{{booking_time}}'],
             ]]),
             $node('n11', 'send', 2340, 0, ['items' => [['type' => 'text', 'value' => "You're booked: {{booking_service}} on {{booking_day}} at {{booking_time}} (Manila time). We'll send you a reminder before your appointment."]], 'wait' => false]),
