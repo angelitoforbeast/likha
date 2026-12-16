@@ -91,7 +91,10 @@
     const root = document.getElementById('bk');
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const $ = (id) => document.getElementById(id);
-    const st = { page: root.dataset.page, today: root.dataset.today, month: root.dataset.today.slice(0, 7), date: root.dataset.today, service: '', cal: null, day: null };
+    // ?date=YYYY-MM-DD opens that day (a link to one day); otherwise today.
+    const asked = new URLSearchParams(location.search).get('date');
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(asked || '') ? asked : root.dataset.today;
+    const st = { page: root.dataset.page, today: root.dataset.today, month: start.slice(0, 7), date: start, service: '', cal: null, day: null };
     const ACT = { confirm: 'Confirm', reschedule: 'Reschedule', cancel: 'Cancel', no_show: 'No-show', done: 'Done' };
 
     // Text only: every value from the server goes in as textContent.
