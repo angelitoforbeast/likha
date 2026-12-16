@@ -7282,3 +7282,17 @@ Spec `docs/specs/399-compare-switch.md`. Result `docs/specs/399-compare-switch.r
 | S-399.3 | happy | `order-encode:compare-switch status` reports on and writes nothing; `OFF` (any case) writes `0` and reports off; `status` then reports off; `on` writes `1` (one row for the server) and reports on | `test_S_399_3_the_switch_flips_and_reports_the_state` | 2026-12-16 pass |
 | S-399.3 | negative | Any other word: "Write on, off or status.", non-zero exit, nothing written | `test_S_399_3_a_wrong_word_changes_nothing` | 2026-12-16 pass |
 | S-399.4 | happy | The order-encode test folder (1569 tests) and `CompanyScanTest` pass unchanged | see the result | 2026-12-16 pass |
+
+## Slice 405 – J&T status, saved field keys and staff status read only what they need
+
+Spec `docs/specs/405-small-slow-pages.md`. Result `docs/specs/405-small-slow-pages.result.md`. Tests in `tests/Feature/Jnt/JntStatusPsidTest.php`, `tests/Feature/Chatblast/ChatbotPageCheckKeysTest.php` and `tests/Feature/StaffActivity/StaffFeedApiTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-405.1 | happy | Rows of both companies (two orders on one waybill, a waybill with no order, an order with no PSID): /jnt/status (paginated and a status filter), its copy TSV and the sheet export show for each company the same Botcake PSID as the old GROUP BY join (MAX per waybill, blank when none); one company the same | `JntStatusPsidTest::test_S_405_1_*` | 2026-12-16 pass |
+| S-405.1 | happy | The page Check's saved field keys are, for each company and for one company, the same keys as the old `DISTINCT key` read | `ChatbotPageCheckKeysTest::test_S_405_1_*`, `ChatbotPageCheckCompanyTest` | 2026-12-16 pass |
+| S-405.1 | edge | /api/staff-status last_event is each person's highest-id event (also when its time is older); none for a person without events | `StaffFeedApiTest::test_S_405_1_last_event_is_each_persons_newest_event_by_id` | 2026-12-16 pass |
+| S-405.2 | happy | /jnt/status reads macro_output once per request, only `where waybill in (the shown waybills) group by waybill`, never in the count or row query; the lookup goes 1,000 waybills at a time, skips a NULL waybill and looks a repeated one up once | `JntStatusPsidTest::test_S_405_2_*` | 2026-12-16 pass |
+| S-405.2 | happy | The keys read is `select distinct page_id, key ... where <company page filter>` (the prefix of the new index), the staff read a join to the derived MAX(id) per user (no `id in (select`) | `ChatbotPageCheckKeysTest::test_S_405_2_*`, `StaffFeedApiTest::test_S_405_1_*` | 2026-12-16 pass |
+| S-405.3 | happy | Both index migrations (later/, `migrate --path`): `CREATE INDEX ... ALGORITHM=INPLACE LOCK=NONE`, up twice (rerun skipped), down drops it, not in the plain migrate folder | `ChatbotPageCheckKeysTest::test_S_405_3_*`, `StaffFeedApiTest::test_S_405_3_*` | 2026-12-16 pass |
+| S-405.4 | happy | The Jnt, StaffActivity, Chatblast, Checklist, Company/368b and Company/381 folders and `CompanyScanTest` pass (two Chatblast timing checks failed under load and pass alone) | see the result | 2026-12-16 pass |
