@@ -7,6 +7,7 @@ use App\Services\SiteIdentity\IdentitySwitch;
 use App\Services\SiteIdentity\People;
 use App\Support\AccountRoles;
 use App\Support\Company;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -186,10 +187,42 @@ final class TeamPages
         $co ??= Company::ofUser($userId);
         $person = People::find($co, $userId);
         if ($person === null || People::inactive($person['profile']?->status)) return [];
+        $role = $person['profile']?->role;
+        $byChart = self::byChart($co);
         [$chart] = OrgChartStore::read($co);
-        if ($chart === null) return null; // unreadable: as before 389 (the page says the chart can't be read)
+        // Unreadable: as before 389 (the page says the chart can't be read); with the amendment 3 switch on, closed
+        // (no pages) for everyone but the CEO and the Owner.
+        if ($chart === null) return $byChart && !AccountRoles::isCeoOrOwner($role) ? [] : null;
 
-        return self::resolve($chart, $userId, $person['profile']?->role, self::companyPages($co));
+        return self::resolve($chart, $userId, $role, self::companyPages($co), $byChart);
+    }
+
+    /**
+     * Spec 411 amendment 3: the company setting "Page access follows the org chart", the app_settings row
+     * `company.<co>.org_chart.page_access_by_chart` (CompanySetting::companyKey; always the company's own row, like the
+     * chart itself, never the plain key, so one company's switch is never another's). Unset or 0 = off, today's rule
+     * (people not placed see every page). On: only the chart opens pages.
+     */
+    public const BY_CHART = 'org_chart.page_access_by_chart';
+
+    public static function byChart(string $co): bool
+    {
+        try {
+            return trim((string) DB::table('app_settings')->where('key', \App\Support\CompanySetting::companyKey(self::BY_CHART, $co))->value('value')) === '1';
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    public static function setByChart(string $co, bool $on): void
+    {
+        $key = \App\Support\CompanySetting::companyKey(self::BY_CHART, $co);
+        $now = now();
+        if (DB::table('app_settings')->where('key', $key)->exists()) {
+            DB::table('app_settings')->where('key', $key)->update(['value' => $on ? '1' : '0', 'updated_at' => $now]);
+        } else {
+            DB::table('app_settings')->insert(['key' => $key, 'value' => $on ? '1' : '0', 'created_at' => $now, 'updated_at' => $now]);
+        }
     }
 
     /**
@@ -198,16 +231,32 @@ final class TeamPages
      * @param  array<string, string>  $companyPages  page key => name
      * @return array<string, string>|null page key => name, sorted by name; null for every page
      */
-    public static function resolve(OrgChart $chart, int $userId, ?string $role, array $companyPages): ?array
+    public static function resolve(OrgChart $chart, int $userId, ?string $role, array $companyPages, bool $byChart = false): ?array
     {
-        if (AccountRoles::isCeoOrOwner($role) || !$chart->hasOrg() || $chart->teamBoxes() === []) return null;
+        if (AccountRoles::isCeoOrOwner($role)) return null;
         $level = $chart->roleLevel($role);
+        $box = $chart->boxOf($userId);
+        if ($byChart) {
+            // Spec 411 amendment 3 (the company's "page access follows the org chart" switch on): only the chart opens
+            // pages. A box on the top level (its own level, else the role's) sees every page; a team member their
+            // team's pages; a Manager the teams under them; anyone else (not placed, or placed with no team) none.
+            if ($box === null) return [];
+            $top = $chart->org()['levels'][0]['id'] ?? null;
+            if ($top !== null && ($chart->meta((string) $box['id'])['level'] ?? $level) === $top) return null;
+
+            return self::teamsOf($chart, (string) $box['id'], $level, $companyPages) ?? [];
+        }
+        if (!$chart->hasOrg() || $chart->teamBoxes() === []) return null;
         $index = $chart->levelIndex($level);
         if ($index === null || $index === 0) return null;
-        $box = $chart->boxOf($userId);
         if ($box === null) return null;
-        $own = (string) $box['id'];
 
+        return self::teamsOf($chart, (string) $box['id'], $level, $companyPages);
+    }
+
+    /** The pages of the teams at or above box $own and below it (and a Manager's held pages); null when no team. */
+    private static function teamsOf(OrgChart $chart, string $own, ?string $level, array $companyPages): ?array
+    {
         $teams = [];
         $up = $chart->teamBoxOf($own);
         if ($up !== null) $teams[$up] = true;

@@ -7,9 +7,12 @@ Amendments from the coordinator, built here (saved, not committed, in the main c
 - `C:/mira/mira/projects/likha/handoff/411-org-chart-api-and-pages/AMENDMENT-1.md`: team pages on Marketing Summary,
   CPP and the bot's reads of them.
 - `C:/mira/mira/projects/likha/handoff/411-org-chart-api-and-pages/AMENDMENT-2.md`: `POST chart/team-pages/claim`.
+- `C:/mira/mira/projects/likha/handoff/411-org-chart-api-and-pages/AMENDMENT-3.md`: "Page access follows the org
+  chart", a per-company switch (off by default).
 
 Commits: c464584a (spec), d74c9c17 (pages without a Facebook id), e550d2f4 (chart routes), 68fcca49 (tests),
-274804b2 (orders-table check once per connection), fc202ec2 (amendment 1), f2a4a6d8 (amendment 2), then the scan-allow entries and this file.
+274804b2 (orders-table check once per connection), fc202ec2 (amendment 1), f2a4a6d8 (amendment 2), acbba6d7 (scan-allow
+entries and this file), 50bae047 (amendment 3), then this update.
 
 ## 1. The company's page list for teams
 
@@ -55,8 +58,8 @@ usual `{"error": code, "message": text}` (+ extras).
 - Body: `{"version": int, "levels": [{"id"?: string, "name": string, "team"?: true}]}` (highest first; no id adds a
   level, a missing id removes it, `team: true` moves the team level there).
 - Who: the CEO or the Owner; else 403 `forbidden`.
-- 200: `{"chart": {"v", "version", "boxes"}, "org": {"edited", "levels", "team_level", "roles", "boxes", "pages"}}`
-  (the same `{chart, org}` as every 389 chart write).
+- 200: `{"chart": {"v", "version", "boxes"}, "org": {"edited", "levels", "team_level", "roles", "boxes", "pages", "page_access_by_chart"}}`
+  (the same `{chart, org}` as every 389 chart write; `page_access_by_chart` added by amendment 3).
 - 409 `stale_chart` `{..., "chart": {...}}`; 422 `invalid` / `chart_refused` (e.g. a level still used).
 
 ### PUT `chart/roles`
@@ -109,6 +112,47 @@ page as before. Pages are matched by name without case or whitespace, so pages w
   `marketing-summary*` reads were already team-filtered by page key (spec 389) and are unchanged; they now also get the
   pages without a Facebook id through `visibleTo`.
 
+## Amendment 3: "Page access follows the org chart" (per-company switch, off by default)
+
+- Stored as the app_settings row `company.<co>.org_chart.page_access_by_chart` (`TeamPages::BY_CHART`, read and written
+  only under the company's own key, like the chart, never the plain key; so one company's switch is never another's).
+  Unset or `0` = off = today's rule. Not set for any company by this build, so nobody loses access at release.
+- `/org-chart`: a card "Page access follows the org chart" with the sentence "When on, only the chart gives access to
+  pages: the CEO, the Owner and people on the top level see every page, a team member sees their team's pages, a Manager
+  sees the teams under them, and anyone not placed in a team sees no pages. When off, people not in a team see every
+  page." and an on/off checkbox, shown to the CEO and the Owner only. It sends `PUT /org-chart/page-access`
+  `{"on": bool}` -> 200 `{"page_access_by_chart": bool}`; a Manager or Admin who may open the page gets 403
+  `forbidden`; a non-boolean 422 `invalid`. It is a company setting, not a chart change (the chart version stays).
+- Identity API: every `org` answer (`GET chart?org=1` and every chart write's `{chart, org}`, the `/org-chart` page's
+  data too) now ends with `"page_access_by_chart": bool`, so the bot follows the same switch.
+- The rule when on (`TeamPages::resolve(..., byChart: true)`):
+  - role CEO or Owner: every page;
+  - a person in a box on the top level (the box's own level, else their role's level, is the first level): every page;
+  - a person whose box is in a team or under one: that team's pages; a Manager: the teams under them (and the pages
+    they last held, as in 389);
+  - anyone else: none: not placed in the chart, or placed in a box with no team at, above or below it (for example a
+    box under the CEO with no level). Their role's level does not matter when they are not placed.
+  - an unreadable chart: none for everyone but the CEO and the Owner (closed; off it stays "every page" as before).
+  - Pages a team member connects join their team (amendment 2) and are seen by the team once the page is in the
+    company's list (a connected page has its Botcake page id row, so it is).
+- Reads the switch affects (every consumer of `TeamPages::visibleTo` / `visibleIds`); when on, a person with no pages
+  gets empty lists on the site and 403 on single pages, and the bot's reads answer 403 `actor`:
+  - Site pages (amendment 1): `/owner/private` and its `data`, `item-summary` (and `/item`), `breakdown`,
+    `page-range-breakdown`, `edit-logs`, `ad-delivery`, `action/logs`; `/ads_manager/cpp` and its `snapshot`,
+    `timeline/data`, `timeline/hourly`, `timeline/hourly-totals`, `timeline/detail`.
+  - Bot page reads (`GET /api/gateway/site/reads/page/{key}`, `SitePageReadController::person`, which refuses a person
+    with no pages before any read): `order-summary`, `pending-rate`, `encoding-timetable`, `address-search`,
+    `purchases`, `macro-orders`, `checker1`, `checker1-idle-summary`, `checker1-ai-logs`, `marketing-summary`,
+    `marketing-summary-columns`, `marketing-summary-page`, `marketing-summary-breakdown`, `marketing-summary-daily`,
+    `marketing-summary-edit-logs`, `ads_daily_output`, `cpp_timeline`, `cpp_hourly`, `cpp_hourly_totals`, `retrieve`,
+    `retrieve_export`, `rts`, `hold`, `hold-download`, `supply` (and their exports).
+  - Signed reads `replies`, `results` (`teamScope`, by Facebook id), `cpp` (by name); export downloads
+    (`SiteExportController` through `SiteReadController::pagePerson`).
+  - Identity API: `GET chart?org=1` `org.actor_pages` (the actor's own list: `[]` for a person not placed).
+  - Note: the page reads above refuse a person with no pages even for keys whose data is not by page (e.g.
+    `address-search`, `checker1-ai-logs`), because the 389 check runs for every page read. Other site pages (outside
+    Marketing Summary and CPP) are not team-filtered on the web and are not changed by the switch.
+
 ## Tests
 
 New: `tests/Feature/Org411/PagesWithoutFacebookIdTest.php` (picker, junk rule, team visibility),
@@ -134,10 +178,24 @@ a failure. **No new failure against d3abd4b1** once the one real catch was fixed
 Run alone, all passing: `tests/Feature/Org411` (12 tests, 354 assertions), `SiteIdentity` (168), `Org389` (16), `TeamPagesOnMarketingPagesTest` (5 tests, 268 assertions),
 `OwnerPrivate/MarketingSummaryReadTest` (17), `Company/CompanyScanTest` (6).
 
+After amendment 3 (50bae047): full suite 418 units, 8 with a failure, again **no new failure against d3abd4b1**. The
+same baseline and date-dependent failures as above; under load (the machine was also running other worktrees' suites)
+`Company/381` hit PHP's 300 s limit and `MetaAds/CreativePerAdTest`, `Chatblast/BigBroadcastTest`,
+`NightRun/AstraAddressRulesTest` failed; run alone they pass (`Company/381`: 94 tests; `CreativePerAdTest`: 9;
+`BigBroadcastTest`: 10). Run alone after amendment 3: `Org411` (13 tests, 399 assertions; switch route, chart answer,
+claimed page seen with the switch on, unreadable chart), `TeamPagesOnMarketingPagesTest` (7 tests, 364 assertions;
+off/on per role, not placed, placed without a team, top-level box), `Org389` (16), `SiteIdentity` (168), `SiteRead`
+(323).
+
 ## Risks and notes
 
-- One existing 379 test was changed, append-only: `IdentityContractTest::ROUTES` lists the four new routes (the test
-  fails on any route outside the contract). Every other 379/389 test is unchanged and passes.
+- Two existing tests were changed, append-only: the 379 `IdentityContractTest::ROUTES` lists the four new routes (the
+  test fails on any route outside the contract), and the 389 `ChartApiOrgTest` key list of `org` ends with
+  `page_access_by_chart` (amendment 3 asks for the field; the test pins the exact keys). Every other 379/389 test is
+  unchanged and passes.
+- Amendment 3 interpretation to confirm: when on, a person placed in a box with no team at, above or below it (and not
+  on the top level) sees no pages, like a person not placed; an Admin is not CEO level (sees pages only through the
+  chart); an unreadable chart closes pages for all but the CEO and the Owner.
 - A cache miss of the order counts runs the Page Settings grid's grouped statement inside the request that needs the
   page list (team visibility on reads, the identity routes); cached 10 minutes per company. Not timed on real data.
 - `visibleIds()` stays Facebook-ids-only (as the spec says): id-based reads (replies, results,

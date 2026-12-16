@@ -85,6 +85,8 @@ final class OrgChartStore
         $out = ['edited' => $chart->hasOrg(), 'levels' => $org['levels'], 'team_level' => $org['team_level'], 'roles' => $roles,
             'boxes' => (object) $boxes, 'pages' => $list];
         if ($withActor) $out['actor_pages'] = $actorPages;
+        // Spec 411 amendment 3: the company's "Page access follows the org chart" switch, so the bot follows it too.
+        $out['page_access_by_chart'] = TeamPages::byChart($co);
 
         return $out;
     }

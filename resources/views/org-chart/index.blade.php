@@ -139,6 +139,15 @@
     .oc-dialog p { margin: 0; font-size: 16px; line-height: 24px; color: #111827; overflow-wrap: anywhere; }
     .oc-dialog .oc-row { flex-direction: column-reverse; gap: 12px; }
     @media (min-width: 640px) { .oc-dialog .oc-row { flex-direction: row; justify-content: flex-end; } }
+    /* Spec 411 amendment 3: the company's page access switch, a small card above the canvas (CEO and Owner). */
+    .oc-access { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; border: 1px solid #e5e7eb;
+      border-radius: 8px; background: #fff; padding: 12px 16px; box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+    .oc-access > div { flex: 1 1 28rem; min-width: 0; }
+    .oc-access h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #111827; }
+    .oc-access p { margin: 2px 0 0; max-width: 56rem; font-size: 13px; line-height: 18px; color: #4b5563; }
+    .oc-access label { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; font-weight: 600; color: #111827; cursor: pointer; }
+    .oc-access input { width: 18px; height: 18px; accent-color: #4f46e5; }
+    .oc-access .oc-note { flex-basis: 100%; }
   </style>
 
   @php
@@ -162,6 +171,18 @@
         <button type="button" class="oc-btn secondary small" id="oc-reload">Reload</button>
       </div>
       <p id="oc-error" class="oc-note err" role="alert" hidden></p>
+
+      @if(($rights['levels'] ?? false) === true)
+        {{-- Spec 411 amendment 3: "Page access follows the org chart", the company's switch (CEO and Owner; the server checks). --}}
+        <section class="oc-access" data-page-access aria-labelledby="oc-access-title">
+          <div>
+            <h2 id="oc-access-title">Page access follows the org chart</h2>
+            <p>When on, only the chart gives access to pages: the CEO, the Owner and people on the top level see every page, a team member sees their team's pages, a Manager sees the teams under them, and anyone not placed in a team sees no pages. When off, people not in a team see every page.</p>
+          </div>
+          <label><input type="checkbox" id="oc-access-on" @checked(($org['page_access_by_chart'] ?? false) === true)> <span id="oc-access-state">{{ ($org['page_access_by_chart'] ?? false) === true ? 'On' : 'Off' }}</span></label>
+          <p id="oc-access-error" class="oc-note err" role="alert" hidden></p>
+        </section>
+      @endif
 
       <div class="oc-canvas" id="oc-canvas" data-org-canvas>
         <div class="oc-world" id="oc-world">
@@ -597,7 +618,7 @@
             if (r.status === 422 && j.error === 'pages_held' && opts.onHeld) return opts.onHeld(j.message || '');
             if (!r.ok) return showError(j.message || ('The change was not saved (HTTP ' + r.status + ').'));
             chart = j.chart;
-            if (j.org) { org = j.org; pages = L.withHolders(pages, org); }
+            if (j.org) { org = j.org; pages = L.withHolders(pages, org); showAccess(org.page_access_by_chart); }
             render();
             if (opts.done) opts.done(); else reopen();
         } catch (e) {
@@ -607,6 +628,41 @@
             if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; }
         }
     }
+
+    // ---- spec 411 amendment 3: the page access switch (a company setting, not part of the chart: no version) ----
+    const accessBox = $('oc-access-on');
+    function showAccess(on) {
+        if (!accessBox) return;
+        accessBox.checked = on === true;
+        $('oc-access-state').textContent = on === true ? 'On' : 'Off';
+    }
+    if (accessBox) accessBox.addEventListener('change', async () => {
+        const want = accessBox.checked, err = $('oc-access-error');
+        accessBox.disabled = true;
+        err.hidden = true;
+        try {
+            const r = await fetch('/org-chart/page-access', {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest'},
+                body: JSON.stringify({on: want}),
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                showAccess(org ? org.page_access_by_chart : !want);
+                err.textContent = j.message || ('The change was not saved (HTTP ' + r.status + ').');
+                err.hidden = false;
+                return;
+            }
+            if (org) org.page_access_by_chart = j.page_access_by_chart;
+            showAccess(j.page_access_by_chart);
+        } catch (e) {
+            showAccess(org ? org.page_access_by_chart : !want);
+            err.textContent = 'The change was not saved. Check the connection and try again.';
+            err.hidden = false;
+        } finally {
+            accessBox.disabled = false;
+        }
+    });
 
     // ---- the confirmation ----
     let confirmGo = null;

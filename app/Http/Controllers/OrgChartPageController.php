@@ -93,6 +93,21 @@ class OrgChartPageController extends Controller
     }
 
     /**
+     * Spec 411 amendment 3: turns the company's "Page access follows the org chart" switch on or off (Owner and CEO;
+     * else 403). Body {on: bool}. Answer {page_access_by_chart: bool}.
+     */
+    public function pageAccess(Request $request): JsonResponse
+    {
+        [$co, $editor] = $this->company();
+        if (!$editor->isTop()) return (new IdentityError('forbidden'))->render();
+        $on = $request->json('on');
+        if (!is_bool($on)) return IdentityError::invalid('Send on: true or false.')->render();
+        \App\Support\OrgChart\TeamPages::setByChart($co, $on);
+
+        return response()->json(['page_access_by_chart' => \App\Support\OrgChart\TeamPages::byChart($co)]);
+    }
+
+    /**
      * The signed-in user's company and editor, when they may edit its chart (CEO, Owner, Admin, or a Manager of it);
      * else 404.
      *

@@ -245,6 +245,50 @@ class OrgChartCanvasTest extends Org411TestCase
         $this->bothRefuse($ceo, 'PATCH', "boxes/{$a}", ['team' => ['name' => 'A', 'pages' => ['beta fb']]], 422, 'pages_held', '"Beta FB" is in the team "Kusina". Move it to this team?');
     }
 
+    /**
+     * Spec 411 amendment 3 on the canvas page: the "Page access follows the org chart" card above the canvas, for the
+     * CEO and the Owner only, showing the company's switch, wired to PUT /org-chart/page-access (the server checks).
+     */
+    public function test_S_413_4_the_page_access_card_for_the_ceo_and_the_owner(): void
+    {
+        $this->pages();
+        [$ceo, $manager] = $this->teams();
+        $owner = $this->person('likha', 'Owner');
+        $admin = $this->person('likha', 'Admin');
+        $sentence = "When on, only the chart gives access to pages: the CEO, the Owner and people on the top level see every page, a team member sees their team's pages, a Manager sees the teams under them, and anyone not placed in a team sees no pages. When off, people not in a team see every page.";
+
+        $html = $this->actingAs($ceo)->get('/org-chart')->assertOk()->getContent();
+        $this->assertStringContainsString('data-page-access', $html);
+        $this->assertStringContainsString('Page access follows the org chart', $html);
+        $this->assertStringContainsString($sentence, $html);
+        $this->assertSame(1, preg_match('#<input type="checkbox" id="oc-access-on"\s*>#', $html), 'off: not checked');
+        $this->assertStringContainsString('<span id="oc-access-state">Off</span>', $html);
+        $this->assertFalse($this->data($this->actingAs($ceo)->get('/org-chart'))['org']['page_access_by_chart']);
+        $script = $this->script($html);
+        $this->assertStringContainsString("fetch('/org-chart/page-access'", $script);
+        $this->assertStringContainsString('JSON.stringify({on: want})', $script);
+
+        // The Admin and a Manager open the page but never see the card; the server refuses them anyway.
+        foreach ([$admin, $manager] as $who) {
+            $page = $this->actingAs($who)->get('/org-chart')->assertOk()->getContent();
+            $this->assertStringNotContainsString('data-page-access', $page);
+            $this->assertStringNotContainsString('Page access follows the org chart', $page);
+            $this->actingAs($who)->putJson('/org-chart/page-access', ['on' => true])->assertStatus(403);
+        }
+        $this->assertFalse(\App\Support\OrgChart\TeamPages::byChart('likha'));
+
+        // The CEO turns it on: the Owner's card shows it on, and a chart write answers with the switch in org.
+        $v = $this->ver();
+        $this->actingAs($ceo)->putJson('/org-chart/page-access', ['on' => true])->assertOk()->assertExactJson(['page_access_by_chart' => true]);
+        $this->assertSame($v, $this->ver(), 'a setting, not a chart change');
+        $html = $this->actingAs($owner)->get('/org-chart')->assertOk()->getContent();
+        $this->assertSame(1, preg_match('#<input type="checkbox" id="oc-access-on"\s+checked\s*>#', $html), 'on: checked');
+        $this->assertStringContainsString('<span id="oc-access-state">On</span>', $html);
+        $this->actingAs($ceo);
+        $this->assertTrue($this->web('POST', '/org-chart/boxes', ['title' => 'New', 'parent_id' => null, 'add_key' => str_repeat('c', 32)])->assertOk()->json('org.page_access_by_chart'));
+        $this->actingAs($owner)->putJson('/org-chart/page-access', ['on' => false])->assertOk()->assertExactJson(['page_access_by_chart' => false]);
+    }
+
     public function test_S_413_layout_and_panel_rules_run_in_node(): void
     {
         $node = (new ExecutableFinder())->find('node');

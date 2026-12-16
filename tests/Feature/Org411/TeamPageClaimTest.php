@@ -101,6 +101,54 @@ class TeamPageClaimTest extends Org411TestCase
         $this->assertSame($v, $this->ver());
     }
 
+    /**
+     * Amendment 3: the switch on /org-chart (Owner and CEO), in the identity API's chart answer, and the rule on the
+     * identity side (a claimed page is seen by its team; a person not placed sees none).
+     */
+    public function test_S_411_A3_switch_page_api_answer_and_claimed_pages(): void
+    {
+        $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
+        $this->pages();
+        [$ceo, $manager, $staffA, , $a] = $this->teams();
+        $this->team($ceo, $a, ['name' => 'A', 'pages' => ['shop walang id']])->assertOk();
+        $unplaced = $this->person('likha', 'Marketing');
+        $owner = $this->person('likha', 'Owner');
+
+        // Off by default: in the chart answer, and the people not placed see every page.
+        $this->assertFalse($this->api('GET', 'chart?org=1', null, $ceo)->assertOk()->json('org.page_access_by_chart'));
+        $this->assertNull($this->sees($unplaced));
+        $this->actingAs($ceo)->get('/org-chart')->assertOk()->assertSee('Page access follows the org chart');
+
+        // Only the CEO and the Owner turn it; a Manager who may open the page may not; the body is a boolean.
+        $this->actingAs($manager)->putJson('/org-chart/page-access', ['on' => true])->assertStatus(403);
+        $this->actingAs($ceo)->putJson('/org-chart/page-access', ['on' => 'yes'])->assertStatus(422);
+        $this->assertFalse(\App\Support\OrgChart\TeamPages::byChart('likha'));
+        $v = $this->ver();
+        $this->actingAs($ceo)->putJson('/org-chart/page-access', ['on' => true])->assertOk()->assertExactJson(['page_access_by_chart' => true]);
+        $this->assertSame($v, $this->ver()); // a setting, not a chart change
+        $this->assertTrue($this->api('GET', 'chart?org=1', null, $staffA)->assertOk()->json('org.page_access_by_chart'));
+        $this->assertFalse($this->api('GET', 'chart?org=1', null, $this->person('incepxion', 'CEO'))->assertOk()->json('org.page_access_by_chart'));
+        $this->assertTrue($this->actingAs($owner)->get('/org-chart')->assertOk()->viewData('org')['page_access_by_chart']);
+
+        // On: not placed sees nothing; the team member sees the team's pages, and a page they connect joins them.
+        $this->assertSame([], $this->sees($unplaced));
+        $this->assertSame([], \App\Support\OrgChart\TeamPages::visibleIds($unplaced->id, 'likha'));
+        $this->assertSame(['Shop Walang ID'], $this->sees($staffA));
+        $this->claim($staffA, ['facebook_page_id' => '1003', 'name' => 'Beta FB'])->assertOk()->assertJson(['added' => true]);
+        $this->assertSame(['Beta FB', 'Shop Walang ID'], $this->sees($staffA));
+        $this->assertSame(['1003'], \App\Support\OrgChart\TeamPages::visibleIds($staffA->id, 'likha'));
+        $this->assertNull($this->sees($ceo));
+        $this->assertNull($this->sees($owner));
+
+        // An unreadable chart with the switch on: closed for everyone but the CEO and the Owner.
+        DB::table('app_settings')->where('key', 'company.likha.org_chart')->update(['value' => '{broken']);
+        $this->assertSame([], $this->sees($staffA));
+        $this->assertNull($this->sees($ceo));
+
+        $this->actingAs($owner)->putJson('/org-chart/page-access', ['on' => false])->assertOk()->assertExactJson(['page_access_by_chart' => false]);
+        $this->assertNull($this->sees($unplaced));
+    }
+
     /** The CPP and timeline reads narrow a page-name column in SQL by the CPP key (no case, no whitespace). */
     public function test_S_411_A1_team_scope_narrows_by_key(): void
     {

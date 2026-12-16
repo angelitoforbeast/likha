@@ -898,6 +898,8 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('org-chart')->controller(\App\
         // Spec 389: the levels and the role map (Owner and CEO).
         Route::put('/levels', 'levels')->name('.levels');
         Route::put('/roles', 'roles')->name('.roles');
+        // Spec 411 amendment 3: "Page access follows the org chart" (Owner and CEO).
+        Route::put('/page-access', 'pageAccess')->name('.page-access');
     });
 
 // Users list (CEO and Admin of the company; spec 379: no password is shown) + password reset
