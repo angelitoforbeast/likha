@@ -36,6 +36,19 @@ final class TeamPages
     /** Spec 411: the longest page name listed (a team keeps names of at most this length, OrgChart::team). */
     public const MAX_NAME = 255;
 
+    /** @var \WeakMap<object, bool>|null per database connection (its PDO): the orders table exists */
+    private static ?\WeakMap $orders = null;
+
+    /** Whether macro_output exists, read once per database connection (as OrderPages::hasTable): no schema read per call. */
+    private static function hasOrders(): bool
+    {
+        $pdo = \Illuminate\Support\Facades\DB::connection()->getPdo();
+        self::$orders ??= new \WeakMap();
+        if (!isset(self::$orders[$pdo])) self::$orders[$pdo] = Schema::hasTable('macro_output');
+
+        return self::$orders[$pdo];
+    }
+
     /** @return array<int, string> page id => name (none before the page settings exist, as in a bare test database) */
     private static function pageList(string $co): array
     {
@@ -65,7 +78,7 @@ final class TeamPages
      */
     public static function orderPages(string $co): array
     {
-        if (!Schema::hasTable('macro_output')) return [];
+        if (!self::hasOrders()) return [];
         try {
             $counts = app(\App\Services\PageSettingsGrid::class)->orderCounts($co);
         } catch (\Throwable $e) {
