@@ -27,6 +27,39 @@ final class TeamScope
         return TeamPages::visibleTo((int) $user->id, Company::ofUser($user));
     }
 
+    /**
+     * Spec 415: the signed-in person's team page names on the pages whose data is by page (Chatblast, sequences,
+     * order-encode final), only while their company's "Page access follows the org chart" switch (spec 411 amendment 3)
+     * is on; null (every page of the company, as before) while it is off.
+     */
+    public static function byChart(): ?array
+    {
+        $user = Auth::user();
+        if ($user === null || !TeamPages::byChart(Company::ofUser($user))) return null;
+
+        return self::signedIn();
+    }
+
+    /** Spec 415: as byChart(), the team's Facebook page ids (for reads by page id); null while the switch is off. */
+    public static function byChartIds(): ?array
+    {
+        $user = Auth::user();
+        if ($user === null) return null;
+        $co = Company::ofUser($user);
+        if (!TeamPages::byChart($co) || \App\Support\AccountRoles::isCeoOrOwner($user->employeeProfile?->role)) return null;
+
+        return TeamPages::visibleIds((int) $user->id, $co);
+    }
+
+    /** Spec 415: a query on a page id column kept to $ids (null: no narrowing; none: no row). */
+    public static function narrowIds($query, string $column, ?array $ids)
+    {
+        if ($ids === null) return $query;
+        if ($ids === []) return $query->whereRaw('1 = 0');
+
+        return $query->whereIn($column, $ids);
+    }
+
     public static function key(mixed $page): string
     {
         return mb_strtolower(preg_replace('/\s+/u', '', (string) $page) ?? '', 'UTF-8');

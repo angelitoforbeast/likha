@@ -563,7 +563,7 @@ class Inbox
     private function sequences(string $pageId, string $psid): array
     {
         if (!Schema::hasTable('chatbot_sequence_subscriptions')) return ['sequences' => [], 'all_sequences' => []];
-        $all = ChatbotSequence::orderBy('name')->limit(500)->get(['id', 'name']);
+        $all = ChatbotSequence::ofCompany()->orderBy('name')->limit(500)->get(['id', 'name']);
         $mine = ChatbotSequenceSubscription::with('sequence:id,name')->where('page_id', (int) $pageId)->where('psid', (int) $psid)->limit(100)->get()
             ->map(fn ($s) => ['id' => (int) $s->sequence_id, 'name' => (string) ($s->sequence?->name ?? '#' . $s->sequence_id), 'status' => $s->status,
                 'step' => (int) $s->current_step, 'next_send' => self::iso($s->next_send_at)])

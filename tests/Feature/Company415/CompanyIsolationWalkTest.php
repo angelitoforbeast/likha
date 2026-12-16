@@ -33,7 +33,11 @@ class CompanyIsolationWalkTest extends JntCompanyTestCase
      * Routes that may show another company's markers, with the reason (spec 415: flows stay shared). Empty for every
      * other route.
      */
-    public const ALLOWED = [];
+    public const ALLOWED = [
+        // Spec 368f F2 (by design, the owner's decision then): the server company's CEO is the owner and oversees every
+        // company's chats. Listed as a decision for spec 415; the other companies' CEOs see only their own.
+        'chat/{conversation}' => 'spec 368f F2: the owner (the server company\'s CEO) oversees every company\'s chats',
+    ];
 
     private const NEW = 'walk-clinic';
 
@@ -73,9 +77,22 @@ class CompanyIsolationWalkTest extends JntCompanyTestCase
         return $user->fresh();
     }
 
+    /** Rows of the new company in the tables spec 415 closed, as its Owner would make them (its company key). */
+    private static function seedNewCompanyRows(): void
+    {
+        $now = now();
+        DB::table('br_agents')->insert(['handle' => 'XWALK', 'display_name' => 'x-walk agent', 'role_type' => 'contributor', 'provider' => 'openai',
+            'model' => 'x', 'host_scope' => self::NEW, 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('br_groups')->insert(['name' => 'x-walk group', 'host_scope' => self::NEW, 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('chatbot_sequences')->insert(['name' => 'x-walk sequence', 'host_scope' => self::NEW, 'created_at' => $now, 'updated_at' => $now]);
+        DB::table('chatblast_messages')->insert(['name' => 'x-walk message', 'versions' => json_encode(['x-walk text']), 'host_scope' => self::NEW,
+            'created_at' => $now, 'updated_at' => $now]);
+    }
+
     public function test_a_new_company_sees_nothing_of_likha_or_incepxion_on_any_page(): void
     {
         $owner = self::makeCompany(self::NEW, 'Walk Clinic');
+        self::seedNewCompanyRows();
         $this->assertSame(['likha', 'incepxion', self::NEW], Company::active());
         $this->walkAs($owner, self::NEW);
     }
@@ -83,12 +100,14 @@ class CompanyIsolationWalkTest extends JntCompanyTestCase
     public function test_likha_sees_nothing_of_incepxion_or_the_new_company_on_any_page(): void
     {
         self::makeCompany(self::NEW, 'Walk Clinic');
+        self::seedNewCompanyRows();
         $this->walkAs($this->signIn('likha'), 'likha');
     }
 
     public function test_incepxion_sees_nothing_of_likha_or_the_new_company_on_any_page(): void
     {
         self::makeCompany(self::NEW, 'Walk Clinic');
+        self::seedNewCompanyRows();
         $this->walkAs($this->signIn('incepxion'), 'incepxion');
     }
 

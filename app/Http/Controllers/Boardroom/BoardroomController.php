@@ -37,14 +37,15 @@ class BoardroomController extends Controller
 
         $projects = Project::where('user_id', $uid)->whereNull('archived_at')->orderByDesc('id')->get();
         $meetings = Meeting::where('user_id', $uid)->whereIn('project_id', $projects->pluck('id'))->orderByDesc('id')->get()->groupBy('project_id');
-        $withKey  = Credential::query()->get(['agent_id', 'provider'])->groupBy('agent_id');
+        $agents   = Agent::active()->orderBy('sort_order')->orderBy('id')->get(); // spec 415: the company's roles (BelongsToCompany)
+        $withKey  = Credential::whereIn('agent_id', $agents->pluck('id'))->get(['agent_id', 'provider'])->groupBy('agent_id');
 
         return response()->json([
             'projects' => $projects->map(fn (Project $p) => [
                 'id' => $p->id, 'name' => $p->name, 'description' => (string) $p->description,
                 'meetings' => ($meetings[$p->id] ?? collect())->map(fn (Meeting $m) => Presenter::meetingRow($m))->values(),
             ])->values(),
-            'agents' => Agent::active()->orderBy('sort_order')->orderBy('id')->get()->map(fn (Agent $a) => [
+            'agents' => $agents->map(fn (Agent $a) => [
                 'id' => $a->id, 'handle' => $a->handle, 'display_name' => $a->display_name, 'role_type' => $a->role_type,
                 'provider' => $a->provider, 'model' => $a->model, 'enabled' => (bool) $a->enabled,
                 'has_key' => ($withKey[$a->id] ?? collect())->contains('provider', $a->provider),

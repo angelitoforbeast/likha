@@ -9,6 +9,7 @@ use App\Services\Chatblast;
 use App\Services\PageSettings;
 use App\Support\Company;
 use App\Support\NavAccess;
+use App\Support\OrgChart\TeamScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -59,11 +60,14 @@ class ChatblastMessageController extends Controller
         }
         // Ang naipadala ng bawat (sequence, step, bersyon) ay bilang ng mensaheng nasa step na iyon ngayon.
         $sent = [];
-        Company::scope(BotcakeMessage::where('sent_at', '>=', now()->subDays(self::SENT_DAYS)), 'page_name')->where('is_test', false)->where('status', 'sent') // spec 368b
+        // Spec 368b: the company's pages; spec 415: its team's pages when the "page access follows the org chart" switch is on.
+        $team = TeamScope::byChart();
+        TeamScope::narrow(Company::scope(BotcakeMessage::where('sent_at', '>=', now()->subDays(self::SENT_DAYS)), 'page_name'), 'page_name', $team)->where('is_test', false)->where('status', 'sent')
             ->selectRaw('kind, day, version, COUNT(*) AS n')->groupBy('kind', 'day', 'version')->get()
             ->each(function ($r) use (&$sent) { $sent[$r->kind . '|' . $r->day][(string) $r->version] = (int) $r->n; });
 
-        $messages = ChatblastMessage::orderBy('name')->get(['id', 'name', 'versions'])->map(function ($m) use ($used, $sent) {
+        // Spec 415: the company's messages and the ones its sequences send.
+        $messages = ChatblastMessage::ofCompany()->orderBy('name')->get(['id', 'name', 'versions'])->map(function ($m) use ($used, $sent) {
             $counts = [];
             foreach ($used[$m->id] ?? [] as $u) {
                 foreach ($sent[$u['kind'] . '|' . $u['day']] ?? [] as $v => $n) $counts[$v] = ($counts[$v] ?? 0) + $n;
@@ -75,7 +79,7 @@ class ChatblastMessageController extends Controller
         return response()->json([
             'messages'  => $messages,
             'campaigns' => $campaigns->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->all(),
-            'pages'     => array_values(array_filter($this->settings->pagesWith('botcake', Chatblast::REQUIRED), fn ($p) => Company::ofPage($p) === Company::current())), // spec 368b
+            'pages'     => TeamScope::names($team, array_values(array_filter($this->settings->pagesWith('botcake', Chatblast::REQUIRED), fn ($p) => Company::ofPage($p) === Company::current()))), // spec 368b, 415
             'sent_days' => self::SENT_DAYS,
         ]);
     }
@@ -86,7 +90,7 @@ class ChatblastMessageController extends Controller
         $this->checkAccess();
         $name = $this->name($request->input('name'));
         if ($name === null) return response()->json(['error' => 'Name: 1 to ' . self::MAX_NAME . ' characters.'], 422);
-        if (ChatblastMessage::where('name', $name)->exists()) return response()->json(['error' => 'A message with this name already exists.'], 422);
+        if (ChatblastMessage::nameTaken($name)) return response()->json(['error' => 'A message with this name already exists.'], 422); // spec 415: per company
         if (($error = $this->chatblast->invalid([[$request->input('text')]])) !== null) return response()->json(['error' => str_replace('Day 1', 'Message', $error)], 422);
 
         $m = new ChatblastMessage(['name' => $name, 'versions' => [trim((string) $request->input('text'))]]);
@@ -100,10 +104,10 @@ class ChatblastMessageController extends Controller
     public function rename(Request $request, int $id)
     {
         $this->checkAccess();
-        $m = ChatblastMessage::findOrFail($id);
+        $m = ChatblastMessage::ofCompany()->findOrFail($id); // spec 415
         $name = $this->name($request->input('name'));
         if ($name === null) return response()->json(['error' => 'Name: 1 to ' . self::MAX_NAME . ' characters.'], 422);
-        if (ChatblastMessage::where('name', $name)->whereKeyNot($id)->exists()) return response()->json(['error' => 'A message with this name already exists.'], 422);
+        if (ChatblastMessage::nameTaken($name, $id)) return response()->json(['error' => 'A message with this name already exists.'], 422);
 
         Chatblast::log($m, Auth::id(), ['what' => 'rename', 'old' => $m->name, 'new' => $name]);
         $m->name = $name;
@@ -116,7 +120,7 @@ class ChatblastMessageController extends Controller
     public function duplicate(int $id)
     {
         $this->checkAccess();
-        $src = ChatblastMessage::findOrFail($id);
+        $src = ChatblastMessage::ofCompany()->findOrFail($id); // spec 415
         $m = new ChatblastMessage(['name' => $this->chatblast->freeName($src->name . ' (copy)'), 'versions' => $src->versions]);
         Chatblast::log($m, Auth::id(), ['what' => 'duplicate', 'of' => $src->id]);
         if (!$this->saved($m)) return response()->json(['error' => 'A message with this name already exists.'], 422);
@@ -130,7 +134,7 @@ class ChatblastMessageController extends Controller
         $this->checkAccess();
 
         return DB::transaction(function () use ($id) {
-            $m = ChatblastMessage::whereKey($id)->lockForUpdate()->firstOrFail();
+            $m = ChatblastMessage::ofCompany()->whereKey($id)->lockForUpdate()->firstOrFail(); // spec 415
             $users = $this->chatblast->allCompaniesUsersOf([$m->id]);
             if ($users->isNotEmpty()) {
                 return response()->json(['error' => 'Still used by ' . Chatblast::usedBy($users) . '; change that step first.'], 422);
@@ -188,7 +192,7 @@ class ChatblastMessageController extends Controller
 
     private function edit(int $id, callable $change, array $entry)
     {
-        ChatblastMessage::findOrFail($id);
+        ChatblastMessage::ofCompany()->findOrFail($id); // spec 415
         try {
             $changed = $this->chatblast->editMessage($id, $change, Auth::id(), $entry);
         } catch (InvalidArgumentException $e) {

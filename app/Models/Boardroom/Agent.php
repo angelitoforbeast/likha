@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Agent extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 415: host_scope = the company (NULL = the server's own); background work reads by id without it
+
     protected $table = 'br_agents';
 
     public const ROLE_TYPES = ['moderator', 'contributor', 'reviewer'];

@@ -82,7 +82,7 @@ class TurnRunner
 
             return null;
         }
-        $agent = Agent::find($turn->agent_id);
+        $agent = Agent::withoutGlobalScope('company')->find($turn->agent_id); // spec 415: background work, by the meeting's member id
         if (! $agent || $agent->archived_at || ! $agent->enabled) {
             $this->orchestrator->failTurn($turn, 'agent_disabled', "Naka-disable o naka-archive ang role na {$member['handle']}.", false, $attempt);
 

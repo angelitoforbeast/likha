@@ -10,6 +10,7 @@ use App\Models\ChatbotSequenceSubscription;
 use App\Services\Chatbot\BotcakeOutbox;
 use App\Support\Company;
 use App\Support\NavAccess;
+use App\Support\OrgChart\TeamScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -32,9 +33,11 @@ class ChatbotSequenceController extends Controller
     public function index()
     {
         $this->checkAccess();
-        $sequences = ChatbotSequence::withCount('steps')->orderBy('name')->get();
-        // Spec 368b: the sequences are shared; their subscriber counts are the user's company's pages only.
-        $counts = Company::scope(DB::table('chatbot_sequence_subscriptions'), 'page_id', null, 'id')->whereIn('sequence_id', $sequences->pluck('id'))->whereIn('status', ['active', 'completed'])
+        // Spec 415: the company's sequences (and the ones it shares from before 415); subscriber counts of its own pages, and
+        // of its team's pages when the company's "page access follows the org chart" switch is on.
+        $sequences = ChatbotSequence::ofCompany()->withCount('steps')->orderBy('name')->get();
+        $counts = TeamScope::narrowIds(Company::scope(DB::table('chatbot_sequence_subscriptions'), 'page_id', null, 'id'), 'page_id', TeamScope::byChartIds())
+            ->whereIn('sequence_id', $sequences->pluck('id'))->whereIn('status', ['active', 'completed'])
             ->selectRaw('sequence_id, status, COUNT(*) AS n')->groupBy('sequence_id', 'status')->get()
             ->groupBy('sequence_id')->map(fn ($rows) => $rows->pluck('n', 'status'));
 
@@ -45,7 +48,7 @@ class ChatbotSequenceController extends Controller
     {
         $this->checkAccess();
         $request->merge(['name' => trim((string) $request->input('name'))]);
-        $data = $request->validate(['name' => ['required', 'string', 'max:120', Rule::unique('chatbot_sequences', 'name')]]);
+        $data = $request->validate(['name' => ['required', 'string', 'max:120', $this->freeName(null)]]);
         $seq = ChatbotSequence::create(['name' => $data['name']]);
 
         return redirect()->route('chatbot.sequences.edit', $seq->id);
@@ -54,7 +57,7 @@ class ChatbotSequenceController extends Controller
     public function edit(int $id)
     {
         $this->checkAccess();
-        $seq = ChatbotSequence::with('steps')->findOrFail($id);
+        $seq = ChatbotSequence::ofCompany()->with('steps')->findOrFail($id); // spec 415: another company's sequence is 404
         $flows = ChatbotFlow::orderBy('name')->get(['id', 'name', 'published_at'])
             ->map(fn ($f) => ['id' => $f->id, 'name' => $f->name, 'published' => $f->published_at !== null])->all();
 
@@ -66,10 +69,10 @@ class ChatbotSequenceController extends Controller
     public function update(Request $request, int $id)
     {
         $this->checkAccess();
-        $seq = ChatbotSequence::findOrFail($id);
+        $seq = ChatbotSequence::ofCompany()->findOrFail($id); // spec 415
         $request->merge(['name' => trim((string) $request->input('name'))]);
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:120', Rule::unique('chatbot_sequences', 'name')->ignore($seq->id)],
+            'name' => ['required', 'string', 'max:120', $this->freeName($seq->id)],
             'description' => ['nullable', 'string', 'max:1000'],
             'active' => ['required', 'boolean'],
             'exit_on_reply' => ['required', 'boolean'],
@@ -97,13 +100,15 @@ class ChatbotSequenceController extends Controller
     public function subscribers(Request $request, int $id)
     {
         $this->checkAccess();
-        $seq = ChatbotSequence::findOrFail($id);
+        $seq = ChatbotSequence::ofCompany()->findOrFail($id); // spec 415
+        $team = TeamScope::byChartIds();
         $status = in_array($request->query('status'), ChatbotSequenceSubscription::STATUSES, true) ? $request->query('status') : '';
         $pageId = ctype_digit((string) $request->query('page_id')) ? (string) $request->query('page_id') : '';
         $before = ctype_digit((string) $request->query('before')) ? (int) $request->query('before') : 0;
 
-        // Spec 368b: the user's company's pages only (another company's page_id shows nothing).
-        $rows = Company::scope(ChatbotSequenceSubscription::where('sequence_id', $seq->id), 'page_id', null, 'id')->when($status, fn ($q) => $q->where('status', $status))
+        // Spec 368b: the user's company's pages only (another company's page_id shows nothing); spec 415: the team's pages
+        // when the company's "page access follows the org chart" switch is on.
+        $rows = TeamScope::narrowIds(Company::scope(ChatbotSequenceSubscription::where('sequence_id', $seq->id), 'page_id', null, 'id'), 'page_id', $team)->when($status, fn ($q) => $q->where('status', $status))
             ->when($pageId !== '', fn ($q) => $q->where('page_id', (int) $pageId))->when($before, fn ($q) => $q->where('id', '<', $before))
             ->orderByDesc('id')->limit(self::PER_PAGE + 1)->get();
         $more = $rows->count() > self::PER_PAGE;
@@ -115,8 +120,31 @@ class ChatbotSequenceController extends Controller
         $steps = $seq->steps()->count();
 
         return view('chatbot.sequence-subscribers', [
-            'sequence' => $seq, 'rows' => $rows, 'names' => $names, 'pages' => BotcakeChat::pageMap(), 'stepCount' => $steps,
+            'sequence' => $seq, 'rows' => $rows, 'names' => $names, 'pages' => self::ownPages($team), 'stepCount' => $steps,
             'status' => $status, 'pageId' => $pageId, 'next' => $more ? $rows->last()->id : null, 'repliesOn' => BotcakeOutbox::enabled(),
         ]);
+    }
+
+    /**
+     * Spec 415: page id => name of the current company's pages (the page filter and the names of the rows), only the
+     * team's when $team is a list (TeamScope::byChartIds). One company: every page, as before.
+     *
+     * @param  list<string>|null  $team
+     * @return array<string, string>
+     */
+    private static function ownPages(?array $team): array
+    {
+        $co = Company::current();
+        $out = array_filter(BotcakeChat::pageMap(), fn ($name, $id) => Company::ofPageId((string) $id) === $co, ARRAY_FILTER_USE_BOTH);
+
+        return $team === null ? $out : array_intersect_key($out, array_flip($team));
+    }
+
+    /** Spec 415: a sequence name is unique in the company (the sequences it sees). */
+    private function freeName(?int $ignore): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($ignore) {
+            if (is_string($value) && ChatbotSequence::nameTaken($value, $ignore)) $fail('The name has already been taken.');
+        };
     }
 }
