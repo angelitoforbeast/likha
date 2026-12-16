@@ -82,9 +82,12 @@ class StaffFeedController extends Controller
                     $counts[(int) $r->user_id][$r->kind] = (int) $r->n;
                 });
 
-            $latestIds = DB::table('staff_events')->whereIn('user_id', $ids)->groupBy('user_id')->select(DB::raw('MAX(id)'));
-            $lastEvents = DB::table('staff_events')->whereIn('id', $latestIds)
-                ->get(['user_id', 'kind', 'created_at'])
+            // Spec 405: each user's newest event, a join to the derived MAX(id) per user. The derived table reads the
+            // (user_id, id) index (later/ migration 405) one dive per user; "id IN (SELECT MAX(id) ...)" became a scan.
+            $latestIds = DB::table('staff_events')->whereIn('user_id', $ids)->groupBy('user_id')
+                ->select(['user_id', DB::raw('MAX(id) AS max_id')]);
+            $lastEvents = DB::table('staff_events as e')->joinSub($latestIds, 'm', 'm.max_id', '=', 'e.id')
+                ->get(['e.user_id', 'e.kind', 'e.created_at'])
                 ->keyBy(fn ($r) => (int) $r->user_id);
         }
 

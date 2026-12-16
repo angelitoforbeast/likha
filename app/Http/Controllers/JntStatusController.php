@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use App\Jobs\ExportJntStatusToGsheet;
+use App\Services\Jnt\JntPsids;
 
 class JntStatusController extends Controller
 {
@@ -49,16 +50,11 @@ class JntStatusController extends Controller
                 'j.signingtime',
                 'j.item_name',
                 'j.rts_reason',
-                'mo.botcake_psid as botcake_psid',
                 'psm.page as page',
             ]);
 
-        // ✅ macro_output: safe 1 row per waybill
-        $q->leftJoin(DB::raw("
-            (SELECT waybill, MAX(botcake_psid) AS botcake_psid
-             FROM macro_output
-             GROUP BY waybill) mo
-        "), 'mo.waybill', '=', 'j.waybill_number');
+        // Spec 405: botcake_psid (MAX per waybill in macro_output) is looked up after the fetch, only for the rows shown
+        // or copied (JntPsids), instead of a join to a GROUP BY over every order.
 
         // ✅ page_sender_mappings: safe 1 row per sender. Spec 381 L13: the user's company's mappings only (host_scope; one
         // company: no clause), so a sender both companies map shows this company's page.
@@ -111,6 +107,7 @@ class JntStatusController extends Controller
         // ===== COPY endpoint (returns TSV for ALL filtered rows) =====
         if ((string)$request->query('copy') === '1') {
             $all = $q->get();
+            JntPsids::attach($all);
             $tsv = $this->toTsv($all);
 
             return response($tsv, 200, [
@@ -125,6 +122,7 @@ class JntStatusController extends Controller
                 'status' => $status,
                 'date_range' => $request->query('date_range'),
             ]);
+            JntPsids::attach($rows->getCollection());
 
             $totalCount  = $rows->total();
             $currentPage = $rows->currentPage();
@@ -133,6 +131,7 @@ class JntStatusController extends Controller
             $nextUrl     = $rows->nextPageUrl();
         } else {
             $rows = $q->get();
+            JntPsids::attach($rows);
 
             $totalCount  = $rows->count();
             $currentPage = 1;
