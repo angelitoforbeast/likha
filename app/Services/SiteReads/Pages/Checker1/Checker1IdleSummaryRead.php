@@ -5,14 +5,17 @@ namespace App\Services\SiteReads\Pages\Checker1;
 use App\Http\Controllers\Encoder\Checker1SettingsController;
 use App\Models\User;
 use App\Services\Checker1\Checker1IdleSummary;
+use App\Services\OrderEncode\OrderPages;
 use App\Services\SiteReads\Pages\PageQuery;
 use App\Services\SiteReads\Pages\PageRead;
 use App\Services\SiteReads\Pages\PageRefused;
 use App\Services\SiteReads\Pages\PageReadLimits;
 use App\Services\SiteReads\Pages\SiteUser;
 use App\Support\Company;
+use App\Support\IndexHint;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Spec 394 key `checker1-idle-summary`: the Encoder Checker 1 Idle Summary (/encoder/checker_1/idle-summary), through
@@ -20,9 +23,10 @@ use Illuminate\Support\Facades\Cache;
  * thresholds and the shift window; the screen classifies the gaps as the page does.
  *
  * Bounded, unlike the web page's walk of every row: at most MAX_DAYS days; only orders whose ts_date is from
- * LOOKBACK_DAYS days before the range's start to its end (the ts_date index), read in id pages of CHUNK rows within
- * the read's time limit; past MAX_ROWS rows the answer says `capped`. A status change on an order older than that is
- * not counted (the web page counts it).
+ * LOOKBACK_DAYS days before the range's start to its end, in id order within the read's time limit; past MAX_ROWS rows
+ * the answer says `capped`. A status change on an order older than that is not counted (the web page counts it).
+ * Spec 410: the window's order ids come from the (ts_date, PAGE) index first, then the rows by id, ID_CHUNK at a time
+ * (spec 394 read id pages of CHUNK rows from the table's first order on; MAX_ROWS is still a whole number of them).
  *
  * Spec 409: the default range (the last 7 days, no `start`/`end`) of the whole company (a reader with no team) is built
  * every 10 minutes by `checker1:idle-warm` (warm(): the same rows, the same code, its own time) and served from that
@@ -36,8 +40,15 @@ final class Checker1IdleSummaryRead implements PageRead, PageReadLimits
 {
     public const MAX_DAYS = 31;
     public const LOOKBACK_DAYS = 31;
+    /** Spec 394's page of rows (before 410); the cap stays a whole number of them, as it was. */
     public const CHUNK = 2000;
     public const MAX_ROWS = 40000;
+
+    /** Spec 410: order ids per statement of the rows (primary-key lookups). */
+    public const ID_CHUNK = 5000;
+
+    /** Spec 410: the index the window's order ids are read from (migration 2025_12_19_211727). */
+    public const WINDOW_INDEX = 'macro_output_ts_date_page_idx';
 
     /** Spec 409: the read's time limit (all its statements), in ms. */
     public const LIMIT_MS = 12000;
@@ -171,25 +182,59 @@ final class Checker1IdleSummaryRead implements PageRead, PageReadLimits
 
         $byUserDate = [];
         $started = hrtime(true);
-        $after = 0;
-        $seen = 0;
-        $capped = false;
-        while (true) {
+        $left = function () use ($started, $limitMs): int {
             $left = $limitMs - (int) ((hrtime(true) - $started) / 1e6);
             if ($left < 1) throw new PageRefused('too_slow');
-            $rows = PageQuery::get((clone $base)->where('id', '>', $after)->orderBy('id')->limit(self::CHUNK), $left);
-            if ($rows === []) break;
+
+            return $left;
+        };
+        $seen = 0;
+        $capped = false;
+        // Spec 410: the rows are those of before (the same statement, `$base`), in id order, the first MAX_ROWS of them
+        // and `capped` when there are that many (before: id pages of CHUNK rows, capped after the page that reached
+        // MAX_ROWS; MAX_ROWS is a whole number of pages, so the same rows and the same flag). Before, each page was
+        // `id > last ORDER BY id LIMIT CHUNK`, which MySQL ran along the primary key from the table's first order: the
+        // first page read every older order (production: the whole table, 46 s for the warm build, the live read over
+        // its 12 s). Now:
+        // 1. candidateIds(): the ids of the company's orders of the ts_date window (and the team's pages) from the
+        //    (ts_date, PAGE) index alone, with the company test of `$base` (OrderPages::scope) and the same team filter,
+        //    so every row `$base` gives is among them; sorted;
+        // 2. `$base` for ID_CHUNK of those ids at a time (primary-key lookups of the window's orders only), in id order.
+        $ids = self::candidateIds($from, $to, $team, $left());
+        foreach (array_chunk($ids, self::ID_CHUNK) as $chunk) {
+            $rows = PageQuery::get((clone $base)->whereIntegerInRaw('id', $chunk)->orderBy('id'), $left());
+            if ($rows === []) continue;
+            if ($seen + count($rows) >= self::MAX_ROWS) {
+                $rows = array_slice($rows, 0, self::MAX_ROWS - $seen);
+                $capped = true;
+            }
             Checker1IdleSummary::collect($rows, $startDate, $endDate, $byUserDate);
             $seen += count($rows);
-            $after = (int) end($rows)->id;
-            if (count($rows) < self::CHUNK) break;
-            if ($seen >= self::MAX_ROWS) {
-                $capped = true;
-                break;
-            }
+            if ($capped) break;
         }
         [$users, $byUserDate] = Checker1IdleSummary::finish($byUserDate);
 
         return ['users' => $users, 'by_user_date' => $byUserDate, 'orders_from' => substr($from, 0, 10), 'capped' => $capped, 'seen' => $seen];
+    }
+
+    /**
+     * Spec 410: the ids, ascending, of the current company's orders whose ts_date is in [$from, $to] (and on the team's
+     * pages), from macro_output's (ts_date, PAGE) index (it holds the id too) with the company test of rowsQuery()
+     * (OrderPages::scope: macro_output_pages by primary key, else the page name) and SiteUser::narrow: no order row is
+     * read. On MySQL the statement names that index when it is there (MySQL would otherwise read the ts_date index and
+     * each order's row for its PAGE).
+     *
+     * @param list<string>|null $team
+     * @return list<int>
+     */
+    private static function candidateIds(string $from, string $to, ?array $team, int $limitMs): array
+    {
+        $q = OrderPages::scope(IndexHint::force(DB::table('macro_output'), 'macro_output', self::WINDOW_INDEX), 'PAGE')
+            ->select('id')->whereBetween('ts_date', [$from, $to]);
+        SiteUser::narrow($q, 'PAGE', $team);
+        $ids = PageQuery::ids($q, $limitMs);
+        sort($ids, SORT_NUMERIC);
+
+        return $ids;
     }
 }

@@ -86,7 +86,6 @@ class HoldReport
         $asOfDateStr  = $asOfDate->toDateString();
 
         $mo = self::MO_TABLE . ' as mo';
-        $fj = self::FJ_TABLE . ' as fj';
 
         // Quoted refs for PG/MySQL
         $moItemRef    = $driver === 'pgsql' ? 'mo."' . self::MO_ITEM_COL . '"' : 'mo.`' . self::MO_ITEM_COL . '`';
@@ -108,7 +107,8 @@ class HoldReport
         // Spec 408: every statement reads the company's orders through OrderPages::rollup. Spec 409: rollup is one statement
         // (OrderPages::scopeJoin: each order once, its company by its macro_output_pages row joined by primary key, or the
         // page-name rule when it has none). One company: the statement as before (scope()).
-        $orders = fn () => \App\Services\SiteReads\Pages\TeamFilter::sql(DB::table($mo), 'mo.PAGE', $this->teamPages);
+        // Spec 410: on MySQL, from the covering index once it is built (HoldCoverIndex; no order row is read).
+        $orders = fn () => \App\Services\SiteReads\Pages\TeamFilter::sql(HoldCoverIndex::force(DB::table($mo)), 'mo.PAGE', $this->teamPages);
         $roll = fn ($q, callable $inner) => \App\Services\OrderEncode\OrderPages::rollup($q, 'mo.PAGE', $inner, fn ($o) => $o);
         $search = function ($b) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
             if ($q !== '') {
@@ -138,25 +138,43 @@ class HoldReport
         // are added up under the key the database groups that label by (OrderPages::groupKey). The per-date pivot uses
         // the day groups with holds, as the statement by label and day did.
         // -----------------------------------------------
+        // Spec 410: the J&T test is a semi-join per order (EXISTS on the waybill index), no longer a LEFT JOIN of from_jnts:
+        // the join gave an order one row per J&T row of its waybill, so the "within N days" count needed COUNT(DISTINCT
+        // order id), which made MySQL sort every order of the range before grouping (production: ~550 K orders for the
+        // default 46 days). Each order is now one row, so that count is a plain SUM and MySQL groups through a temporary
+        // table. The same orders are holds: the LEFT JOIN's "no J&T row" is NOT EXISTS of the same match (fj.waybill_number
+        // = mo.waybill), and the J&T test is made once per order: a hold with a waybill (`waybills`) is
+        //   CASE WHEN <no waybill by the blank rule> THEN 0 WHEN EXISTS (J&T row) THEN 0 ELSE 1 END
+        // and with include_blank the holds add the orders with no waybill at all (NULL never matches a J&T row, so the
+        // LEFT JOIN made each of them a hold too). Without include_blank every hold has a waybill: holds = waybills.
+        // The groups are ordered by the grouping (ORDER BY), the order the sort-based grouping of before gave them.
+        // With spec 410's covering index (later/ migration idx_macro_output_hold_cover) the orders of the range come from
+        // the index alone, with no lookup of the order rows; without it, through the ts_date index as before.
         $labelCol = $group === 'page' ? $moPageRef : $moItemRef;
-        $holdCond = 'fj.' . self::FJ_WAYBILL_COL . ' IS NULL' . ($includeBlank ? '' : " AND NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL");
+        $fjExists = 'EXISTS (SELECT 1 FROM ' . self::FJ_TABLE . ' fj WHERE fj.' . self::FJ_WAYBILL_COL . ' = ' . $moWaybillRef . ')';
+        $noWaybill = $includeBlank ? "$moWaybillRef IS NULL" : "NULLIF(TRIM($moWaybillRef), '') IS NULL";
+        $waybillHold = "CASE WHEN $noWaybill THEN 0 WHEN $fjExists THEN 0 ELSE 1 END";
         $recentFrom = $withinStart->toDateString();
         $recentTo = $withinEnd->toDateString();
         $recentInside = !($startAt && $endAt)
             || ($recentFrom >= Carbon::parse($startAt)->toDateString() && $recentTo <= Carbon::parse($endAt)->toDateString());
 
-        $main = $orders()->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL);
+        $main = $orders();
         if ($startAt && $endAt) $tsRange($main, $startAt, $endAt);
         $search($main);
-        $passRows = $roll($main, function ($p) use ($labelCol, $perDate, $dateExpr, $holdCond, $moWaybillRef, $recentInside, $recentFrom, $recentTo) {
+        $passRows = $roll($main, function ($p) use ($labelCol, $perDate, $dateExpr, $waybillHold, $includeBlank, $moWaybillRef, $recentInside, $recentFrom, $recentTo) {
             $p->selectRaw("$labelCol as label" . ($perDate ? ", $dateExpr as d" : '')
-                . ", SUM(CASE WHEN $holdCond THEN 1 ELSE 0 END) as hold_count"
-                . ", SUM(CASE WHEN $holdCond AND $moWaybillRef IS NOT NULL THEN 1 ELSE 0 END) as waybills"
-                . ($recentInside ? ', COUNT(DISTINCT CASE WHEN mo.ts_date >= ? AND mo.ts_date < ? THEN mo.id END) as recent_c' : ''),
+                . ", SUM($waybillHold) as waybills"
+                . ($includeBlank ? ", SUM(CASE WHEN $moWaybillRef IS NULL THEN 1 ELSE 0 END) as no_waybill" : '')
+                . ($recentInside ? ', SUM(CASE WHEN mo.ts_date >= ? AND mo.ts_date < ? THEN 1 ELSE 0 END) as recent_c' : ''),
                 $recentInside ? [$recentFrom, Carbon::parse($recentTo)->addDay()->toDateString()] : []);
 
-            return $p->groupByRaw($labelCol . ($perDate ? ", $dateExpr" : ''));
-        })->get();
+            $keys = $labelCol . ($perDate ? ", $dateExpr" : '');
+
+            return $p->groupByRaw($keys)->orderByRaw($keys);
+        })->get()->each(function ($r) use ($includeBlank) {
+            $r->hold_count = (int) $r->waybills + ($includeBlank ? (int) $r->no_waybill : 0);
+        });
 
         $byLabel = []; // the database's group key => {label, hold, waybills, recent}
         foreach ($passRows as $r) {

@@ -12,6 +12,11 @@
  * for (default: the first user of that company). SITE_READ_RUNS: runs per read (default 3). Per read it prints the
  * average and the longest run, the statements per run and the slowest statement. Limits (ms): rts 8000, timetable
  * 12000, hold 8000, hold-download 8000, supply 15000, idle summary 12000 (spec 409; was 4000).
+ *
+ * Spec 410: hold runs at least 3 times whatever SITE_READ_RUNS says, and says whether its covering index
+ * (idx_macro_output_hold_cover, later/ migration) is there. The idle summary is also timed live for one team's reader:
+ * SITE_READ_TEAM_USER=<user id>, else the first user of the company whose team sees only some pages (skipped when
+ * there is none).
  */
 
 use App\Models\User;
@@ -19,7 +24,10 @@ use App\Services\Jnt\HoldDownloadReport;
 use App\Services\Jnt\HoldReport;
 use App\Services\Jnt\RtsReport;
 use App\Services\Jnt\SupplyReport;
+use App\Services\Jnt\HoldCoverIndex;
 use App\Services\SiteReads\Pages\Checker1\Checker1IdleSummaryRead;
+use App\Services\SiteReads\Pages\SiteUser;
+use App\Support\IndexHint;
 use App\Services\SiteReads\Pages\Reports\EncodingTimetableReport;
 use App\Support\Company;
 use Carbon\Carbon;
@@ -29,9 +37,14 @@ use Illuminate\Support\Facades\DB;
 $co = mb_strtolower(trim((string) (getenv('SITE_READ_CO') ?: Company::default())));
 $runs = max(1, (int) (getenv('SITE_READ_RUNS') ?: 3));
 $userId = (int) (getenv('SITE_READ_USER') ?: 0);
+$teamUserId = (int) (getenv('SITE_READ_TEAM_USER') ?: 0);
 
-Company::as($co, function () use ($co, $runs, $userId) {
+Company::as($co, function () use ($co, $runs, $userId, $teamUserId) {
     $user = $userId > 0 ? User::find($userId) : User::query()->orderBy('id')->get()->first(fn ($u) => Company::ofUser($u) === Company::current());
+    // Spec 410: a reader whose team sees only some of the company's pages.
+    $teamUser = $teamUserId > 0 ? User::find($teamUserId) : User::query()->orderBy('id')->get()
+        ->first(fn ($u) => Company::ofUser($u) === Company::current() && !empty(SiteUser::teamPages($u, Company::current())));
+    $teamPages = $teamUser !== null ? SiteUser::teamPages($teamUser, Company::current()) : null;
     $now = Carbon::now('Asia/Manila');
     $today = $now->toDateString();
     [$holdFrom, $holdTo] = [$now->copy()->startOfMonth()->subMonth()->toDateString(), $today];
@@ -59,19 +72,28 @@ Company::as($co, function () use ($co, $runs, $userId) {
             return (new Checker1IdleSummaryRead())->read(['start' => $today->copy()->subDays(6)->toDateString(), 'end' => $today->toDateString()], $user);
         },
         'checker1-idle-summary, as served (12 s)' => fn () => (new Checker1IdleSummaryRead())->read([], $user),
+        // Spec 410: the live read for one team's reader (the default range: a team's view is always read live).
+        'checker1-idle-summary, live, team (12 s)' => fn () => (new Checker1IdleSummaryRead())->read([], $teamUser),
     ];
 
-    echo "Spec 409 site read timings, company $co, user " . ($user?->id ?? 'none') . ", $runs run(s) each, " . $now->format('Y-m-d H:i') . " Manila\n";
+    echo "Spec 409/410 site read timings, company $co, user " . ($user?->id ?? 'none') . ", team user " . ($teamUser?->id ?? 'none')
+        . ($teamPages !== null ? ' (' . count($teamPages) . ' pages)' : '') . ", $runs run(s) each (hold at least 3), " . $now->format('Y-m-d H:i') . " Manila\n";
+    echo 'hold covering index ' . HoldCoverIndex::NAME . ': ' . (IndexHint::exists(HoldCoverIndex::TABLE, HoldCoverIndex::NAME) ? 'present' : 'missing (hold reads through the ts_date index)') . "\n";
     foreach ($reads as $label => $read) {
         if ($user === null && str_contains($label, 'supply') || $user === null && str_contains($label, 'idle')) {
             echo str_pad($label, 40) . " skipped: no user of the company\n";
+            continue;
+        }
+        if ($teamUser === null && str_contains($label, 'team')) {
+            echo str_pad($label, 40) . " skipped: no reader of the company with a team (set SITE_READ_TEAM_USER)\n";
             continue;
         }
         $times = [];
         $count = 0;
         $slow = ['ms' => 0.0, 'sql' => ''];
         $error = null;
-        for ($i = 0; $i < $runs; $i++) {
+        $n = str_starts_with($label, 'hold (') ? max(3, $runs) : $runs;
+        for ($i = 0; $i < $n; $i++) {
             $stmts = [];
             $t = hrtime(true);
             try {
