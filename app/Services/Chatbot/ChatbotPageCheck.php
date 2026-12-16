@@ -34,6 +34,8 @@ class ChatbotPageCheck
     public const CACHE_SECONDS = 3600;
     public const UNCHECKED_SECONDS = 600; // may link ng larawan o content check na hindi pa tapos: susubukan ulit nang mas maaga
     private const CUSTOMER_KEYS_SECONDS = 600;
+    private const CUSTOMER_KEYS = 5000;          // the saved field keys read (as before 405)
+    private const CUSTOMER_KEY_PAIRS = 100000;   // spec 405: the (page, key) pairs read for them, a bound only
     public const MAX_URL_CHECKS = 20;
     public const URL_SECONDS = 20; // ang kabuuang oras ng mga tawag sa link kada takbo: ang lampas ay "not checked yet", hindi timeout ng request
     private const OPTIONAL = '/^(seq_(img_)?(1[1-9]|20)|after_order_(img_)?\d+)$/'; // hindi kailanman Missing: walang laman = walang ipapadala
@@ -438,9 +440,31 @@ class ChatbotPageCheck
         foreach (($flowPrints ?? $this->flowPrints())['saved'] as $field) $known[$field] = true;
         // Spec 368b: the saved fields of the current company's pages, cached per company (today's key for the server's own).
         $stored = Cache::remember('chatbot:page-check:customer-keys' . Company::cacheSuffix(), self::CUSTOMER_KEYS_SECONDS, fn () => Schema::hasTable('chatbot_customer_values')
-            ? Company::scope(DB::table('chatbot_customer_values'), 'page_id', null, 'id')->distinct()->limit(5000)->pluck('key')->all() : []);
+            ? self::storedKeys() : []);
         foreach ($stored as $k) if (!str_starts_with((string) $k, '__')) $known[ChatbotVars::norm((string) $k)] = true;
 
         return $known;
+    }
+
+    /**
+     * Spec 405: the saved field keys of the current company's pages (at most CUSTOMER_KEYS of them), as the old
+     * `DISTINCT key ... LIMIT 5000` gave. That one walked the whole (page_id, psid, key) index (~14.6M rows): DISTINCT key
+     * is not a prefix of any index. DISTINCT page_id, key is the prefix of chatbot_customer_values_page_key_idx (later/
+     * migration 405), so MySQL reads it as a loose index scan (one dive per page and key) with the company's page filter
+     * as its range; the keys are then made unique here.
+     *
+     * @return array<int, string>
+     */
+    private static function storedKeys(): array
+    {
+        $keys = [];
+        $pairs = Company::scope(DB::table('chatbot_customer_values'), 'page_id', null, 'id')
+            ->distinct()->limit(self::CUSTOMER_KEY_PAIRS)->get(['page_id', 'key']);
+        foreach ($pairs as $p) {
+            $keys[(string) $p->key] = true;
+            if (count($keys) >= self::CUSTOMER_KEYS) break;
+        }
+
+        return array_map('strval', array_keys($keys));
     }
 }
