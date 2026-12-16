@@ -7282,3 +7282,16 @@ Spec `docs/specs/399-compare-switch.md`. Result `docs/specs/399-compare-switch.r
 | S-399.3 | happy | `order-encode:compare-switch status` reports on and writes nothing; `OFF` (any case) writes `0` and reports off; `status` then reports off; `on` writes `1` (one row for the server) and reports on | `test_S_399_3_the_switch_flips_and_reports_the_state` | 2026-12-16 pass |
 | S-399.3 | negative | Any other word: "Write on, off or status.", non-zero exit, nothing written | `test_S_399_3_a_wrong_word_changes_nothing` | 2026-12-16 pass |
 | S-399.4 | happy | The order-encode test folder (1569 tests) and `CompanyScanTest` pass unchanged | see the result | 2026-12-16 pass |
+
+## Slice 400 – J&T page mapping saves again
+
+Spec `docs/specs/400-mapping-save.md`. Result `docs/specs/400-mapping-save.result.md`. Tests in `tests/Feature/Company/400/MappingSaveTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-400.1 | happy | Two companies; "Old Spray Page" is a name of no company and no channel, and its orders carry incepxion's row: incepxion's `/jnt/accounts/mapping` lists it; saving an account for it redirects with "Page mappings saved." and writes incepxion's own row; clearing it removes that row | `test_S_400_1_a_page_of_no_company_with_the_companys_orders_is_listed_and_its_mapping_saves` | 2026-12-16 pass |
+| S-400.2 | happy | The whole form (every listed page, that page included) saves every page, no 404, no skip note; likha's mapping untouched | `test_S_400_2_the_whole_form_with_such_a_page_saves_every_page` | 2026-12-16 pass |
+| S-400.3 | security | Another company's page posted by hand: not saved, its mapping untouched, the other page saves, message "… 1 page was skipped (not this company's)."; clearing another company's page, a no-company name whose orders are another company's, and a name with no orders: all skipped ("3 pages were skipped"); likha still lists and reads its own mapping | `test_S_400_3_another_companys_page_posted_by_hand_is_skipped_and_the_rest_saves` | 2026-12-16 pass |
+| S-400.4 | edge | One company on the server: any page saves as before, message unchanged, no statement names `macro_output` or `host_scope` | `test_S_400_4_one_company_saves_as_before_with_no_order_lookup` | 2026-12-16 pass |
+| S-400.5 | security | An account id of another company anywhere in the form: 404 and nothing saved (also the pages before it) | `test_S_400_5_an_account_of_another_company_is_refused_and_nothing_saves` | 2026-12-16 pass |
+| S-400.6 | security | Amendment 400-1 (the production case): Shop L is tagged to likha and has two old orders tagged incepxion. Not listed on incepxion's mapping page; a hand-posted save or clear for it is skipped ("1 page was skipped"), incepxion's other pages save, likha's mapping untouched and still listed for likha | `test_S_400_6_a_page_tagged_to_another_company_with_old_orders_of_this_company_is_not_listed_or_saved` | 2026-12-16 pass |

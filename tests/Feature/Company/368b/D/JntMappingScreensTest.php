@@ -79,7 +79,8 @@ class JntMappingScreensTest extends JntCompanyTestCase
         $this->assertSame(['Shop I'], $r->viewData('pages')->all());
         $this->assertSame(['Shop I'], $r->viewData('mappings')->keys()->all());
 
-        $this->post('/jnt/accounts/mapping', ['mappings' => ['Shop L' => $i->id]])->assertNotFound();
+        // Spec 400: another company's page is skipped (not saved), no longer a 404 for the whole form.
+        $this->post('/jnt/accounts/mapping', ['mappings' => ['Shop L' => $i->id]])->assertRedirect();
         $this->post('/jnt/accounts/mapping', ['mappings' => ['Shop I' => $l->id]])->assertNotFound();
         $this->assertSame($l->id, (int) DB::table('page_jnt_mappings')->where('page', 'Shop L')->value('jnt_account_id'));
         $this->assertSame($i->id, (int) DB::table('page_jnt_mappings')->where('page', 'Shop I')->value('jnt_account_id'));
