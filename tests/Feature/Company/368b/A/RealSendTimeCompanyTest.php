@@ -125,9 +125,59 @@ class RealSendTimeCompanyTest extends ChatblastTestCase
         $this->assertSame([], DB::getQueryLog()); // the other company reads the same cached value
         DB::disableQueryLog();
 
+        // Spec 401: a found date is kept for a day (was 10 minutes), then read again.
         $this->travel(11)->minutes();
         DB::table('chatbot_replies')->delete();
-        $this->assertNull($this->firstConfirmed()); // 10 minutes: read again
+        $this->assertSame('2026-10-20 08:00:00', $this->firstConfirmed());
+        $this->travel(1)->days();
+        $this->assertNull($this->firstConfirmed());
+    }
+
+    /** The value before spec 401: one MIN per status over both gateways (via IN). */
+    private function firstConfirmedBefore(): ?string
+    {
+        $mins = array_filter(array_map(fn ($s) => DB::table('chatbot_replies')->whereIn('via', \App\Services\Chatbot\Gateways::ALL)->where('confirmed_status', $s)->min('sent_at'),
+            \App\Services\Chatbot\SendStatus::STATUSES));
+
+        return $mins ? (string) min($mins) : null;
+    }
+
+    public function test_S_401_5_first_confirmed_is_todays_value_for_mixed_via_rows_with_one_min_per_via_and_status(): void
+    {
+        $row = fn (string $at, ?string $via, ?string $status) => DB::table('chatbot_replies')->insert(['page_id' => 1001, 'psid' => 7001, 'node_id' => 'n2',
+            'kind' => 'send', 'status' => 'sent', 'http' => 202, 'sent_at' => $at, 'via' => $via]
+            + ($status ? ['confirmed_status' => $status, 'confirmed_at' => $at] : []));
+        $row('2026-10-10 08:00:00', null, 'sent');                // no gateway: not counted
+        $row('2026-10-11 08:00:00', 'botcake', 'sent');           // another via: not counted
+        $row('2026-10-12 08:00:00', 'forbeast', null);            // not confirmed: not counted
+        $row('2026-10-12 09:00:00', 'forbeast', 'unknown');       // a status outside STATUSES: not counted
+        $row('2026-10-15 08:00:00', 'forbeast', 'sent');
+        $row('2026-10-14 08:00:00', 'incepxionbot', 'failed');    // the oldest counted row
+        $row('2026-10-16 08:00:00', 'incepxionbot', 'partial');
+        $before = $this->firstConfirmedBefore();
+        $this->assertSame('2026-10-14 08:00:00', $before);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->assertSame($before, $this->firstConfirmed());
+        $queries = array_values(array_filter(DB::getQueryLog(), fn ($q) => str_contains($q['query'], 'chatbot_replies')));
+        DB::disableQueryLog();
+
+        $this->assertCount(count(\App\Services\Chatbot\Gateways::ALL) * count(\App\Services\Chatbot\SendStatus::STATUSES), $queries);
+        $pairs = [];
+        foreach ($queries as $q) {
+            $this->assertStringContainsString('min("sent_at")', $q['query']);
+            $this->assertStringContainsString('"via" = ? and "confirmed_status" = ?', $q['query']);
+            $this->assertStringNotContainsString(' in (', $q['query']);
+            $pairs[] = implode('|', $q['bindings']);
+        }
+        $this->assertSame(['forbeast|sent', 'forbeast|partial', 'forbeast|failed', 'incepxionbot|sent', 'incepxionbot|partial', 'incepxionbot|failed'], $pairs);
+
+        // No confirmed send of a gateway left: null, as before.
+        foreach (['sent', 'partial', 'failed'] as $s) DB::table('chatbot_replies')->where('confirmed_status', $s)->delete();
+        Cache::flush();
+        $this->assertSame($this->firstConfirmedBefore(), $this->firstConfirmed());
+        $this->assertNull($this->firstConfirmed());
     }
 
     public function test_372u_a_null_first_confirmed_is_kept_60_seconds_only(): void

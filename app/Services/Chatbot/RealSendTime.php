@@ -23,7 +23,7 @@ class RealSendTime
 
     /** Spec 372u: the cache of firstConfirmed(), one key for every company (its value is the same for all). */
     public const FIRST_CONFIRMED_KEY = 'real_send_time:first_confirmed';
-    public const FIRST_CONFIRMED_TTL = 600;
+    public const FIRST_CONFIRMED_TTL = 86400; // spec 401: a found date is cached for a day (was 10 minutes)
     public const FIRST_CONFIRMED_NULL_TTL = 60;
 
     /** May mga column na (client_ref, confirmed_*, via)? */
@@ -51,16 +51,26 @@ class RealSendTime
      * Spec 372u: no Company::scope here, on purpose. The date Forbeast's send_status first existed is one global fact with
      * no per-company meaning (the same for every company), and the scope's (page_id NOT IN (...) OR page_id IS NULL)
      * defeats the MIN() seek on (via, confirmed_status, sent_at): with two companies it scanned ~36M rows for 30 minutes.
-     * The callers still scope their own rows. Cached under one company-free key for 10 minutes; a null (none yet) for
-     * 60 s only, so the first send_status shows soon (Cache::remember would not keep a null at all).
+     * The callers still scope their own rows. Cached under one company-free key; a null (none yet) for 60 s only, so the
+     * first send_status shows soon (Cache::remember would not keep a null at all).
+     *
+     * Spec 401: one MIN per via value and status (via = ? AND confirmed_status = ?), each one seek on the index (via,
+     * confirmed_status, sent_at); the smallest is taken. `via IN (both gateways)` defeated MySQL's MIN() seek and scanned
+     * ~45M index entries. A found date is cached for a day (FIRST_CONFIRMED_TTL): only a new, earlier row could change it,
+     * and every new row is sent now.
      */
     private function firstConfirmed(): ?string
     {
         $hit = Cache::get(self::FIRST_CONFIRMED_KEY);
         if (is_array($hit) && array_key_exists('at', $hit)) return $hit['at'];
 
-        $mins = array_filter(array_map(fn ($s) => DB::table('chatbot_replies')->whereIn('via', Gateways::ALL)->where('confirmed_status', $s)->min('sent_at'),
-            SendStatus::STATUSES));
+        $mins = [];
+        foreach (Gateways::ALL as $via) {
+            foreach (SendStatus::STATUSES as $s) {
+                $mins[] = DB::table('chatbot_replies')->where('via', $via)->where('confirmed_status', $s)->min('sent_at');
+            }
+        }
+        $mins = array_filter($mins, fn ($m) => $m !== null && $m !== '');
         $at = $mins ? (string) min($mins) : null;
         Cache::put(self::FIRST_CONFIRMED_KEY, ['at' => $at], $at === null ? self::FIRST_CONFIRMED_NULL_TTL : self::FIRST_CONFIRMED_TTL);
 
