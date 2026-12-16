@@ -87,6 +87,51 @@ final class OrgChartStore
         if ($withActor) $out['actor_pages'] = $actorPages;
         // Spec 411 amendment 3: the company's "Page access follows the org chart" switch, so the bot follows it too.
         $out['page_access_by_chart'] = TeamPages::byChart($co);
+        // Spec 417: each team once (its Team Leader boxes, its commission rule, off) and the Team Leader boxes.
+        $out['teams'] = self::teams($chart);
+        $out['leader_boxes'] = self::leaderBoxes($chart);
+
+        return $out;
+    }
+
+    /**
+     * Spec 417: every team once, in chart order: {box_id (its first box, which holds the pages), name, leaders (its Team
+     * Leader boxes), commission: {active: false, rules}}. A team saved before 417 shows the default rule, undated.
+     *
+     * @return list<array{box_id: string, name: string, leaders: list<string>, commission: array{active: bool, rules: list<array<string, mixed>>}}>
+     */
+    public static function teams(OrgChart $chart): array
+    {
+        $out = [];
+        foreach ($chart->teamBoxes() as $lead) {
+            $out[] = ['box_id' => $lead, 'name' => $chart->meta($lead)['team']['name'], 'leaders' => $chart->leadersOf($lead),
+                'commission' => ['active' => false, 'rules' => $chart->commission($lead) ?: [OrgChart::defaultCommission(null)]]];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Spec 417: the Team Leader boxes, where "Make team" shows: a box on the team level, or a box with no level whose
+     * person's role is on the team level. In chart order.
+     *
+     * @return list<string>
+     */
+    public static function leaderBoxes(OrgChart $chart): array
+    {
+        $teamLevel = $chart->org()['team_level'];
+        $ids = array_values(array_filter(array_column($chart->boxes(), 'user_id')));
+        $roles = [];
+        // One read for every box's person; someone who left counts as no one.
+        foreach (People::rowsOf($ids) as $id => $row) {
+            if (!People::inactive($row['profile']?->status)) $roles[(int) $id] = People::shape($row)['role'];
+        }
+        $out = [];
+        foreach ($chart->boxes() as $box) {
+            $level = $chart->meta($box['id'])['level'];
+            $byRole = $level === null && $box['user_id'] !== null && $chart->roleLevel($roles[$box['user_id']] ?? null) === $teamLevel;
+            if ($level === $teamLevel || $byRole) $out[] = $box['id'];
+        }
 
         return $out;
     }
@@ -138,7 +183,7 @@ final class OrgChartStore
                     $editor->box($c, $box);
                     [$id, $name] = self::eligible($co, $body['user_id']);
 
-                    return self::clearLeft($c, $co, $box)->put($box, $id, $name);
+                    return TeamRoster::capped($c, self::clearLeft($c, $co, $box)->put($box, $id, $name), $box);
                 }),
             'level' => self::change($co, $body, function (OrgChart $c) use ($box, $body, $editor) {
                 $editor->organize($c, $box);
@@ -158,8 +203,17 @@ final class OrgChartStore
         return self::change($co, $body, function (OrgChart $c) use ($box, $parent, $editor) {
             $editor->box($c, $box);
             $editor->parent($c, $parent);
+            $next = $c->reparent($box, $parent);
+            // Spec 417 amendment 1: a team card moves as one (its second OIC's box goes along); a box moved into a team
+            // never makes it more than 6 staff.
+            if ($c->leadOf($box) === $box) {
+                foreach (array_slice($c->leadersOf($box), 1) as $joiner) {
+                    $editor->box($c, $joiner);
+                    $next = $next->reparent($joiner, $parent);
+                }
+            }
 
-            return $c->reparent($box, $parent);
+            return TeamRoster::capped($c, $next, $box);
         });
     }
 
@@ -173,23 +227,75 @@ final class OrgChartStore
     {
         $pages = TeamPages::companyPages($co);
         $confirm = ($body['confirm_move'] ?? false) === true;
+        // Spec 417 amendment 1: the team card's form ({name, pages, oics, staff, under?}) and "Remove team" (null with
+        // `release: true`: the team's boxes go, its people are back in "Not in a box").
+        if (is_array($body['team']) && array_key_exists('oics', $body['team'])) return self::roster($co, $box, $body, $editor, $pages, $confirm);
+        if ($body['team'] === null && ($body['release'] ?? false) === true) {
+            return self::change($co, $body, function (OrgChart $c) use ($box, $editor, $pages) {
+                if ($c->box($box) === null) throw new BoxMissing();
+
+                return TeamRoster::release($c, $editor, $box, $pages);
+            });
+        }
 
         return self::change($co, $body, function (OrgChart $c) use ($box, $body, $editor, $pages, $confirm) {
             $editor->organize($c, $box);
             if ($c->box($box) === null) throw new BoxMissing();
             $team = OrgChart::team($body['team'], $pages);
+            // Spec 417: a joined Team Leader box changes the team it joined (its first box holds the pages); joining a team
+            // is the Manager's only when that team's first box is in their part of the chart too.
+            $target = $c->leadOf($box) ?? $box;
+            if ($target !== $box && $team !== null) $editor->organize($c, $target);
+            if (isset($team['join'])) {
+                $lead = $c->box($team['join']) === null ? null : $c->leadOf($team['join']);
+                if ($lead !== null) $editor->organize($c, $lead);
+
+                return $c->setTeam($box, $team, $pages);
+            }
             $holders = $c->holders($pages);
-            $editor->pages($c, $team, $holders, $box);
+            $editor->pages($c, $team, $holders, $target);
             if ($team !== null && $team['pages'] !== OrgChart::ALL_PAGES) {
                 $moves = [];
                 foreach ($team['pages'] as $name) {
                     $holder = $holders[\App\Support\Company::pageKey($name)] ?? null;
-                    if ($holder !== null && $holder !== $box) $moves[] = ['page' => $name, 'box_id' => $holder, 'team' => $c->meta($holder)['team']['name'] ?? ''];
+                    if ($holder !== null && $holder !== $target) $moves[] = ['page' => $name, 'box_id' => $holder, 'team' => $c->meta($holder)['team']['name'] ?? ''];
                 }
                 if ($moves !== [] && !$confirm) throw self::pagesHeld($moves);
             }
 
             return $c->setTeam($box, $team, $pages);
+        });
+    }
+
+    /**
+     * Spec 417 amendment 1: the team card's one save (TeamRoster::save): name, pages, 1 or 2 Marketing OICs and up to 6
+     * marketing staff, from the company's active people.
+     *
+     * @param  array<string, string>  $pages
+     * @return array{0: OrgChart, 1: int}
+     */
+    private static function roster(string $co, string $box, array $body, ChartEditor $editor, array $pages, bool $confirm): array
+    {
+        $raw = $body['team'];
+
+        return self::change($co, $body, function (OrgChart $c) use ($co, $box, $raw, $editor, $pages, $confirm) {
+            if ($c->box($box) === null) throw new BoxMissing();
+            $team = OrgChart::team(['name' => $raw['name'] ?? null, 'pages' => $raw['pages'] ?? []], $pages);
+            [$oics, $staff] = TeamRoster::people($raw);
+            $names = [];
+            foreach ([...$oics, ...$staff] as $id) $names[$id] = self::eligible($co, $id)[1];
+            $held = function (OrgChart $c, string $lead, array $team) use ($pages, $confirm) {
+                if ($team['pages'] === OrgChart::ALL_PAGES) return;
+                $holders = $c->holders($pages);
+                $moves = [];
+                foreach ($team['pages'] as $name) {
+                    $holder = $holders[\App\Support\Company::pageKey($name)] ?? null;
+                    if ($holder !== null && $holder !== $lead) $moves[] = ['page' => $name, 'box_id' => $holder, 'team' => $c->meta($holder)['team']['name'] ?? ''];
+                }
+                if ($moves !== [] && !$confirm) throw self::pagesHeld($moves);
+            };
+
+            return TeamRoster::save($c, $editor, $box, ($raw['under'] ?? false) === true, $team, $oics, $staff, $names, $pages, $held);
         });
     }
 
@@ -302,7 +408,7 @@ final class OrgChartStore
             if ($from !== null) $editor->box($c, (string) $from['id']);
             $editor->box($c, $to);
 
-            return self::clearLeft($c, $co, $to)->move($id, $to);
+            return TeamRoster::capped($c, self::clearLeft($c, $co, $to)->move($id, $to), $to);
         });
     }
 

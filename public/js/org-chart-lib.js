@@ -33,21 +33,24 @@
      * top boxes side by side. Four or more children with no children of their own are stacked in one column under their
      * parent instead of spread out, so a chart of ~100 boxes stays readable. Positions are computed, never stored.
      */
-    function layoutChart(boxes) {
+    function layoutChart(boxes, sizes) {
         const children = childrenOf(boxes);
         const kids = (id) => children.get(id) || [];
-        const stacks = (id) => kids(id).length >= STACK_FROM && kids(id).every((child) => kids(child).length === 0);
+        // Spec 417 amendment 1: a team card has its own size ({w, h}); cards stand side by side, never stacked.
+        const own = (id) => (sizes && sizes[id]) || null;
+        const ownW = (id) => (own(id) ? own(id).w : NODE_W);
+        const stacks = (id) => kids(id).length >= STACK_FROM && kids(id).every((child) => kids(child).length === 0 && !own(child));
         const widths = new Map();
         const seen = new Set();
 
         const width = (id) => {
             if (widths.has(id)) return widths.get(id);
-            if (seen.has(id)) return NODE_W; // a cycle never comes from the site; drawn as a leaf rather than looping
+            if (seen.has(id)) return ownW(id); // a cycle never comes from the site; drawn as a leaf rather than looping
             seen.add(id);
             const list = kids(id);
-            const w = list.length === 0 ? NODE_W
+            const w = list.length === 0 ? ownW(id)
                 : stacks(id) ? NODE_W + STACK_INDENT
-                : Math.max(NODE_W, sum(list.map(width)) + GAP_X * (list.length - 1));
+                : Math.max(ownW(id), sum(list.map(width)) + GAP_X * (list.length - 1));
             widths.set(id, w);
             return w;
         };
@@ -64,7 +67,8 @@
                 });
                 return;
             }
-            placed[id] = {x: left + (w - NODE_W) / 2, y: top, stacked};
+            placed[id] = {x: left + (w - ownW(id)) / 2, y: top, stacked};
+            if (own(id)) { placed[id].w = own(id).w; placed[id].h = own(id).h; }
             let x = left + (w - (sum(list.map(width)) + GAP_X * Math.max(0, list.length - 1))) / 2;
             for (const child of list) {
                 place(child, x, top + NODE_H + GAP_Y, false);
@@ -274,8 +278,8 @@
         const all = Object.values(places || {});
         if (all.length === 0 || !(w > 0) || !(h > 0)) return {x: 0, y: 0, z: FIT_MAX_ZOOM, fit: false};
 
-        const left = Math.min(...all.map((p) => p.x)), right = Math.max(...all.map((p) => p.x + NODE_W));
-        const top = Math.min(...all.map((p) => p.y)), bottom = Math.max(...all.map((p) => p.y + NODE_H));
+        const left = Math.min(...all.map((p) => p.x)), right = Math.max(...all.map((p) => p.x + (p.w || NODE_W)));
+        const top = Math.min(...all.map((p) => p.y)), bottom = Math.max(...all.map((p) => p.y + (p.h || NODE_H)));
         const fit = Math.min(FIT_MAX_ZOOM, (w * (1 - 2 * FIT_PADDING)) / (right - left), (h * (1 - 2 * FIT_PADDING)) / (bottom - top));
         if (fit >= READABLE_ZOOM) return {x: w / 2 - ((left + right) / 2) * fit, y: h / 2 - ((top + bottom) / 2) * fit, z: fit, fit: true};
 
@@ -326,7 +330,252 @@
         const l = zoomPath(at(from), at(to))(ease(t)), z = size / l[2];
         return {x: px - l[0] * z, y: py - l[1] * z, z};
     }
+    // ---- Spec 417 (the bot's 107): Make team on a Team Leader box; every box under it is in the team ----
+
+    /** One colour per team on the canvas: the line on the left of its boxes, their tint, and the team name's text. */
+    const TEAM_COLORS = [
+        {line: '#6366F1', tint: '#EEF2FF', text: '#3730A3'},
+        {line: '#0D9488', tint: '#F0FDFA', text: '#115E59'},
+        {line: '#D97706', tint: '#FFFBEB', text: '#92400E'},
+        {line: '#DB2777', tint: '#FDF2F8', text: '#9D174D'},
+        {line: '#2563EB', tint: '#EFF6FF', text: '#1E40AF'},
+        {line: '#16A34A', tint: '#F0FDF4', text: '#166534'},
+        {line: '#9333EA', tint: '#FAF5FF', text: '#6B21A8'},
+        {line: '#DC2626', tint: '#FEF2F2', text: '#991B1B'},
+    ];
+
+    /** The default rule when the team has none dated yet (OrgChart::defaultCommission). */
+    const DEFAULT_COMMISSION = {from: null, base: 'prof_profit', team: 5, leaders: 2.5, members: 2.5, member_divisor: 6};
+
+    /** The team box (its first box) of a box that holds or joined a team; null for any other box. */
+    function leadOf(org, id) {
+        const team = metaOf(org, id).team;
+        return team ? (team.with || id) : null;
+    }
+
+    /** Every team once, in chart order: the server's list, or (a chart answer before 417) one per box with a team. */
+    function teamList(org, boxes) {
+        if (!org) return [];
+        if (Array.isArray(org.teams)) return org.teams;
+        const out = [];
+        for (const box of boxes) {
+            const team = metaOf(org, box.id).team;
+            if (team && !team.with) out.push({box_id: box.id, name: team.name, leaders: [box.id], commission: null});
+        }
+        for (const box of boxes) {
+            const team = metaOf(org, box.id).team;
+            const entry = team && team.with ? out.find((t) => t.box_id === team.with) : undefined;
+            if (entry) entry.leaders.push(box.id);
+        }
+        return out;
+    }
+
+    /** The team a box is in: the first box of the team held by the nearest box at or above it; null for none. */
+    function teamOf(org, boxes, id) {
+        const parent = new Map(boxes.map((box) => [box.id, box.parent_id]));
+        const seen = new Set();
+        for (let at = id; at !== null && at !== undefined && !seen.has(at); at = parent.has(at) ? parent.get(at) : null) {
+            seen.add(at);
+            const lead = leadOf(org, at);
+            if (lead !== null) return lead;
+        }
+        return null;
+    }
+
+    /** A team's colour, by its place in the team list. */
+    function teamColor(org, boxes, lead) {
+        const index = lead === null ? -1 : teamList(org, boxes).findIndex((team) => team.box_id === lead);
+        return index < 0 ? null : TEAM_COLORS[index % TEAM_COLORS.length];
+    }
+
+    /** A Team Leader box: the server's list; from an answer before 417, a box on the team level. */
+    function isLeaderBox(org, id) {
+        if (!org) return false;
+        return Array.isArray(org.leader_boxes) ? org.leader_boxes.includes(id) : metaOf(org, id).level === org.team_level;
+    }
+
+    /** Whether a box can make or join a team: no level or the team level, in no team, and no team below it (teams don't nest). */
+    function canMakeTeam(org, boxes, id) {
+        if (!org) return false;
+        const level = metaOf(org, id).level;
+        if (level !== null && level !== undefined && level !== org.team_level) return false;
+        return teamOf(org, boxes, id) === null && ![...descendantsOf(boxes, id)].some((below) => leadOf(org, below) !== null);
+    }
+
+    /** The teams a box can join: none of their Team Leader boxes above or below it. Labelled "Glow (Team Leader A, Team Leader B)". */
+    function joinChoices(org, boxes, id) {
+        const below = descendantsOf(boxes, id);
+        const above = new Set();
+        const parent = new Map(boxes.map((box) => [box.id, box.parent_id]));
+        for (let at = parent.has(id) ? parent.get(id) : null; at !== null && at !== undefined && !above.has(at); at = parent.has(at) ? parent.get(at) : null) above.add(at);
+        const title = (box) => (boxes.find((b) => b.id === box) || {title: 'a box'}).title;
+        return teamList(org, boxes)
+            .filter((team) => !team.leaders.includes(id) && team.leaders.every((leader) => !below.has(leader) && !above.has(leader)))
+            .map((team) => ({box_id: team.box_id, label: team.name + ' (' + team.leaders.map(title).join(', ') + ')'}));
+    }
+
+    /** Every box in a team: its Team Leader boxes and every box under them. */
+    function teamMembers(org, boxes, lead) {
+        const out = new Set();
+        for (const box of boxes) if (teamOf(org, boxes, box.id) === lead) out.add(box.id);
+        return out;
+    }
+
+    const percent = (n) => Number.parseFloat(n.toFixed(4)) + '%';
+    const DATE = new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
+
+    /**
+     * The commission rule in words (read-only; it is off): the team's share of Prof.Profit, the Team Leaders' share split
+     * between the Team Leader boxes, each member's share over the fixed divisor, and from when. The latest dated rule.
+     */
+    function commissionLines(rules, leaders) {
+        const rule = rules && rules.length > 0 ? rules[rules.length - 1] : DEFAULT_COMMISSION;
+        const count = Math.max(1, leaders);
+        return [
+            'Team: ' + percent(rule.team) + " of Prof.Profit of the team's pages",
+            count === 1 ? 'Marketing OIC: ' + percent(rule.leaders)
+                : 'Marketing OICs: ' + percent(rule.leaders) + ', split between ' + count + ' OICs (' + percent(rule.leaders / count) + ' each)',
+            'Each marketing staff: ' + percent(rule.members) + ' ÷ ' + rule.member_divisor + ' = ' + percent(rule.members / rule.member_divisor) + ', whatever the number of staff',
+            rule.from === null ? 'Dated when the team is saved' : 'From ' + DATE.format(new Date(rule.from + 'T00:00:00Z')),
+        ];
+    }
+
+    // ---- Spec 417 amendment 1: each team is one card (its OICs, its staff, its pages) ----
+
+    const CARD_W = 300;
+    const MAX_OICS = 2;
+    const MAX_STAFF = 6;
+    const STAFF_PER_ROW = 3;
+    const CARD_PAGES = 6;
+
+    /** Every box of a team (its OIC boxes and every box under them); drawn as the one card. */
+    function teamBoxIds(org, boxes, lead) {
+        const entry = teamList(org, boxes).find((team) => team.box_id === lead);
+        const out = new Set();
+        for (const leader of entry ? entry.leaders : [lead]) {
+            out.add(leader);
+            for (const below of descendantsOf(boxes, leader)) out.add(below);
+        }
+        return out;
+    }
+
+    /** The boxes drawn on the canvas: every box outside a team, and each team's first box (its card). */
+    function canvasBoxes(org, boxes) {
+        if (!org) return boxes;
+        const hidden = new Set();
+        for (const team of teamList(org, boxes)) {
+            for (const id of teamBoxIds(org, boxes, team.box_id)) if (id !== team.box_id) hidden.add(id);
+        }
+        return boxes.filter((box) => !hidden.has(box.id));
+    }
+
+    /** "Ana", "Bea and Carlo". */
+    function andList(names) {
+        return names.length <= 1 ? (names[0] || '') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+    }
+
+    /**
+     * A team's card: {box_id, name, color, oics: [{box_id, user_id, name}], staff: [...], vacant, pages: 'all' | [names],
+     * rows (the card's text)}. `nameOf(box)`: the person's name, or null for a vacant box.
+     */
+    function teamCard(org, boxes, lead, nameOf) {
+        const entry = teamList(org, boxes).find((team) => team.box_id === lead) || {box_id: lead, name: '', leaders: [lead], commission: null};
+        const byId = new Map(boxes.map((box) => [box.id, box]));
+        const leaders = entry.leaders.filter((id) => byId.has(id));
+        const person = (id) => ({box_id: id, user_id: byId.get(id).user_id === undefined ? null : byId.get(id).user_id, name: nameOf(byId.get(id))});
+        const oics = leaders.map(person).filter((p) => p.name !== null);
+        const staff = [];
+        let vacant = 0;
+        const inTeam = teamBoxIds(org, boxes, lead);
+        for (const box of boxes) {
+            if (!inTeam.has(box.id) || leaders.includes(box.id)) continue;
+            const p = person(box.id);
+            if (p.name === null) vacant++; else staff.push(p);
+        }
+        const team = metaOf(org, lead).team;
+        const pages = team ? team.pages : [];
+        const staffItems = staff.map((p) => p.name).concat(vacant ? [vacant === 1 ? '1 vacant place' : vacant + ' vacant places'] : []);
+        const rows = [];
+        for (let i = 0; i < staffItems.length; i += STAFF_PER_ROW) rows.push(staffItems.slice(i, i + STAFF_PER_ROW).join(', ') + (i + STAFF_PER_ROW < staffItems.length ? ',' : ''));
+        const pageLines = pages === 'all' ? ['All pages']
+            : pages.length === 0 ? ['No pages yet']
+            : pages.length <= CARD_PAGES ? pages.slice()
+            : pages.slice(0, CARD_PAGES - 1).concat(['and ' + (pages.length - CARD_PAGES + 1) + ' more']);
+        return {
+            box_id: lead, name: entry.name || (team ? team.name : ''), color: teamColor(org, boxes, lead), leaders, commission: entry.commission || null,
+            oics, staff, vacant, pages,
+            text: {
+                oics: oics.length ? andList(oics.map((p) => p.name)) : 'No OIC yet',
+                staff: rows.length ? rows : ['No staff yet'],
+                pagesTitle: 'Facebook Pages assigned to ' + (entry.name || (team ? team.name : '')),
+                pages: pageLines,
+            },
+        };
+    }
+
+    /** The card's height in px (the page and the bot draw it at exactly this height, so the layout is known first). */
+    function cardHeight(card) {
+        return 204 + card.text.staff.length * 20 + card.text.pages.length * 20;
+    }
+
+    /** {lead: {w, h}} for layoutChart. */
+    function cardSizes(org, boxes, nameOf) {
+        const out = {};
+        for (const team of teamList(org, boxes)) {
+            if (boxes.some((box) => box.id === team.box_id)) out[team.box_id] = {w: CARD_W, h: cardHeight(teamCard(org, boxes, team.box_id, nameOf))};
+        }
+        return out;
+    }
+
+    /**
+     * The form's people check, as the server's: 1 or 2 OICs, up to 6 staff, nobody twice. Answer the sentence to show,
+     * or null when it can be saved.
+     */
+    function rosterProblem(name, oics, staff) {
+        if (String(name || '').trim() === '') return 'Give the team a name.';
+        if (oics.length < 1 || oics.length > MAX_OICS) return 'Choose 1 or 2 Marketing OICs.';
+        if (staff.length > MAX_STAFF) return 'A team has up to 6 marketing staff. Take one out first.';
+        if (new Set([...oics, ...staff]).size !== oics.length + staff.length) return 'A person can be in the team only once.';
+        return null;
+    }
+
+    /** The form's body: the team (name, pages), its OICs and staff (site ids); `under` makes a new team under the box. */
+    function rosterBody(name, all, picked, oics, staff, under) {
+        return Object.assign(teamBody(name, all, picked), {oics: oics.map(Number), staff: staff.map(Number)}, under ? {under: true} : {});
+    }
+
+    /**
+     * The people the form offers: every active person, with where they are now ("in Team B", "in Encoder") so a choice
+     * that moves someone is seen. `people` {id: name}.
+     */
+    function rosterPeople(org, boxes, people, lead) {
+        const inThis = lead === null ? new Set() : teamBoxIds(org, boxes, lead);
+        const where = new Map();
+        for (const box of boxes) {
+            if (box.user_id === null || box.user_id === undefined) continue;
+            const team = teamOf(org, boxes, box.id);
+            const label = inThis.has(box.id) ? null
+                : team !== null ? 'in ' + ((teamList(org, boxes).find((t) => t.box_id === team) || {name: 'a team'}).name)
+                : 'in ' + box.title;
+            where.set(String(box.user_id), label);
+        }
+        return Object.entries(people).map(([id, name]) => ({id: Number(id), name, where: where.get(id) || null}))
+            .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+    }
+
+    /** What a move does to the box's team, for the move's question; null when its team stays the same. */
+    function moveTeamNote(org, boxes, id, parent) {
+        if (leadOf(org, id) !== null) return null; // a Team Leader box takes its team with it
+        const name = (lead) => (teamList(org, boxes).find((team) => team.box_id === lead) || {name: ''}).name;
+        const before = teamOf(org, boxes, id), after = teamOf(org, boxes, parent);
+        if (before === after) return null;
+        if (before === null) return 'It joins the team "' + name(after) + '".';
+        return after === null ? 'It leaves the team "' + name(before) + '".' : 'It moves from the team "' + name(before) + '" to the team "' + name(after) + '".';
+    }
+
     const lib = {
+        TEAM_COLORS, DEFAULT_COMMISSION, leadOf, teamList, teamOf, teamColor, isLeaderBox, canMakeTeam, joinChoices, teamMembers, commissionLines, moveTeamNote,
+        CARD_W, MAX_OICS, MAX_STAFF, teamBoxIds, canvasBoxes, andList, teamCard, cardHeight, cardSizes, rosterProblem, rosterBody, rosterPeople,
         VIEW_MS, ease, viewAt,
         SMALLEST_BOX_TEXT, READABLE_TEXT, READABLE_ZOOM, FIT_MAX_ZOOM, openingView, focusZoom,
         NODE_W, NODE_H, STACK_FROM, childrenOf, layoutChart, descendantsOf, canMoveUnder, boxAt, inScope, canAddUnder, metaOf,

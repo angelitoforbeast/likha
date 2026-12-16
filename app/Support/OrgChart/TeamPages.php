@@ -261,7 +261,9 @@ final class TeamPages
         $up = $chart->teamBoxOf($own);
         if ($up !== null) $teams[$up] = true;
         foreach ($chart->below($own) as $b) {
-            if ($chart->meta((string) $b['id'])['team'] !== null) $teams[(string) $b['id']] = true;
+            // Spec 417: a joined Team Leader box below counts as its team (by the team's first box).
+            $lead = $chart->leadOf((string) $b['id']);
+            if ($lead !== null) $teams[$lead] = true;
         }
         if ($teams === []) return null;
 

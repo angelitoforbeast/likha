@@ -67,7 +67,8 @@ class SeedOneTeamTest extends Org389TestCase
         $team = collect($chart['boxes'])->firstWhere('title', 'Likha');
         $this->assertSame($top, $team['parent_id']);
         $this->assertSame($oic1->id, $team['user_id']);
-        $this->assertSame(['level' => 'team-leader', 'team' => ['name' => 'Likha', 'pages' => 'all']], $chart['org']['boxes'][$team['id']]);
+        // Spec 417: a team saved now keeps its commission rule (off) from the day it was saved.
+        $this->assertSame(['level' => 'team-leader', 'team' => ['name' => 'Likha', 'pages' => 'all', 'commission' => [\App\Support\OrgChart\OrgChart::defaultCommission(now()->toDateString())]]], $chart['org']['boxes'][$team['id']]);
         $staff = collect($chart['boxes'])->where('parent_id', $team['id'])->values();
         $this->assertSame([$oic2->id, $m1->id, $m2->id], $staff->pluck('user_id')->all());
         $this->assertSame(['Marketing Staff'], $staff->pluck('title')->unique()->values()->all());

@@ -236,3 +236,147 @@ test('413b moves of the view (as the bot 104): 150 ms, eased, by the zoom path o
         assert.ok(Math.abs(c.x - centre(z1).x) < 1e-6 && Math.abs(c.y - centre(z1).y) < 1e-6);
     }
 });
+
+// ---- Spec 417 / 107: Make team. The same cases run on the site's library and the bot's. ----
+const t = (id, parent_id = null, title = id.toUpperCase()) => ({id, parent_id, title, user_id: null});
+// CEO > (A > (A1 > A2), B > B1, C)
+const chart417 = [t('ceo'), t('a', 'ceo'), t('a1', 'a'), t('a2', 'a1'), t('b', 'ceo'), t('b1', 'b'), t('c', 'ceo')];
+const rule = {from: '2026-12-17', base: 'prof_profit', team: 5, leaders: 2.5, members: 2.5, member_divisor: 6};
+const org417 = {
+    version: 3,
+    levels: [{id: 'ceo', name: 'CEO'}, {id: 'team-leader', name: 'Team Leader'}, {id: 'staff', name: 'Staff'}],
+    team_level: 'team-leader',
+    roles: {},
+    boxes: {
+        ceo: {level: 'ceo', team: null},
+        a: {level: 'team-leader', team: {name: 'Glow', pages: ['P1']}},
+        b: {level: 'team-leader', team: {name: 'Glow', pages: ['P1'], with: 'a'}},
+        b1: {level: 'staff', team: null},
+    },
+    teams: [{box_id: 'a', name: 'Glow', leaders: ['a', 'b'], commission: {active: false, rules: [rule]}}],
+    leader_boxes: ['a', 'b', 'c'],
+};
+
+test('417 a team is the Team Leader boxes and every box under them, one colour each', () => {
+    assert.equal(L.leadOf(org417, 'a'), 'a');
+    assert.equal(L.leadOf(org417, 'b'), 'a', 'a joined box: the team\'s first box');
+    assert.equal(L.leadOf(org417, 'a1'), null);
+    assert.deepEqual(['ceo', 'a', 'a1', 'a2', 'b', 'b1', 'c'].map((id) => L.teamOf(org417, chart417, id)), [null, 'a', 'a', 'a', 'a', 'a', null]);
+    assert.equal(L.teamOf(org417, chart417, null), null);
+    assert.deepEqual(L.teamColor(org417, chart417, 'a'), L.TEAM_COLORS[0]);
+    assert.equal(L.teamColor(org417, chart417, null), null);
+    assert.deepEqual([...L.teamMembers(org417, chart417, 'a')].sort(), ['a', 'a1', 'a2', 'b', 'b1']);
+    // Two teams, two colours, in chart order.
+    const two = {...org417, boxes: {...org417.boxes, c: {level: 'team-leader', team: {name: 'Kusina', pages: 'all'}}},
+        teams: [...org417.teams, {box_id: 'c', name: 'Kusina', leaders: ['c'], commission: null}]};
+    assert.deepEqual(L.teamColor(two, chart417, 'c'), L.TEAM_COLORS[1]);
+});
+
+test('417 an answer from before 417 (no teams list, no Team Leader boxes) reads the teams from the boxes', () => {
+    const old = {...org417, teams: undefined, leader_boxes: undefined};
+    assert.deepEqual(L.teamList(old, chart417), [{box_id: 'a', name: 'Glow', leaders: ['a', 'b'], commission: null}]);
+    assert.equal(L.isLeaderBox(old, 'a'), true);
+    assert.equal(L.isLeaderBox(old, 'c'), false, 'no level: not a Team Leader box without the list');
+    assert.equal(L.isLeaderBox(org417, 'c'), true);
+    assert.equal(L.isLeaderBox(null, 'a'), false);
+});
+
+test('417 Make team: a box with no level or the team level, in no team, with no team below', () => {
+    assert.equal(L.canMakeTeam(org417, chart417, 'c'), true);
+    assert.equal(L.canMakeTeam(org417, chart417, 'a'), false, 'has a team');
+    assert.equal(L.canMakeTeam(org417, chart417, 'a1'), false, 'in a team');
+    assert.equal(L.canMakeTeam(org417, chart417, 'ceo'), false, 'another level');
+    const noLevel = {...org417, boxes: {...org417.boxes, ceo: {level: null, team: null}}};
+    assert.equal(L.canMakeTeam(noLevel, chart417, 'ceo'), false, 'a team below');
+    assert.equal(L.canMakeTeam(null, chart417, 'c'), false);
+});
+
+test('417 Join an existing team offers the teams none of whose Team Leader boxes is above or below the box', () => {
+    assert.deepEqual(L.joinChoices(org417, chart417, 'c'), [{box_id: 'a', label: 'Glow (A, B)'}]);
+    assert.deepEqual(L.joinChoices(org417, chart417, 'a'), [], 'already a Team Leader box of it');
+    assert.deepEqual(L.joinChoices(org417, chart417, 'a2'), [], 'under one of its Team Leader boxes');
+    assert.deepEqual(L.joinChoices(org417, chart417, 'ceo'), [], 'above them');
+});
+
+test('417 the commission rule in words: OICs split, staff over the fixed 6, from its date', () => {
+    assert.deepEqual(L.commissionLines([rule], 2), [
+        "Team: 5% of Prof.Profit of the team's pages",
+        'Marketing OICs: 2.5%, split between 2 OICs (1.25% each)',
+        'Each marketing staff: 2.5% \u00f7 6 = 0.4167%, whatever the number of staff',
+        'From Dec 17, 2026',
+    ]);
+    assert.equal(L.commissionLines([rule], 1)[1], 'Marketing OIC: 2.5%');
+    assert.equal(L.commissionLines(null, 1)[3], 'Dated when the team is saved', 'no rule yet: the default, undated');
+    const later = {...rule, from: '2027-02-01', team: 6};
+    assert.equal(L.commissionLines([rule, later], 1)[0], "Team: 6% of Prof.Profit of the team's pages", 'the latest rule');
+});
+
+test('417 a move says what it does to the box\'s team', () => {
+    assert.equal(L.moveTeamNote(org417, chart417, 'c', 'a'), 'It joins the team "Glow".', 'a box with no team of its own joins the team it goes under');
+    const plain = {...org417, leader_boxes: []};
+    assert.equal(L.moveTeamNote(plain, chart417, 'a2', 'ceo'), 'It leaves the team "Glow".');
+    assert.equal(L.moveTeamNote(plain, chart417, 'a2', 'b1'), null, 'the same team');
+    assert.equal(L.moveTeamNote(plain, chart417, 'a', 'c'), null, 'a Team Leader box takes its team with it');
+    const two = {...org417, boxes: {...org417.boxes, c: {level: 'team-leader', team: {name: 'Kusina', pages: 'all'}}},
+        teams: [...org417.teams, {box_id: 'c', name: 'Kusina', leaders: ['c'], commission: null}]};
+    assert.equal(L.moveTeamNote(two, chart417, 'a2', 'c'), 'It moves from the team "Glow" to the team "Kusina".');
+    const ceoKid = [...chart417, t('x', 'ceo')];
+    assert.equal(L.moveTeamNote(two, ceoKid, 'x', 'a1'), 'It joins the team "Glow".');
+});
+
+// ---- Spec 417 amendment 1: each team is one card (its OICs, its staff, its pages). ----
+const people417 = {11: 'Ana', 12: 'Bea', 21: 'Mia', 22: 'Ben', 23: 'Kai', 24: 'Ria'};
+const cardChart = [
+    {...t('ceo'), user_id: null}, {...t('a', 'ceo'), user_id: 11}, {...t('a1', 'a'), user_id: 21}, {...t('a2', 'a1'), user_id: 22},
+    {...t('b', 'ceo'), user_id: 12}, {...t('b1', 'b'), user_id: 23}, {...t('b2', 'b'), user_id: null}, {...t('c', 'ceo'), user_id: 24},
+];
+const nameOf417 = (box) => (box.user_id === null || box.user_id === undefined ? null : people417[box.user_id] || null);
+
+test('417-1 the canvas draws each team as one card: its first box stands for every box of the team', () => {
+    assert.deepEqual(L.canvasBoxes(org417, cardChart).map((b) => b.id), ['ceo', 'a', 'c']);
+    assert.deepEqual([...L.teamBoxIds(org417, cardChart, 'a')].sort(), ['a', 'a1', 'a2', 'b', 'b1', 'b2']);
+    assert.equal(L.canvasBoxes(null, cardChart).length, 8);
+});
+
+test('417-1 a card: OICs, staff (vacant places counted), pages, and its height from its rows', () => {
+    const card = L.teamCard(org417, cardChart, 'a', nameOf417);
+    assert.deepEqual(card.oics.map((p) => p.name), ['Ana', 'Bea']);
+    assert.deepEqual(card.staff.map((p) => p.name), ['Mia', 'Ben', 'Kai']);
+    assert.equal(card.vacant, 1);
+    assert.deepEqual(card.text, {oics: 'Ana and Bea', staff: ['Mia, Ben, Kai,', '1 vacant place'], pagesTitle: 'Facebook Pages assigned to Glow', pages: ['P1']});
+    assert.equal(L.cardHeight(card), 204 + 2 * 20 + 1 * 20);
+    assert.deepEqual(L.cardSizes(org417, cardChart, nameOf417), {a: {w: L.CARD_W, h: 264}});
+    const many = {...org417, boxes: {...org417.boxes, a: {level: 'team-leader', team: {name: 'Glow', pages: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7']}}}};
+    assert.deepEqual(L.teamCard(many, cardChart, 'a', nameOf417).text.pages, ['P1', 'P2', 'P3', 'P4', 'P5', 'and 2 more']);
+    const all = {...org417, boxes: {...org417.boxes, a: {level: 'team-leader', team: {name: 'Glow', pages: 'all'}}}};
+    assert.deepEqual(L.teamCard(all, cardChart, 'a', nameOf417).text.pages, ['All pages']);
+    assert.equal(L.andList(['Ana']), 'Ana');
+    assert.equal(L.andList(['Ria', 'Luis', 'Joy']), 'Ria, Luis and Joy');
+});
+
+test('417-1 the layout gives a card its own size and never stacks cards', () => {
+    const boxes = [t('m'), t('t1', 'm'), t('t2', 'm'), t('t3', 'm'), t('t4', 'm')];
+    const sizes = {t1: {w: 300, h: 260}, t2: {w: 300, h: 300}, t3: {w: 300, h: 260}, t4: {w: 300, h: 260}};
+    const places = L.layoutChart(boxes, sizes);
+    assert.deepEqual(['t1', 't2', 't3', 't4'].map((id) => places[id].y), [200, 200, 200, 200], 'side by side under the Manager');
+    assert.equal(places.t2.x - places.t1.x, 300 + 32);
+    assert.deepEqual([places.t2.w, places.t2.h], [300, 300]);
+    assert.equal(L.layoutChart(boxes).t2.stacked, true, 'boxes still stack');
+});
+
+test('417-1 the form: 1 or 2 OICs, up to 6 staff, nobody twice; the body the server takes', () => {
+    assert.equal(L.rosterProblem('Team A', [11], [21, 22]), null);
+    assert.equal(L.rosterProblem(' ', [11], []), 'Give the team a name.');
+    assert.equal(L.rosterProblem('A', [], []), 'Choose 1 or 2 Marketing OICs.');
+    assert.equal(L.rosterProblem('A', [1, 2, 3], []), 'Choose 1 or 2 Marketing OICs.');
+    assert.equal(L.rosterProblem('A', [1], [2, 3, 4, 5, 6, 7, 8]), 'A team has up to 6 marketing staff. Take one out first.');
+    assert.equal(L.rosterProblem('A', [1], [1]), 'A person can be in the team only once.');
+    assert.deepEqual(L.rosterBody('Team A', false, new Set(['p1']), ['11'], [21], true), {name: 'Team A', pages: ['p1'], oics: [11], staff: [21], under: true});
+    assert.deepEqual(L.rosterBody('Team A', true, new Set(), [11], [], false), {name: 'Team A', pages: 'all', oics: [11], staff: []});
+});
+
+test('417-1 the people offered say where each one is now', () => {
+    const rows = L.rosterPeople(org417, cardChart, {...people417, 30: 'Zed'}, 'a');
+    assert.deepEqual(rows.map((r) => [r.name, r.where]), [['Ana', null], ['Bea', null], ['Ben', null], ['Kai', null], ['Mia', null], ['Ria', 'in C'], ['Zed', null]]);
+    assert.equal(L.rosterPeople(org417, cardChart, people417, null).find((r) => r.name === 'Ana').where, 'in Glow');
+});

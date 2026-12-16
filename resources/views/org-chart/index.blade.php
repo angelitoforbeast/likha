@@ -38,9 +38,36 @@
     .oc-node.dragging .oc-card { box-shadow: 0 10px 24px rgb(0 0 0 / .18); }
     .oc-card { display: grid; gap: 4px; min-height: 112px; box-sizing: border-box; padding: 10px 12px; text-align: left;
       background: #fff; border: 1px solid #9ca3af; border-radius: 12px; box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
-    .oc-node.team .oc-card { border-left: 4px solid #6366f1; }
+    /* Spec 417: a team's boxes (its Team Leader boxes and every box under them) share the team's colour. */
+    .oc-node.inteam .oc-card { border-left: 4px solid var(--team-line); background: var(--team-tint); }
     .oc-node.sel .oc-card { border-color: #0f766e; box-shadow: 0 0 0 2px rgb(15 118 110 / .3); }
-    .oc-node.sel.team .oc-card { border-left-color: #0f766e; }
+    .oc-node.sel.inteam .oc-card { border-left-color: #0f766e; }
+    .oc-node.inteam .oc-team { background: #fff; color: var(--team-text); box-shadow: inset 0 0 0 1px var(--team-line); }
+    /* Spec 417 amendment 1: a team is one card (L.cardHeight gives its height; these sizes add up to it). */
+    .oc-node.oc-teamcard { width: 300px; }
+    .oc-tc { box-sizing: border-box; height: 100%; overflow: hidden; border: 1px solid #d1d5db; border-radius: 12px; background: #fff; text-align: left; }
+    .oc-node.sel .oc-tc { border-color: #0f766e; box-shadow: 0 0 0 2px rgb(15 118 110 / .3); }
+    .oc-node.dragging .oc-tc { box-shadow: 0 10px 24px rgb(0 0 0 / .18); }
+    .oc-tc-head { box-sizing: border-box; height: 48px; margin: -1px -1px 0; padding: 12px 16px; border-radius: 12px 12px 0 0; background: var(--team-line);
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 700; color: #fff; }
+    .oc-tc-body { padding: 12px 16px; }
+    .oc-tc-body p { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .oc-tc-label { margin-bottom: 2px !important; font-size: 14px; line-height: 20px; font-weight: 600; color: #4b5563; }
+    .oc-tc-oics { margin-bottom: 10px !important; font-size: 16px; line-height: 22px; font-weight: 700; color: #111827; }
+    .oc-tc-row { font-size: 14px; line-height: 20px; color: #1f2937; }
+    .oc-tc-row:last-of-type { margin-bottom: 12px !important; }
+    .oc-tc-pages { box-sizing: border-box; padding: 10px 12px; border-radius: 8px; background: var(--team-tint); }
+    .oc-tc-ptitle { margin-bottom: 4px !important; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--team-text); }
+    .oc-tc-page { font-size: 14px; line-height: 20px; font-weight: 600; color: #111827; }
+    .oc-make { display: inline-flex; min-height: 32px; justify-self: start; box-sizing: border-box; align-items: center; justify-content: center; border: 1px solid #4f46e5;
+      border-radius: 6px; background: #fff; padding: 0 8px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 600; color: #4338ca; cursor: pointer; }
+    .oc-make:hover { background: #eef2ff; }
+    .oc-make:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+    .oc-radio { display: grid; gap: 8px; }
+    .oc-radio label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #1f2937; }
+    .oc-radio input { width: 16px; height: 16px; margin: 0; }
+    .oc-lines-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 20px; color: #374151; }
+    .oc-foot { display: grid; gap: 8px; padding: 12px 16px; border-top: 1px solid #e5e7eb; }
     .oc-head { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 8px; }
     .oc-title { min-width: 0; margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: #111827; overflow-wrap: anywhere; }
     .oc-level { flex: none; border-radius: 4px; background: #eef2ff; padding: 2px 6px; font-size: 14px; line-height: 20px; font-weight: 600; color: #4338ca; }
@@ -317,20 +344,50 @@
         drawMap();
     }
 
+    // Spec 417 amendment 1: a team's first box is drawn as the team's card (its OICs, its staff, its pages); the team's
+    // other boxes are not drawn. Click it to open the team.
+    function cardEl(box) {
+        const card = L.teamCard(org, boxes(), box.id, who), c = card.color || L.TEAM_COLORS[0];
+        const movable = canBox(box.id) && rights.boxes !== 'none';
+        const node = el('div', {class: 'oc-node oc-teamcard' + (movable ? ' movable' : '') + (panel && (panel.kind === 'box' || panel.kind === 'team') && panel.id === box.id ? ' sel' : ''),
+            'data-id': box.id, 'data-team-card': '', tabindex: '0', role: 'button', 'aria-label': 'Team ' + card.name + '. Press Enter to open the team.'}, [
+            el('span', {class: 'oc-handle top'}),
+            el('div', {class: 'oc-tc'}, [
+                el('div', {class: 'oc-tc-head', text: card.name}),
+                el('div', {class: 'oc-tc-body'}, [
+                    el('p', {class: 'oc-tc-label', text: 'Marketing OICs'}),
+                    el('p', {class: 'oc-tc-oics', text: card.text.oics}),
+                    el('p', {class: 'oc-tc-label', text: 'Marketing staff'}),
+                    ...card.text.staff.map((row) => el('p', {class: 'oc-tc-row', text: row})),
+                    el('div', {class: 'oc-tc-pages'}, [el('p', {class: 'oc-tc-ptitle', text: card.text.pagesTitle}),
+                        ...card.text.pages.map((name) => el('p', {class: 'oc-tc-page', text: name}))]),
+                ]),
+            ]),
+        ]);
+        node.setAttribute('style', 'height:' + L.cardHeight(card) + 'px;--team-line:' + c.line + ';--team-tint:' + c.tint + ';--team-text:' + c.text);
+        return node;
+    }
+
     function nodeEl(box) {
-        const meta = L.metaOf(org, box.id), level = L.levelName(org, meta.level), team = L.teamSummary(meta.team), teamBox = L.isTeamBox(org, box.id);
+        if (org !== null && L.leadOf(org, box.id) === box.id) return cardEl(box);
+        const meta = L.metaOf(org, box.id), level = L.levelName(org, meta.level), team = L.teamSummary(meta.team);
         const movable = canBox(box.id) && rights.boxes !== 'none';
         const h = holder(box);
+        // Spec 417: the team's colour on every box of the team; "Make team" on a Team Leader box with no team yet.
+        const color = L.teamColor(org, boxes(), L.teamOf(org, boxes(), box.id)), leader = L.isLeaderBox(org, box.id);
+        const makeTeam = leader && canOrg(box.id) && L.canMakeTeam(org, boxes(), box.id);
         const card = el('div', {class: 'oc-card'}, [
             el('div', {class: 'oc-head'}, [el('p', {class: 'oc-title', text: box.title}), level ? el('span', {class: 'oc-level', 'data-level': '', text: level}) : null]),
             el('p', {class: 'oc-who' + (h === null || h.left ? ' vacant' : ''), text: whoText(box)}),
             team ? el('p', {class: 'oc-team', 'data-team': '', text: team}) : null,
-            teamBox && !team ? el('p', {class: 'oc-noteam', text: 'No team yet'}) : null,
+            makeTeam ? el('button', {type: 'button', class: 'oc-make', 'data-make-team': box.id, onclick: () => openTeam(box.id)}, 'Make team') : null,
+            leader && !team && !makeTeam && !color ? el('p', {class: 'oc-noteam', text: 'No team yet'}) : null,
         ]);
-        const node = el('div', {class: 'oc-node' + (teamBox ? ' team' : '') + (movable ? ' movable' : '') + (panel && panel.kind === 'box' && panel.id === box.id ? ' sel' : ''),
+        const node = el('div', {class: 'oc-node' + (color ? ' inteam' : '') + (movable ? ' movable' : '') + (panel && (panel.kind === 'box' || panel.kind === 'team') && panel.id === box.id ? ' sel' : ''),
             'data-id': box.id, tabindex: '0', role: 'button', 'aria-label': box.title + ', ' + (who(box) || 'vacant') + '. Press Enter to open this box.'}, [
             el('span', {class: 'oc-handle top'}), card, el('span', {class: 'oc-handle bottom'}),
         ]);
+        if (color) node.setAttribute('style', '--team-line:' + color.line + ';--team-tint:' + color.tint + ';--team-text:' + color.text);
         if (canAdd(box.id)) {
             const plus = el('button', {type: 'button', class: 'oc-plus', 'data-plus': box.id, 'aria-label': 'Add a box under ' + box.title,
                 title: 'Add a box under this one. Or drag from here to another box to move that box under this one.'}, icon('plus'));
@@ -340,7 +397,7 @@
     }
 
     function render() {
-        places = L.layoutChart(boxes());
+        places = L.layoutChart(L.canvasBoxes(org, boxes()), org === null ? {} : L.cardSizes(org, boxes(), who));
         world.querySelectorAll('.oc-node').forEach((n) => n.remove());
         for (const box of boxes()) {
             const p = places[box.id];
@@ -361,6 +418,7 @@
 
     const at = (id) => (drag && drag.kind === 'move' && drag.moved && drag.id === id ? {x: drag.x, y: drag.y} : places[id]);
     const hOf = (id) => heights[id] || L.NODE_H - 8;
+    const wOf = (id) => (places[id] && places[id].w) || L.NODE_W; // a team card is wider
     // Lines from a box's bottom to the top of each box under it (a stacked column: from its left, into each box's side),
     // with small rounded corners, as the flow builder's smooth-step lines.
     function stepPath(sx, sy, tx, ty) {
@@ -379,7 +437,7 @@
             const p = at(box.parent_id), c = at(box.id);
             const d = places[box.id].stacked
                 ? sidePath(p.x + 20, p.y + hOf(box.parent_id), c.x, c.y + hOf(box.id) / 2)
-                : stepPath(p.x + L.NODE_W / 2, p.y + hOf(box.parent_id), c.x + L.NODE_W / 2, c.y);
+                : stepPath(p.x + wOf(box.parent_id) / 2, p.y + hOf(box.parent_id), c.x + wOf(box.id) / 2, c.y);
             lines.append(svg('path', {d}));
         }
         if (temp) lines.append(svg('path', {d: `M${temp.a.x},${temp.a.y} L${temp.b.x},${temp.b.y}`, class: 'temp'}));
@@ -392,7 +450,7 @@
     let drag = null;
 
     cv.addEventListener('pointerdown', (ev) => {
-        if (ev.target.closest('.oc-bar, .oc-sheet, .oc-minimap')) return;
+        if (ev.target.closest('.oc-bar, .oc-sheet, .oc-minimap, .oc-make')) return;
         if (ev.pointerType === 'mouse' && ev.button !== 0) return;
         cv.setPointerCapture(ev.pointerId);
         viewMove++;
@@ -433,7 +491,7 @@
             if (!drag.moved && Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < SLOP) return;
             drag.moved = true; cv.classList.add('moving');
             const p = places[drag.from];
-            drawLines({a: {x: p.x + L.NODE_W / 2, y: p.y + hOf(drag.from)}, b: toWorld(ev.clientX, ev.clientY)});
+            drawLines({a: {x: p.x + wOf(drag.from) / 2, y: p.y + hOf(drag.from)}, b: toWorld(ev.clientX, ev.clientY)});
         }
     });
     function cancelDrag() {
@@ -458,8 +516,8 @@
             d.node.classList.remove('dragging');
             if (!d.moved) return openBox(d.id);
             // Dropped on another box: ask to move it there. Anywhere else, or a drop that changes nothing: back to its place.
-            const rects = boxes().filter((b) => places[b.id]).map((b) => ({id: b.id, x: places[b.id].x, y: places[b.id].y, w: L.NODE_W, h: hOf(b.id)}));
-            const target = L.boxAt({x: d.x + L.NODE_W / 2, y: d.y + hOf(d.id) / 2}, rects, d.id);
+            const rects = boxes().filter((b) => places[b.id]).map((b) => ({id: b.id, x: places[b.id].x, y: places[b.id].y, w: wOf(b.id), h: hOf(b.id)}));
+            const target = L.boxAt({x: d.x + wOf(d.id) / 2, y: d.y + hOf(d.id) / 2}, rects, d.id);
             d.node.style.transform = `translate(${places[d.id].x}px, ${places[d.id].y}px)`;
             drawLines();
             if (target !== null && L.canMoveUnder(boxes(), d.id, target) && canAdd(target)) askMove(d.id, target);
@@ -515,7 +573,7 @@
         const list = boxes().filter((b) => places[b.id]);
         if (!list.length) return null;
         const x0 = Math.min(...list.map((b) => places[b.id].x)), y0 = Math.min(...list.map((b) => places[b.id].y));
-        const x1 = Math.max(...list.map((b) => places[b.id].x + L.NODE_W)), y1 = Math.max(...list.map((b) => places[b.id].y + hOf(b.id)));
+        const x1 = Math.max(...list.map((b) => places[b.id].x + wOf(b.id))), y1 = Math.max(...list.map((b) => places[b.id].y + hOf(b.id)));
         return {x0, y0, x1, y1};
     }
     // The whole chart in view with 15% to spare (the flow builder's fit), never above 100%.
@@ -539,7 +597,7 @@
         if (!p) return;
         // As the bot's: never under the zoom where box text reads at 12 px (L.focusZoom).
         const z = clampZ(L.focusZoom(view.z));
-        moveView({x: cv.clientWidth / 2 - (p.x + L.NODE_W / 2) * z, y: cv.clientHeight / 2 - (p.y + hOf(id) / 2) * z, z});
+        moveView({x: cv.clientWidth / 2 - (p.x + wOf(id) / 2) * z, y: cv.clientHeight / 2 - (p.y + hOf(id) / 2) * z, z});
     }
 
     // With a box in focus, Enter or Space opens its panel; "+" in focus adds a box under it.
@@ -573,7 +631,7 @@
         for (const b of boxes()) {
             const p = places[b.id];
             if (!p) continue;
-            g.fillRect(f.ox + p.x * f.s, f.oy + p.y * f.s, Math.max(2, L.NODE_W * f.s), Math.max(2, hOf(b.id) * f.s));
+            g.fillRect(f.ox + p.x * f.s, f.oy + p.y * f.s, Math.max(2, wOf(b.id) * f.s), Math.max(2, hOf(b.id) * f.s));
         }
         // Outside the part in view: a light veil, as the flow builder's overview.
         g.fillStyle = 'rgb(240 240 240 / .6)';
@@ -706,7 +764,7 @@
     function askMove(id, parent) {
         const box = byId(id), target = parent === null ? null : byId(parent);
         ask('Move ' + (box ? box.title : 'the box') + ' under ' + (target ? target.title : 'the company (top)') + '?',
-            'The box and every box under it move together. Who sees which pages follows the new place.',
+            ['The box and every box under it move together. Who sees which pages follows the new place.', L.moveTeamNote(org, boxes(), id, parent)].filter(Boolean).join(' '),
             (b) => send('PATCH', '/org-chart/boxes/' + id, {parent_id: parent}, {button: b, busyText: 'Moving...', done: done(),
                 onHeld: null}), 'Move the box', 'primary');
     }
@@ -722,7 +780,7 @@
     function showPanel(kind, content) {
         sheet.replaceChildren(...content);
         sheet.hidden = false;
-        sheet.setAttribute('aria-label', kind === 'levels' ? 'Levels and roles' : kind === 'add' ? 'Add a box' : 'Box details');
+        sheet.setAttribute('aria-label', kind === 'levels' ? 'Levels and roles' : kind === 'add' ? 'Add a box' : kind === 'team' ? 'Team' : 'Box details');
         sheet.scrollTop = 0;
     }
     function closePanel() {
@@ -730,12 +788,13 @@
         panel = null;
         sheet.hidden = true;
         sheet.replaceChildren();
-        if (was && was.kind === 'box') world.querySelectorAll('.oc-node.sel').forEach((n) => n.classList.remove('sel'));
+        if (was && (was.kind === 'box' || was.kind === 'team')) world.querySelectorAll('.oc-node.sel').forEach((n) => n.classList.remove('sel'));
         if (history.replaceState && location.hash) history.replaceState(null, '', location.pathname + location.search);
     }
     function reopen() {
         if (!panel) return;
         if (panel.kind === 'box') return byId(panel.id) ? openBox(panel.id, true) : closePanel();
+        if (panel.kind === 'team') return byId(panel.id) ? openBox(panel.id, true) : closePanel(); // saved: back to the box
         if (panel.kind === 'levels') return openLevels();
         closePanel();
     }
@@ -746,6 +805,7 @@
     function openBox(id, keepView) {
         const box = byId(id);
         if (!box) return;
+        if (org !== null && L.leadOf(org, id) !== null) return openTeam(L.leadOf(org, id), keepView); // a team card
         panel = {kind: 'box', id};
         select(id);
         if (!keepView) centerOn(id);
@@ -805,8 +865,22 @@
         }
         parts.push(section('Person', person));
 
-        // Team (team-level boxes): its name and pages.
-        if (org !== null && L.isTeamBox(org, id)) parts.push(section('Team', [teamEditor(box, meta.team, organize)]));
+        // Spec 417 amendment 1: the team this box is in, or Make team: on an old Team Leader box, the box itself becomes the
+        // team's card; on any other box, a new team under it.
+        if (org !== null) {
+            const inTeam = L.teamOf(org, boxes(), id), rows = [];
+            if (inTeam !== null) {
+                rows.push(el('p', {style: 'margin:0;font-size:14px;color:#111827'}, ['In the team ', el('span', {style: 'font-weight:600',
+                    text: (L.teamList(org, boxes()).find((t) => t.box_id === inTeam) || {name: ''}).name}), '.']));
+            } else if (organize && L.isLeaderBox(org, id) && L.canMakeTeam(org, boxes(), id)) {
+                rows.push(el('p', {style: 'margin:0;font-size:14px;color:#374151', text: 'Make this box a team: its person is the Marketing OIC, the people in the boxes under it the marketing staff.'}),
+                    el('div', {}, button('primary', 'Make team', () => openTeam(id, false, 'here'), {'data-make-team': id})));
+            } else if (organize) {
+                rows.push(el('p', {style: 'margin:0;font-size:14px;color:#374151', text: 'A new team under this box: its name, Marketing OICs, staff and pages.'}),
+                    el('div', {}, button('primary', 'Make team', () => openTeam(id, false, 'under'), {'data-make-team': id})));
+            }
+            if (rows.length) parts.push(section('Team', rows));
+        }
 
         // A box under this one.
         if (canAdd(id)) {
@@ -826,9 +900,91 @@
         showPanel('box', parts);
     }
 
+    // Spec 417: Make team on a Team Leader box, one form and one save: the team's name and pages, or "Join an existing
+    // team"; the boxes under it are its members; the commission rule shows read-only (it is off). On a box with a team:
+    // the team's form (a joined box changes the team it joined), Save team and Remove team.
+    // Spec 417 amendment 1: the team's one form ("Make team" / "Edit team"): its name and pages, its Marketing OICs (1 or
+    // 2 people), its marketing staff (up to 6 people) and the commission rule, read-only (it is off). One save draws the
+    // card. `id`: the team's first box; with `mode` 'under' a new team under box `id`, with 'here' box `id` becomes the team.
+    function openTeam(id, keepView, mode) {
+        const box = byId(id);
+        if (!box || org === null) return;
+        const lead = L.leadOf(org, id);
+        panel = {kind: 'team', id};
+        select(id);
+        if (!keepView && lead !== null) centerOn(id);
+        const card = lead === null ? null : L.teamCard(org, boxes(), lead, who);
+        const team = lead === null ? null : L.metaOf(org, lead).team;
+        const editable = lead !== null ? canOrg(lead) : canOrg(id);
+        const form = teamEditor(box, lead === null ? (mode === 'here' ? id : null) : lead, team, editable);
+        const offered = L.rosterPeople(org, boxes(), people, lead !== null ? lead : mode === 'here' ? id : null);
+        const label = (p) => p.name + (p.where ? ' (' + p.where + ')' : '');
+        const below = mode === 'here' ? [...L.descendantsOf(boxes(), id)].map((b) => byId(b).user_id).filter((u) => u !== null && people[String(u)] !== undefined) : [];
+        const startOics = card ? card.oics.map((p) => p.user_id) : mode === 'here' && box.user_id !== null ? [box.user_id] : [];
+        const staff = new Set(card ? card.staff.map((p) => p.user_id) : below);
+        const oicSelect = (aria, value, optional) => el('select', {class: 'oc-in', 'aria-label': aria, 'data-oic': '', disabled: !editable},
+            [el('option', {value: '', text: optional ? 'No second OIC' : 'Choose a person'}),
+                ...offered.map((p) => el('option', {value: String(p.id), text: label(p), selected: p.id === value}))]);
+        const oic1 = oicSelect('Marketing OIC', startOics[0], false), oic2 = oicSelect('Second Marketing OIC', startOics[1], true);
+        const oics = () => [oic1.value, oic2.value].filter((v) => v !== '').map(Number);
+        const query = el('input', {type: 'search', class: 'oc-in', placeholder: 'Search people', 'aria-label': 'Search people'});
+        const staffCount = el('span', {style: 'font-size:14px;color:#4b5563', 'aria-live': 'polite'});
+        const staffList = el('ul', {class: 'oc-pages', 'aria-label': 'Marketing staff', 'data-staff-list': ''});
+        const problem = el('p', {class: 'oc-warn', role: 'status'});
+        const commission = el('ul', {class: 'oc-lines-list', 'data-commission': ''});
+        const save = editable ? button('primary', team ? 'Save team' : 'Make team', () => saveTeam(box, L.rosterBody(form.name(), form.all(), form.picked(), oics(), [...staff], mode === 'under'), false, save, form.name())) : null;
+        const remove = editable && team ? button('danger', 'Remove team', () => askRemoveTeam(lead)) : null;
+        function drawStaff() {
+            const q = query.value.trim().toLowerCase(), taken = new Set(oics());
+            const rows = offered.filter((p) => !taken.has(p.id) && (q === '' || p.name.toLowerCase().includes(q)));
+            staffCount.textContent = staff.size + ' of ' + L.MAX_STAFF + ' chosen';
+            staffList.replaceChildren(...rows.map((p) => {
+                const cb = el('input', {type: 'checkbox', checked: staff.has(p.id), disabled: !editable || (!staff.has(p.id) && staff.size >= L.MAX_STAFF)});
+                cb.addEventListener('change', () => { if (cb.checked) staff.add(p.id); else staff.delete(p.id); draw(); });
+                return el('li', {}, el('label', {}, [cb, el('span', {style: 'min-width:0;overflow-wrap:anywhere'}, [p.name, p.where ? el('span', {class: 'oc-held', text: p.where}) : null])]));
+            }));
+            if (!rows.length) staffList.append(el('li', {class: 'none', text: q ? 'No one matches.' : 'No people.'}));
+        }
+        function draw() {
+            for (const id of oics()) staff.delete(id);
+            drawStaff();
+            commission.replaceChildren(...L.commissionLines(card && card.commission ? card.commission.rules : null, Math.max(1, oics().length)).map((line) => el('li', {text: line})));
+            const why = L.rosterProblem(form.name(), oics(), [...staff]);
+            problem.textContent = why === null ? '' : why;
+            problem.hidden = why === null;
+            if (save) save.disabled = why !== null;
+        }
+        form.onchange = draw;
+        oic1.addEventListener('change', draw);
+        oic2.addEventListener('change', draw);
+        query.addEventListener('input', drawStaff);
+        const sub = team ? 'Team ' + team.name : mode === 'under' ? 'Under ' + box.title : 'On ' + box.title;
+        const parts = [el('div', {class: 'oc-ph'}, [
+            el('div', {style: 'min-width:0'}, [el('h2', {text: team ? 'Edit team' : 'Make team'}), el('p', {text: sub})]),
+            el('button', {type: 'button', class: 'oc-btn secondary', 'aria-label': 'Close the team form', onclick: closePanel}, icon('x')),
+        ]), errorSlot()];
+        parts.push(section('Team name and Facebook Pages', [form.node, el('p', {class: 'oc-hint', text: "The pages belong to the team: changing its people keeps them."})]),
+            section('Marketing OICs', [oic1, oic2, el('p', {class: 'oc-hint', text: '1 or 2. Two OICs lead the same staff and share the same pages.'})]),
+            section('Marketing staff', [el('div', {style: 'display:flex;flex-wrap:wrap;align-items:center;gap:8px'}, [query, staffCount]), staffList,
+                el('p', {class: 'oc-hint', text: 'Up to 6. Someone taken out of the team is back in "Not in a box".'})]),
+            section('Commission (off)', [commission, el('p', {class: 'oc-hint', text: 'Kept with the team for later. Nothing is computed or paid.'})]),
+            el('div', {class: 'oc-foot'}, [problem, editable ? el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px'}, [save, remove]) : null]));
+        draw();
+        showPanel('team', parts);
+    }
+
+    function askRemoveTeam(lead) {
+        const entry = L.teamList(org, boxes()).find((t) => t.box_id === lead) || {name: ''};
+        ask('Remove the team ' + entry.name + '?',
+            "Its card goes from the chart and its people are back in \"Not in a box\". Its pages are in no team until another team takes them; the team's commission rule goes with it.",
+            (b) => send('PATCH', '/org-chart/boxes/' + lead, {team: null, release: true}, {button: b, busyText: 'Removing...', done: done(closePanel)}), 'Remove team');
+    }
+
     // The team pages picker: every page of the company (spec 411: with and without a Facebook id), who holds each,
-    // search, select or clear the pages shown; "All pages" only for the top level and the Owner.
-    function teamEditor(box, team, editable) {
+    // search, select or clear the pages shown; "All pages" only for the top level and the Owner. `holderId`: the team's
+    // first box (a page it holds is not "in another team"). Answer {node, body(), valid(), onchange}.
+    function teamEditor(box, holderId, team, editable) {
+        const api = {node: null, body: null, valid: null, onchange: null};
         const names = L.teamNames(org);
         const picked = L.teamKeys(team, pages);
         const name = el('input', {class: 'oc-in', value: team ? team.name : '', maxlength: '80', disabled: !editable});
@@ -837,9 +993,7 @@
         const count = el('span', {style: 'font-size:14px;color:#4b5563', 'aria-live': 'polite'});
         const list = el('ul', {class: 'oc-pages', 'aria-label': 'Pages of the company', 'data-page-list': ''});
         const moving = el('p', {class: 'oc-warn'});
-        const save = editable ? button('primary', 'Save team', () => saveTeam(box, L.teamBody(name.value, all.checked, picked), false, save)) : null;
-        const remove = editable && team ? button('danger', 'Remove team', () => saveTeam(box, null, false, remove)) : null;
-        const shown = () => L.pageRows(pages, query.value, box.id, picked, names);
+        const shown = () => L.pageRows(pages, query.value, holderId, picked, names);
         const pickBlock = el('div', {style: 'display:grid;gap:8px'}, [
             el('div', {style: 'display:flex;flex-wrap:wrap;align-items:center;gap:8px'}, [query, count]),
             editable ? el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px'}, [
@@ -861,29 +1015,39 @@
                 ])]));
             }));
             if (!rows.length) list.append(el('li', {class: 'none', text: query.value.trim() ? 'No page matches.' : 'No pages.'}));
-            const held = L.heldElsewhere(pages, picked, box.id).length;
+            const held = L.heldElsewhere(pages, picked, holderId).length;
             moving.textContent = held === 0 ? '' : (held === 1 ? '1 page is' : held + ' pages are') + ' in another team: saving asks to move ' + (held === 1 ? 'it.' : 'them.');
             moving.hidden = held === 0;
             pickBlock.hidden = all.checked;
-            if (save) save.disabled = name.value.trim() === '';
+            if (api.onchange) api.onchange();
         }
         query.addEventListener('input', draw);
         name.addEventListener('input', draw);
         all.addEventListener('change', draw);
         draw();
-        return el('div', {style: 'display:grid;gap:12px', 'data-team-editor': ''}, [
+        api.node = el('div', {style: 'display:grid;gap:12px', 'data-team-editor': ''}, [
             el('label', {class: 'oc-label'}, ['Team name', name]),
             el('label', {class: 'oc-check'}, [all, 'All pages (includes pages added later)']),
             pickBlock,
-            editable ? el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px'}, [save, remove]) : null,
         ]);
+        api.body = () => L.teamBody(name.value, all.checked, picked);
+        api.valid = () => name.value.trim() !== '';
+        api.name = () => name.value;
+        api.all = () => all.checked;
+        api.picked = () => picked;
+        return api;
     }
-    // Pages another team holds come back as pages_held: the server's sentence, then "Move them" sends confirm_move.
-    function saveTeam(box, body, confirm, btn) {
+    // Pages another team holds come back as pages_held: the server's sentence, then "Move them" sends confirm_move. Saved:
+    // the team's card is opened again (a new team: found by its name under the box).
+    function saveTeam(box, body, confirm, btn, name) {
+        const after = () => {
+            const team = L.teamList(org, boxes()).find((t) => t.box_id === box.id || (t.name === String(name || '').trim() && (byId(t.box_id) || {}).parent_id === box.id));
+            return team ? openTeam(team.box_id, true) : closePanel();
+        };
         send('PATCH', '/org-chart/boxes/' + box.id, Object.assign({team: body}, confirm ? {confirm_move: true} : {}), {
             button: btn,
-            done: confirm ? done() : undefined,
-            onHeld: (message) => ask('Move the pages to this team?', message, (b) => saveTeam(box, body, true, b), 'Move them', 'primary'),
+            done: confirm ? done(after) : after,
+            onHeld: (message) => ask('Move the pages to this team?', message, (b) => saveTeam(box, body, true, b, name), 'Move them', 'primary'),
         });
     }
 

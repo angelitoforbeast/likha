@@ -362,12 +362,113 @@ final class OrgChart
         return $this->org ?? self::defaultOrg();
     }
 
-    /** @return array{level: ?string, team: ?array{name: string, pages: string|list<string>}} */
+    /**
+     * A box's level and team as the answers give it: {name, pages} (spec 417: without the stored commission rule; on a
+     * joined Team Leader box the team it joined, with `with` naming the team's first box).
+     *
+     * @return array{level: ?string, team: ?array{name: string, pages: string|list<string>, with?: string}}
+     */
     public function meta(string $box): array
     {
         $m = $this->org['boxes'][$box] ?? null;
+        $team = $m['team'] ?? null;
+        if ($team !== null && isset($team['with'])) {
+            $lead = $this->org['boxes'][$team['with']]['team'];
+            $team = ['name' => $lead['name'], 'pages' => $lead['pages'], 'with' => $team['with']];
+        } elseif ($team !== null) {
+            $team = ['name' => $team['name'], 'pages' => $team['pages']];
+        }
 
-        return ['level' => $m['level'] ?? null, 'team' => $m['team'] ?? null];
+        return ['level' => $m['level'] ?? null, 'team' => $team];
+    }
+
+    // ---- Spec 417: Make team on a Team Leader box; a second Team Leader box joins the team ----
+
+    public const NO_TEAM_TO_JOIN = 'Choose a team that is still in the chart.';
+    public const OWN_TEAM_FIRST = 'This box has a team of its own. Remove it first.';
+    public const BAD_COMMISSION = 'The commission rule could not be read.';
+    public const COMMISSION_BASE = 'prof_profit';
+    public const MAX_RULES = 100;
+
+    /**
+     * The team rule made with a team (it is off: stored, shown, never computed or paid): the team 5% of Prof.Profit over
+     * its pages, the Team Leaders 2.5% split equally between the Team Leader boxes, each member 2.5% over a fixed 6.
+     * `from`: the date it takes effect (null when shown for a team saved before 417).
+     */
+    public static function defaultCommission(?string $from): array
+    {
+        return ['from' => $from, 'base' => self::COMMISSION_BASE, 'team' => 5, 'leaders' => 2.5, 'members' => 2.5, 'member_divisor' => 6];
+    }
+
+    /** The first box of the team a box holds or joined; null for a box with no team. */
+    public function leadOf(string $box): ?string
+    {
+        $team = $this->org['boxes'][$box]['team'] ?? null;
+        if ($team === null) return null;
+
+        return $team['with'] ?? $box;
+    }
+
+    /** @return list<string> a team's Team Leader boxes: its first box, then the boxes that joined it, in chart order */
+    public function leadersOf(string $lead): array
+    {
+        $out = [$lead];
+        foreach ($this->boxes as $id => $box) {
+            if (($this->org['boxes'][(string) $id]['team']['with'] ?? null) === $lead) $out[] = (string) $id;
+        }
+
+        return $out;
+    }
+
+    /** @return list<array<string, mixed>> a team's commission rules by effective date (none: a team saved before 417) */
+    public function commission(string $lead): array
+    {
+        return $this->org['boxes'][$lead]['team']['commission'] ?? [];
+    }
+
+    /** The rule in effect on a date (Y-m-d), or null before the first one. */
+    public function commissionOn(string $lead, string $date): ?array
+    {
+        $found = null;
+        foreach ($this->commission($lead) as $rule) {
+            if ($rule['from'] <= $date) $found = $rule;
+        }
+
+        return $found;
+    }
+
+    /**
+     * A new rule for a team from its effective date: earlier rules are kept (the history), a rule of the same date is
+     * replaced. No screen uses it yet (the rule is off); it keeps the history the owner asked for.
+     */
+    public function setCommission(string $box, mixed $rule): self
+    {
+        $this->existing($box);
+        $lead = $this->leadOf($box) ?? throw new ChartRefused(self::NO_TEAM_TO_JOIN);
+        $rule = self::rule($rule, false);
+        $org = $this->org();
+        $rules = array_values(array_filter($this->commission($lead), fn ($r) => $r['from'] !== $rule['from']));
+        $rules[] = $rule;
+        usort($rules, fn ($a, $b) => strcmp($a['from'], $b['from']));
+        $org['boxes'][$lead]['team']['commission'] = $rules;
+
+        return $this->withOrgPart($org);
+    }
+
+    /** One commission rule, checked: a date, the Prof.Profit base, shares of 0 to 100, a divisor of 1 to 100. */
+    private static function rule(mixed $rule, bool $stored): array
+    {
+        $bad = new ChartRefused($stored ? self::UNREADABLE : self::BAD_COMMISSION);
+        if (!is_array($rule) || array_keys($rule) !== ['from', 'base', 'team', 'leaders', 'members', 'member_divisor']) throw $bad;
+        $from = $rule['from'];
+        if (!is_string($from) || preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $from) !== 1 || !checkdate((int) substr($from, 5, 2), (int) substr($from, 8, 2), (int) substr($from, 0, 4))) throw $bad;
+        if ($rule['base'] !== self::COMMISSION_BASE) throw $bad;
+        foreach (['team', 'leaders', 'members'] as $share) {
+            if (!(is_int($rule[$share]) || is_float($rule[$share])) || $rule[$share] < 0 || $rule[$share] > 100) throw $bad;
+        }
+        if (!is_int($rule['member_divisor']) || $rule['member_divisor'] < 1 || $rule['member_divisor'] > 100) throw $bad;
+
+        return $rule;
     }
 
     /** The position of a level (0 = top), null for none or an unknown id. */
@@ -413,22 +514,27 @@ final class OrgChart
         return $out;
     }
 
-    /** @return list<string> ids of the boxes that hold a team, in chart order */
+    /**
+     * @return list<string> ids of the boxes that hold a team, in chart order: each team once, by its first box (spec 417: a
+     *                      Team Leader box that joined a team is not listed; leadersOf() gives them)
+     */
     public function teamBoxes(): array
     {
         $out = [];
         foreach ($this->boxes as $id => $box) {
-            if (($this->org['boxes'][(string) $id]['team'] ?? null) !== null) $out[] = (string) $id;
+            $team = $this->org['boxes'][(string) $id]['team'] ?? null;
+            if ($team !== null && !isset($team['with'])) $out[] = (string) $id;
         }
 
         return $out;
     }
 
-    /** The team box at or above this box, or null. */
+    /** The team box at or above this box, or null (spec 417: a joined Team Leader box gives its team's first box). */
     public function teamBoxOf(string $id): ?string
     {
         foreach ([$id, ...$this->above($id)] as $at) {
-            if (($this->org['boxes'][$at]['team'] ?? null) !== null) return $at;
+            $lead = $this->leadOf($at);
+            if ($lead !== null) return $lead;
         }
 
         return null;
@@ -592,6 +698,12 @@ final class OrgChart
     {
         if ($team === null) return null;
         if (!is_array($team) || array_is_list($team)) throw new ChartRefused(self::TEAM_NAME);
+        // Spec 417: {join: box id}, "Join an existing team": the team that box holds or joined.
+        if (array_key_exists('join', $team)) {
+            if (array_keys($team) !== ['join'] || !is_string($team['join']) || preg_match(self::ID, $team['join']) !== 1) throw new ChartRefused(self::NO_TEAM_TO_JOIN);
+
+            return ['join' => $team['join']];
+        }
         $name = $team['name'] ?? null;
         try {
             $name = self::title($name);
@@ -622,10 +734,31 @@ final class OrgChart
      *
      * @param  array<string, string>  $companyPages  page key => name
      */
-    public function setTeam(string $id, ?array $team, array $companyPages): self
+    public function setTeam(string $id, ?array $team, array $companyPages, ?string $today = null): self
     {
         $this->existing($id);
+        if ($team !== null && isset($team['join'])) return $this->joinTeam($id, $team['join']);
         $org = $this->org();
+        $own = $org['boxes'][$id]['team'] ?? null;
+        // Spec 417: a joined Team Leader box changes the team it joined; "Remove team" takes only this box out of it.
+        if ($own !== null && isset($own['with'])) {
+            if ($team !== null) return $this->setTeam($own['with'], $team, $companyPages, $today);
+            $org['boxes'][$id]['team'] = null;
+
+            return $this->withOrgPart($org);
+        }
+        // Spec 417: the first box of a shared team leaves it: the team (name, pages, rule) goes on with the next Team
+        // Leader box, and the others now point at that box.
+        if ($team === null && $own !== null && count($leaders = $this->leadersOf($id)) > 1) {
+            $org['boxes'][$leaders[1]]['team'] = $own;
+            foreach (array_slice($leaders, 2) as $other) $org['boxes'][$other]['team'] = ['with' => $leaders[1]];
+            $org['boxes'][$id]['team'] = null;
+
+            return $this->withOrgPart($org);
+        }
+        // Spec 417: the team keeps its dated commission rule; a new team (or one saved before 417) gets the default rule
+        // from today. It is off: stored and shown only.
+        if ($team !== null) $team['commission'] = ($own['commission'] ?? []) ?: [self::defaultCommission($today ?? now()->toDateString())];
         $meta = $org['boxes'][$id] ?? ['level' => null, 'team' => null];
         if ($team === null && $meta['team'] === null) return $this;
         $before = $this->teamPages($companyPages)[$id] ?? [];
@@ -635,7 +768,7 @@ final class OrgChart
             // The moves: other teams no longer list these pages.
             foreach ($org['boxes'] as $box => $m) {
                 $box = (string) $box;
-                if ($box === $id || ($m['team'] ?? null) === null || $m['team']['pages'] === self::ALL_PAGES) continue;
+                if ($box === $id || ($m['team'] ?? null) === null || isset($m['team']['with']) || $m['team']['pages'] === self::ALL_PAGES) continue;
                 $org['boxes'][$box]['team']['pages'] = array_values(array_filter($m['team']['pages'], fn ($n) => !isset($newKeys[\App\Support\Company::pageKey($n)])));
             }
         }
@@ -651,6 +784,26 @@ final class OrgChart
         if ($team !== null && $meta['level'] === null) $meta['level'] = $org['team_level'];
         if ($meta['level'] === null && $meta['team'] === null) unset($org['boxes'][$id]);
         else $org['boxes'][$id] = $meta;
+
+        return $this->withOrgPart($org);
+    }
+
+    /**
+     * Spec 417: "Join an existing team": box $id becomes one more Team Leader box of the team box $target holds or joined.
+     * A box with no level takes the team level; a box with its own team removes it first; joining again changes nothing.
+     */
+    private function joinTeam(string $id, string $target): self
+    {
+        $lead = isset($this->boxes[$target]) ? $this->leadOf($target) : null;
+        if ($lead === null) throw new ChartRefused(self::NO_TEAM_TO_JOIN);
+        if ($lead === $id) return $this;
+        $org = $this->org();
+        $meta = $org['boxes'][$id] ?? ['level' => null, 'team' => null];
+        if ($meta['team'] !== null && !isset($meta['team']['with'])) throw new ChartRefused(self::OWN_TEAM_FIRST);
+        if (($meta['team']['with'] ?? null) === $lead) return $this;
+        $meta['team'] = ['with' => $lead];
+        if ($meta['level'] === null) $meta['level'] = $org['team_level'];
+        $org['boxes'][$id] = $meta;
 
         return $this->withOrgPart($org);
     }
@@ -752,8 +905,29 @@ final class OrgChart
             $level = $m['level'];
             if ($level !== null && (!is_string($level) || !isset($ids[$level]))) throw $broken;
             $team = $m['team'];
+            if (is_array($team) && array_key_exists('with', $team)) {
+                // Spec 417: a joined Team Leader box: {with: the team's first box}, on the team level; checked below.
+                if (array_keys($team) !== ['with'] || !is_string($team['with']) || !isset($boxes[$team['with']]) || $team['with'] === $id) throw $broken;
+                if ($level !== $teamLevel) {
+                    $label = $outLevels[array_search($teamLevel, array_column($outLevels, 'id'), true)]['name'];
+                    throw new ChartRefused('A team can only be on a box of the level "' . $label . '".');
+                }
+                $outBoxes[$id] = ['level' => $level, 'team' => ['with' => $team['with']]];
+                continue;
+            }
             if ($team !== null) {
                 if (!is_array($team) || !array_key_exists('name', $team) || !array_key_exists('pages', $team)) throw $broken;
+                // Spec 417: the dated commission rules (none on a team saved before 417).
+                $rules = null;
+                if (array_key_exists('commission', $team)) {
+                    if (array_diff(array_keys($team), ['name', 'pages', 'commission']) !== [] || !is_array($team['commission']) || !array_is_list($team['commission'])
+                        || count($team['commission']) > self::MAX_RULES) throw $broken;
+                    $rules = array_map(fn ($r) => self::rule($r, true), $team['commission']);
+                    $dates = array_column($rules, 'from');
+                    $sorted = $dates;
+                    sort($sorted);
+                    if ($dates !== $sorted || count(array_unique($dates)) !== count($dates)) throw $broken;
+                }
                 try {
                     $teamName = self::title($team['name']);
                 } catch (ChartRefused) {
@@ -775,12 +949,16 @@ final class OrgChart
                         $pageTeam[$key] = $id;
                     }
                 }
-                $team = ['name' => $teamName, 'pages' => $pages];
+                $team = ['name' => $teamName, 'pages' => $pages] + ($rules === null ? [] : ['commission' => $rules]);
             }
             if ($level === null && $team === null) continue;
             $outBoxes[$id] = ['level' => $level, 'team' => $team];
         }
-        // Teams don't nest: no team box has a team box above it.
+        // Spec 417: a joined box names a box that holds a team itself (not one that joined another).
+        foreach ($outBoxes as $m) {
+            if (isset($m['team']['with']) && (($outBoxes[$m['team']['with']]['team'] ?? null) === null || isset($outBoxes[$m['team']['with']]['team']['with']))) throw $broken;
+        }
+        // Teams don't nest: no team box (a team's first box or a joined one) has a team box above it.
         foreach ($outBoxes as $id => $m) {
             if ($m['team'] === null) continue;
             $steps = 0;

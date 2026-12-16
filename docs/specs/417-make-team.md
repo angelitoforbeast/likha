@@ -39,3 +39,19 @@ report how existing data maps.
 ## Constraints
 Never call real servers, Google or Meta. Do not push, deploy or merge. Commit messages: Conventional Commits, no
 attribution lines, no personal names; spec numbers allowed. Never bare git stash. Page labels in English.
+
+## Amendment 1 (owner, 2026-12-17 ~03:50): one card per team
+The owner's picture "Marketing teams and Facebook Pages" (saved beside this spec as `417-owner-team-cards.png`) replaces "each box
+under the Team Leader box is a member, shown as boxes".
+
+- Above the teams: plain position boxes (CEO, Manager). Each team is ONE card under its Manager: a coloured header
+  with the team's name; "Marketing OICs" (1 or 2 names); "Marketing staff" (names, up to 6); a tinted panel
+  "Facebook Pages assigned to <team>" listing its pages.
+- Rules: 1 or 2 OICs; up to 6 staff (a 7th is refused with a clear message); pages belong to the team, not a person
+  (replacing an OIC or staff member keeps the pages); moving one page to another team moves only that page.
+- Setup is one form ("Make team" / "Edit team"): name, OICs (pick 1 or 2 of the site's people), staff (up to 6),
+  pages (checkboxes; "in team X" asks to move it). Saving draws the card. Remove team returns its people to
+  "Not in a box".
+- Commission stays prepared but off (team 5% of Prof. Profit; OICs 2.5% split; each staff member 2.5% / 6).
+- Existing teams stay readable: each existing team (Team Leader box and the boxes under it) is shown as a card.
+- Same on site and bot; screenshots of both next to the owner's picture.
