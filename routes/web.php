@@ -124,6 +124,32 @@ Route::prefix('auth/google')->name('auth.google.')->middleware(\App\Http\Middlew
         Route::post('/unlink', 'unlink')->middleware(['allowed_ip', 'throttle:30,1'])->name('unlink');
     });
 
+// Spec 414: "Create your company" for a Google account with no account here (the Google callback opens it), and the
+// waiting page. 404 while Google sign-in is off. Every page needs the session's verified Google identity.
+Route::prefix('signup')->name('signup.')->middleware(\App\Http\Middleware\GoogleSignInOn::class)
+    ->controller(\App\Http\Controllers\CompanySignupController::class)->group(function () {
+        Route::get('/company', 'form')->middleware('throttle:60,1')->name('form');
+        Route::post('/company', 'store')->middleware('throttle:10,60')->name('store');
+        Route::get('/status', 'status')->middleware('throttle:60,1')->name('status');
+        Route::post('/cancel', 'cancel')->middleware('throttle:30,1')->name('cancel');
+        Route::get('/logo', 'logo')->middleware('throttle:60,1')->name('logo');
+    });
+
+// Spec 414: the platform admins' screen (404 for everyone else) and amendment 414-1's company profile (Owner and CEO).
+Route::middleware(['auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/companies')->name('platform.companies.')
+    ->controller(\App\Http\Controllers\PlatformCompaniesController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/{id}/approve', 'approve')->whereNumber('id')->middleware('throttle:60,1')->name('approve');
+        Route::post('/{id}/reject', 'reject')->whereNumber('id')->middleware('throttle:60,1')->name('reject');
+        Route::get('/{id}/logo', 'logo')->whereNumber('id')->name('logo');
+        Route::post('/admins', 'addAdmin')->middleware('throttle:30,1')->name('admins.add');
+        Route::post('/admins/{id}/remove', 'removeAdmin')->whereNumber('id')->middleware('throttle:30,1')->name('admins.remove');
+    });
+Route::middleware(['auth', 'allowed_ip'])->group(function () {
+    Route::get('/company/profile', [\App\Http\Controllers\CompanyProfileController::class, 'edit'])->name('company.profile');
+    Route::post('/company/profile', [\App\Http\Controllers\CompanyProfileController::class, 'update'])->middleware('throttle:30,1')->name('company.profile.update');
+});
+
 Route::get('/assign-roles', [RoleAssignmentController::class, 'index'])->middleware('auth');
 Route::post('/assign-roles/{id}', [RoleAssignmentController::class, 'update'])->middleware('auth');
 
