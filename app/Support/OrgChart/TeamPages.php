@@ -21,11 +21,21 @@ use Illuminate\Support\Facades\Schema;
  *   whose last team box is theirs or below it.
  * Only pages of the company's page list are ever returned. A person of another company, or a deactivated one, sees none.
  *
- * The company's pages are its pages with a Facebook page id (AdPages::pageList: the list the bot's reads and the CPP
- * read use), by page key (Company::pageKey).
+ * The company's pages, by page key (Company::pageKey):
+ * - its pages with a Facebook page id (AdPages::pageList: the list the bot's reads and the CPP read use);
+ * - spec 411: its pages without one, the pages its orders name (the Page Settings grid's order pages: macro_output.PAGE
+ *   of the last 30 days, the company's orders by OrderPages::scope, the grid's own cached statement), when a page has at
+ *   least MIN_ORDERS orders there and its name is not junk (orderPage()). Kept by name like the others; visibleIds()
+ *   gives Facebook ids only, so such a page counts in visibleTo() (names) and never in the id reads.
  */
 final class TeamPages
 {
+    /** Spec 411: orders a page without a Facebook page id needs in the grid's window to be listed (fewer: a typo or a test). */
+    public const MIN_ORDERS = 5;
+
+    /** Spec 411: the longest page name listed (a team keeps names of at most this length, OrgChart::team). */
+    public const MAX_NAME = 255;
+
     /** @return array<int, string> page id => name (none before the page settings exist, as in a bare test database) */
     private static function pageList(string $co): array
     {
@@ -40,7 +50,74 @@ final class TeamPages
             $key = Company::pageKey($name);
             if ($key !== '') $out[$key] ??= $name;
         }
+        foreach (self::orderPages($co) as $key => $name) $out[$key] ??= $name;
         uasort($out, fn ($a, $b) => strnatcasecmp($a, $b));
+
+        return $out;
+    }
+
+    /**
+     * Spec 411: the company's pages without a Facebook page id: page key => name (the grid's most used spelling), from
+     * the company's order pages. None without the orders table (a bare test database); a failed read lists none and is
+     * logged (the pages with a Facebook id still are).
+     *
+     * @return array<string, string>
+     */
+    public static function orderPages(string $co): array
+    {
+        if (!Schema::hasTable('macro_output')) return [];
+        try {
+            $counts = app(\App\Services\PageSettingsGrid::class)->orderCounts($co);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('ORG_CHART_ORDER_PAGES_FAILED', ['company' => $co, 'class' => get_class($e)]);
+
+            return [];
+        }
+        $out = [];
+        foreach ($counts as $key => $c) {
+            $name = (string) ($c['name'] ?? '');
+            if ((int) ($c['orders'] ?? 0) < self::MIN_ORDERS || !self::orderPage($name)) continue;
+            $key = Company::pageKey($name);
+            if ($key !== '') $out[$key] ??= $name;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Spec 411: an order page name that may be listed: not blank, at most MAX_NAME characters, valid text without control
+     * characters, with a letter or a digit; not a company's "all pages" name, not the ads' placeholders ("Page <id>",
+     * "Page (no page id)"), and not a test or dummy name ("test" or "dummy" as a word: "TEST", "Test Page", "test2";
+     * not "Testosterone").
+     */
+    public static function orderPage(string $name): bool
+    {
+        $name = trim($name);
+        if ($name === '' || !mb_check_encoding($name, 'UTF-8') || mb_strlen($name) > self::MAX_NAME) return false;
+        if (preg_match('/[\x{0000}-\x{001F}\x{007F}-\x{009F}]/u', $name) === 1 || preg_match('/[\p{L}\p{N}]/u', $name) !== 1) return false;
+        if (in_array(Company::pageKey($name), array_map(fn ($n) => Company::pageKey($n), Company::allPages()), true)) return false;
+        if ($name === AdPages::NO_PAGE_ID_NAME || preg_match('/^Page \d+$/iD', $name) === 1) return false;
+
+        return preg_match('/(^|[^\p{L}])(test|dummy)([^\p{L}]|$)/iu', $name) !== 1;
+    }
+
+    /**
+     * Spec 411: the company's pages for a team picker, sorted by name: {key, name, facebook_page_id (the lowest of the
+     * page's ids, null for a page without one), team_box_id (the team holding it in $chart, or null)}.
+     *
+     * @return list<array{key: string, name: string, facebook_page_id: ?string, team_box_id: ?string}>
+     */
+    public static function pickerList(OrgChart $chart, string $co): array
+    {
+        $pages = self::companyPages($co);
+        $ids = self::companyPageIds($co);
+        $holders = $chart->holders($pages);
+        $out = [];
+        foreach ($pages as $key => $name) {
+            $mine = $ids[(string) $key] ?? [];
+            usort($mine, fn ($a, $b) => [strlen($a), $a] <=> [strlen($b), $b]);
+            $out[] = ['key' => (string) $key, 'name' => $name, 'facebook_page_id' => $mine[0] ?? null, 'team_box_id' => $holders[(string) $key] ?? null];
+        }
 
         return $out;
     }

@@ -212,6 +212,7 @@
                       <label class="oc-page">
                         <input type="checkbox" :value="p.name" x-model="teamForms[b.id].pages">
                         <span x-text="p.name"></span>
+                        <template x-if="!p.page_ids.length"><span class="oc-sub">no Facebook page id</span></template>
                         <template x-if="p.team_box_id && p.team_box_id !== b.id">
                           <span class="oc-held" x-text="'in team ' + (teamOf(p.team_box_id) ? teamOf(p.team_box_id).name : '?')"></span>
                         </template>
