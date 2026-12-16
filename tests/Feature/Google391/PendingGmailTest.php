@@ -54,9 +54,14 @@ class PendingGmailTest extends Google391TestCase
         $this->setGmail($ceo, $staff, 'sam.personal@gmail.com')->assertOk();
         $this->signOut();
 
-        foreach (['someone.else@gmail.com', 'sam@gmail.com'] as $gmail) {
-            $this->googleSignIn(self::LIKHA, self::SUB, $gmail)->assertRedirect('/login')->assertSessionHasErrors(['email' => GmailRefused::NOT_LINKED]);
+        // Spec 414: a Gmail of no account (someone.else@) is offered "Create your company" instead of the refusal; the
+        // account's own email (sam@, known) is refused as before. Neither signs in nor links.
+        foreach (['someone.else@gmail.com' => '/signup/company', 'sam@gmail.com' => null] as $gmail => $to) {
+            $r = $this->googleSignIn(self::LIKHA, self::SUB, $gmail);
+            if ($to !== null) $r->assertRedirect($to);
+            else $r->assertRedirect('/login')->assertSessionHasErrors(['email' => GmailRefused::NOT_LINKED]);
             $this->assertGuest();
+            $this->signOut();
         }
         $row = $this->row($staff);
         $this->assertNull($row->google_subject);

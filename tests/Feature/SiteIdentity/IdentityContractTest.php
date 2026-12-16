@@ -73,6 +73,12 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['GET', 'menu', 'site-identity.menu'],
         ['POST', 'sign-on', 'site-identity.sign-on'],
         ['POST', 'sign-on/match', 'site-identity.sign-on.match'],
+        // Spec 414: company sign-up and the platform admins' approval.
+        ['POST', 'signup/company', 'site-identity.signup.company'],
+        ['GET', 'signup/status', 'site-identity.signup.status'],
+        ['GET', 'platform/companies', 'site-identity.platform.companies'],
+        ['POST', 'platform/companies/{id}/approve', 'site-identity.platform.companies.approve'],
+        ['POST', 'platform/companies/{id}/reject', 'site-identity.platform.companies.reject'],
     ];
 
     /** The chart edit bodies agreed with the bot (every write carries `version`, an add carries `add_key`). */
