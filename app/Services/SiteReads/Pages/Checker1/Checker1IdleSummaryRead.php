@@ -23,9 +23,10 @@ use Illuminate\Support\Facades\DB;
  * thresholds and the shift window; the screen classifies the gaps as the page does.
  *
  * Bounded, unlike the web page's walk of every row: at most MAX_DAYS days; only orders whose ts_date is from
- * LOOKBACK_DAYS days before the range's start to its end (the ts_date index), read in id pages of CHUNK rows within
- * the read's time limit; past MAX_ROWS rows the answer says `capped`. A status change on an order older than that is
- * not counted (the web page counts it).
+ * LOOKBACK_DAYS days before the range's start to its end, in id order within the read's time limit; past MAX_ROWS rows
+ * the answer says `capped`. A status change on an order older than that is not counted (the web page counts it).
+ * Spec 410: the window's order ids come from the (ts_date, PAGE) index first, then the rows by id, ID_CHUNK at a time
+ * (spec 394 read id pages of CHUNK rows from the table's first order on; MAX_ROWS is still a whole number of them).
  *
  * Spec 409: the default range (the last 7 days, no `start`/`end`) of the whole company (a reader with no team) is built
  * every 10 minutes by `checker1:idle-warm` (warm(): the same rows, the same code, its own time) and served from that
@@ -39,6 +40,7 @@ final class Checker1IdleSummaryRead implements PageRead, PageReadLimits
 {
     public const MAX_DAYS = 31;
     public const LOOKBACK_DAYS = 31;
+    /** Spec 394's page of rows (before 410); the cap stays a whole number of them, as it was. */
     public const CHUNK = 2000;
     public const MAX_ROWS = 40000;
 
@@ -227,8 +229,8 @@ final class Checker1IdleSummaryRead implements PageRead, PageReadLimits
      */
     private static function candidateIds(string $from, string $to, ?array $team, int $limitMs): array
     {
-        $q = IndexHint::force(DB::table('macro_output'), 'macro_output', self::WINDOW_INDEX);
-        $q = OrderPages::scope($q, 'PAGE')->select('id')->whereBetween('ts_date', [$from, $to]);
+        $q = OrderPages::scope(IndexHint::force(DB::table('macro_output'), 'macro_output', self::WINDOW_INDEX), 'PAGE')
+            ->select('id')->whereBetween('ts_date', [$from, $to]);
         SiteUser::narrow($q, 'PAGE', $team);
         $ids = PageQuery::ids($q, $limitMs);
         sort($ids, SORT_NUMERIC);

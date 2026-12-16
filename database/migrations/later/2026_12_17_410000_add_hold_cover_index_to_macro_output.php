@@ -22,8 +22,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * On MySQL it is built online: INPLACE with LOCK=NONE (one read of the table; orders are inserted and updated meanwhile).
  * If MySQL can't build it online it fails instead of locking. It waits at most 10 s for the table's metadata lock. It
- * checks information_schema by name first, so a second run does nothing. Build time: 3.4 M narrow rows locally in the
- * time the result of spec 410 gives; production's rows are wider, so the one read of the table takes longer (minutes).
+ * checks information_schema by name first, so a second run does nothing. Build time: 11-12 s locally for 3.4 M narrow
+ * rows (MySQL 8.4, with the table's FULLTEXT index present; ~240 MB of index); production's rows are wider, so its one
+ * read of the table takes longer: expect a few minutes, online.
  */
 return new class extends Migration
 {
