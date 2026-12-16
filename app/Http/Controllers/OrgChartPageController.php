@@ -6,15 +6,14 @@ use App\Services\SiteIdentity\IdentityError;
 use App\Services\SiteIdentity\People;
 use App\Support\Company;
 use App\Support\OrgChart\ChartEditor;
+use App\Support\OrgChart\ChartPeople;
 use App\Support\OrgChart\OrgChart;
 use App\Support\OrgChart\OrgChartStore;
 use App\Support\OrgChart\TeamPages;
-use App\Support\UserCompanies;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -29,8 +28,6 @@ use Throwable;
  */
 class OrgChartPageController extends Controller
 {
-    /** At most this many people in the picker (bounded read). */
-    private const PEOPLE = 2000;
 
     /**
      * Spec 413: the canvas (as the bot's spec 104). The page gets the chart, its org part, the company's pages for the team
@@ -148,13 +145,6 @@ class OrgChartPageController extends Controller
     /** @return array<int, string> id => name, the active people of $co */
     private function people(string $co): array
     {
-        $ids = UserCompanies::scope(DB::table('users'), 'users.id', $co)->orderBy('users.id')->limit(self::PEOPLE)->pluck('users.id')->all();
-        $out = [];
-        foreach (People::rowsOf($ids) as $id => $row) {
-            if (!People::inactive($row['profile']?->status)) $out[$id] = People::shape($row)['name'];
-        }
-        asort($out, SORT_NATURAL | SORT_FLAG_CASE);
-
-        return $out;
+        return ChartPeople::active($co);
     }
 }

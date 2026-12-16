@@ -211,3 +211,28 @@ test('413 choosing a box: centred at READABLE_ZOOM or more, never zoomed out', (
     assert.equal(L.focusZoom(L.READABLE_ZOOM), L.READABLE_ZOOM);
     assert.equal(L.focusZoom(1.2), 1.2);
 });
+test('413b moves of the view (as the bot 104): 150 ms, eased, by the zoom path of the flow builder', () => {
+    assert.equal(L.VIEW_MS, 150, "the bot's duration for zoom in, zoom out, fit and a chosen box");
+    // Eased in and out (d3's cubic), as the bot's canvas.
+    assert.equal(L.ease(0), 0);
+    assert.equal(L.ease(1), 1);
+    assert.equal(L.ease(0.5), 0.5);
+    assert.ok(L.ease(0.25) < 0.25 && L.ease(0.75) > 0.75);
+
+    const w = 1100, h = 700, from = {x: 40, y: 30, z: 0.5}, to = {x: -300, y: -120, z: 1.2};
+    const same = (a, b) => ['x', 'y', 'z'].forEach((k) => assert.ok(Math.abs(a[k] - b[k]) < 1e-9, `${k}: ${a[k]} vs ${b[k]}`));
+    same(L.viewAt(from, to, w, h, 0), from);
+    same(L.viewAt(from, to, w, h, 1), to);
+    // In between: the zoom moves one way only.
+    const zs = [0.1, 0.3, 0.5, 0.7, 0.9].map((t) => L.viewAt(from, to, w, h, t).z);
+    zs.reduce((a, b) => (assert.ok(b > a, `${b} after ${a}`), b), from.z);
+
+    // Zooming about the canvas centre keeps the point under it where it is.
+    const centre = (v) => ({x: (w / 2 - v.x) / v.z, y: (h / 2 - v.y) / v.z});
+    const z1 = {x: 100, y: 50, z: 1};
+    const z2 = {x: w / 2 - (w / 2 - z1.x) * 1.2, y: h / 2 - (h / 2 - z1.y) * 1.2, z: 1.2};
+    for (const t of [0.2, 0.5, 0.8]) {
+        const c = centre(L.viewAt(z1, z2, w, h, t));
+        assert.ok(Math.abs(c.x - centre(z1).x) < 1e-6 && Math.abs(c.y - centre(z1).y) < 1e-6);
+    }
+});

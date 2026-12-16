@@ -14,6 +14,7 @@ use App\Services\SiteIdentity\SignInCheck;
 use App\Services\SiteIdentity\SiteMenu;
 use App\Support\AccountRoles;
 use App\Support\OrgChart\ChartEditor;
+use App\Support\OrgChart\ChartPeople;
 use App\Support\OrgChart\OrgChart;
 use App\Support\OrgChart\OrgChartStore;
 use App\Support\OrgChart\TeamPages;
@@ -115,9 +116,30 @@ class SiteIdentityController extends Controller
             [$chart, $version] = OrgChartStore::read($actor->company);
             if ($chart === null) throw new IdentityError('chart_unreadable');
 
-            return ['chart' => OrgChartStore::view($chart, $version),
-                'org' => OrgChartStore::orgView($chart, $actor->company, true, TeamPages::visibleTo($actor->id, $actor->company))];
+            $org = OrgChartStore::orgView($chart, $actor->company, true, TeamPages::visibleTo($actor->id, $actor->company));
+            // Spec 413b: "Not in a box" as the /org-chart page lists it, for those who may open that page (else empty).
+            $editor = ChartEditor::of($actor->id, $actor->role);
+            $org['unplaced'] = $editor->managesBoxes() || $editor->mayEdit($chart) ? ChartPeople::unplaced($chart, $actor->company) : [];
+
+            return ['chart' => OrgChartStore::view($chart, $version), 'org' => $org];
         }, tagged: true);
+    }
+
+    /**
+     * Spec 413b PUT chart/page-access: the company's "Page access follows the org chart" switch, as the /org-chart page
+     * turns it (spec 411 amendment 3): Owner and CEO only (else 403 `forbidden`), body {on: true|false}, answer
+     * {page_access_by_chart}. A company setting, not a chart change: no version.
+     */
+    public function chartPageAccess(Request $request): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) {
+            if (!ChartEditor::of($actor->id, $actor->role)->isTop()) throw new IdentityError('forbidden');
+            $on = $body['on'] ?? null;
+            if (!is_bool($on)) throw IdentityError::invalid('Send on: true or false.');
+            TeamPages::setByChart($actor->company, $on);
+
+            return ['page_access_by_chart' => TeamPages::byChart($actor->company)];
+        });
     }
 
     /**

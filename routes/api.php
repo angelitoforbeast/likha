@@ -97,6 +97,8 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::get('/chart/pages', 'chartPages')->name('chart.pages');
         Route::put('/chart/levels', 'chartLevels')->name('chart.levels');
         Route::put('/chart/roles', 'chartRoles')->name('chart.roles');
+        // Spec 413b: the page access switch, for the bot's Levels and roles panel.
+        Route::put('/chart/page-access', 'chartPageAccess')->name('chart.page-access');
         // Spec 411 amendment 2: a Page a team member connects on the bot joins their team.
         Route::post('/chart/team-pages/claim', 'claimTeamPage')->name('chart.team-pages.claim');
         Route::post('/chart/boxes', 'addBox')->name('chart.boxes');

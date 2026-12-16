@@ -291,7 +291,43 @@
     function focusZoom(z) {
         return Math.max(z, READABLE_ZOOM);
     }
+    // Spec 413b: the view moves as the bot's (React Flow over d3-zoom): 150 ms, cubic in and out, along d3's zoom path.
+    /** How long zoom in, zoom out, Fit to screen and centring a chosen box take, in ms (none with reduced motion). */
+    const VIEW_MS = 150;
+    /** d3's cubic in-and-out easing (React Flow's default for view moves). */
+    function ease(t) {
+        return ((t *= 2) <= 1 ? t * t * t : (t -= 2) * t * t + 2) / 2;
+    }
+    // d3-interpolate's interpolateZoom (van Wijk and Nuij, rho = sqrt 2), on [centre x, centre y, width in view].
+    const RHO = Math.SQRT2;
+    const cosh = (x) => ((x = Math.exp(x)) + 1 / x) / 2, sinh = (x) => ((x = Math.exp(x)) - 1 / x) / 2, tanh = (x) => ((x = Math.exp(2 * x)) - 1) / (x + 1);
+    function zoomPath(p0, p1) {
+        const [ux0, uy0, w0] = p0, [ux1, uy1, w1] = p1, dx = ux1 - ux0, dy = uy1 - uy0, d2 = dx * dx + dy * dy;
+        if (d2 < 1e-12) {
+            const S = Math.log(w1 / w0) / RHO;
+            return (t) => [ux0 + t * dx, uy0 + t * dy, w0 * Math.exp(RHO * t * S)];
+        }
+        const d1 = Math.sqrt(d2), b0 = (w1 * w1 - w0 * w0 + 4 * d2) / (2 * w0 * 2 * d1), b1 = (w1 * w1 - w0 * w0 - 4 * d2) / (2 * w1 * 2 * d1);
+        const r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0), r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1), S = (r1 - r0) / RHO;
+        return (t) => {
+            const s = t * S, u = w0 / (2 * d1) * (cosh(r0) * tanh(RHO * s + r0) - sinh(r0));
+            return [ux0 + u * dx, uy0 + u * dy, w0 * cosh(r0) / cosh(RHO * s + r0)];
+        };
+    }
+    /**
+     * The view {x, y, z} at time t (0..1, not yet eased) of a move from `from` to `to` on a canvas w x h, as d3-zoom
+     * moves it: the canvas centre's point and the width in view follow the zoom path.
+     */
+    function viewAt(from, to, w, h, t) {
+        if (t <= 0) return {x: from.x, y: from.y, z: from.z};
+        if (t >= 1) return {x: to.x, y: to.y, z: to.z};
+        const px = w / 2, py = h / 2, size = Math.max(w, h);
+        const at = (v) => [(px - v.x) / v.z, (py - v.y) / v.z, size / v.z];
+        const l = zoomPath(at(from), at(to))(ease(t)), z = size / l[2];
+        return {x: px - l[0] * z, y: py - l[1] * z, z};
+    }
     const lib = {
+        VIEW_MS, ease, viewAt,
         SMALLEST_BOX_TEXT, READABLE_TEXT, READABLE_ZOOM, FIT_MAX_ZOOM, openingView, focusZoom,
         NODE_W, NODE_H, STACK_FROM, childrenOf, layoutChart, descendantsOf, canMoveUnder, boxAt, inScope, canAddUnder, metaOf,
         levelName, isTeamBox, levelChoices, teamSummary, teamNames, pageKey, teamKeys, withHolders, pageRows, heldElsewhere,

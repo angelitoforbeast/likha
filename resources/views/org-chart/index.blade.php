@@ -10,7 +10,7 @@
     Names, titles and page names are set as text only.
   --}}
   <style>
-    .oc { display: grid; gap: 16px; min-width: 0; color: #111827; font-size: 14px; }
+    .oc { display: grid; gap: 16px; min-width: 0; color: #111827; font-size: 14px; line-height: 20px; }
     .oc [hidden] { display: none !important; }
     .oc-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
     .oc-intro p { max-width: 48rem; margin: 0; font-size: 14px; line-height: 20px; color: #4b5563; }
@@ -112,9 +112,9 @@
     .oc-pages label { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; font-size: 14px; color: #111827; }
     .oc-pages input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
     .oc-pages .none { padding: 8px 12px; color: #4b5563; }
-    .oc-held { margin-left: 4px; font-size: 12px; color: #b45309; }
-    .oc-nofb { margin-left: 4px; font-size: 12px; color: #6b7280; }
-    .oc-warn { margin: 0; font-size: 12px; color: #92400e; }
+    .oc-held { margin-left: 4px; font-size: 12px; line-height: 16px; color: #b45309; }
+    .oc-nofb { margin-left: 4px; font-size: 12px; line-height: 16px; color: #6b7280; }
+    .oc-warn { margin: 0; font-size: 12px; line-height: 16px; color: #92400e; }
     .oc-levels { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
     .oc-levels li { display: grid; gap: 6px; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px; }
     .oc-lv-name { display: flex; align-items: center; gap: 8px; }
@@ -126,7 +126,7 @@
     @media (min-width: 640px) { .oc-roles { grid-template-columns: 1fr 1fr; } }
 
     /* "Not in a box" under the canvas. */
-    .oc-unplaced h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+    .oc-unplaced h2 { margin: 0 0 4px; font-size: 16px; line-height: 24px; font-weight: 600; }
     .oc-unplaced ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
     .oc-unplaced li { border: 1px solid #e5e7eb; border-radius: 6px; background: #fff; padding: 6px 12px; font-size: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / .05); overflow-wrap: anywhere; }
 
@@ -395,6 +395,7 @@
         if (ev.target.closest('.oc-bar, .oc-sheet, .oc-minimap')) return;
         if (ev.pointerType === 'mouse' && ev.button !== 0) return;
         cv.setPointerCapture(ev.pointerId);
+        viewMove++;
         pts.set(ev.pointerId, {x: ev.clientX, y: ev.clientY});
         if (pts.size === 2) { cancelDrag(); drag = pinch(); return; }
         if (pts.size > 2 || drag) return;
@@ -481,14 +482,33 @@
         const t = two(), r = cv.getBoundingClientRect(), z = clampZ(drag.z0 * t.d / drag.d0);
         view.z = z; view.x = t.x - r.left - drag.w.x * z; view.y = t.y - r.top - drag.w.y * z; applyView();
     }
-    const zoomAt = (mx, my, f) => { const z = clampZ(view.z * f); view.x = mx - (mx - view.x) * z / view.z; view.y = my - (my - view.y) * z / view.z; view.z = z; applyView(); };
+    // Spec 413b: as the bot's canvas, Zoom in, Zoom out, Fit to screen and a chosen box move the view over L.VIEW_MS
+    // (none with reduced motion); the opening view, the wheel, a pinch and a pan are immediate and stop a move under way.
+    const reduced = () => !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let viewMove = 0;
+    function moveView(to) {
+        const from = {x: view.x, y: view.y, z: view.z}, ms = reduced() ? 0 : L.VIEW_MS, id = ++viewMove;
+        if (!ms) { view = {x: to.x, y: to.y, z: to.z}; return applyView(); }
+        let start = null;
+        const step = (now) => {
+            if (id !== viewMove) return;
+            if (start === null) start = now;
+            const t = Math.min(1, (now - start) / ms);
+            view = L.viewAt(from, to, cv.clientWidth, cv.clientHeight, t);
+            applyView();
+            if (t < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+    }
+    const zoomed = (mx, my, f) => { const z = clampZ(view.z * f); return {x: mx - (mx - view.x) * z / view.z, y: my - (my - view.y) * z / view.z, z}; };
+    const zoomAt = (mx, my, f) => { viewMove++; view = zoomed(mx, my, f); applyView(); };
     cv.addEventListener('wheel', (ev) => {
         if (ev.target.closest('.oc-sheet')) return;
         ev.preventDefault();
         const r = cv.getBoundingClientRect(), dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1);
         zoomAt(ev.clientX - r.left, ev.clientY - r.top, Math.exp(-Math.max(-100, Math.min(100, dy)) * (ev.ctrlKey ? 0.01 : 0.002)));
     }, {passive: false});
-    const zoomBy = (f) => zoomAt(cv.clientWidth / 2, cv.clientHeight / 2, f);
+    const zoomBy = (f) => moveView(zoomed(cv.clientWidth / 2, cv.clientHeight / 2, f));
     $('oc-zoom-in').addEventListener('click', () => zoomBy(1.2));
     $('oc-zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
     function bounds() {
@@ -501,18 +521,16 @@
     // The whole chart in view with 15% to spare (the flow builder's fit), never above 100%.
     function fit() {
         const b = bounds(), w = cv.clientWidth, h = cv.clientHeight;
-        if (!b || !w || !h) { view = {x: 30, y: 30, z: 1}; return applyView(); }
-        const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-        view.z = clampZ(Math.min(1, w / (bw * 1.15), h / (bh * 1.15)));
-        view.x = (w - bw * view.z) / 2 - b.x0 * view.z;
-        view.y = (h - bh * view.z) / 2 - b.y0 * view.z;
-        applyView();
+        if (!b || !w || !h) return moveView({x: 30, y: 30, z: 1});
+        const bw = b.x1 - b.x0, bh = b.y1 - b.y0, z = clampZ(Math.min(1, w / (bw * 1.15), h / (bh * 1.15)));
+        moveView({x: (w - bw * z) / 2 - b.x0 * z, y: (h - bh * z) / 2 - b.y0 * z, z});
     }
     $('oc-fit').addEventListener('click', fit);
     // On opening: the fit while box text stays 12 px or more on screen, else the top box centred at that zoom
     // (L.openingView; the bot's canvas opens the same way). "Fit to screen" still shows the whole chart.
     function openView() {
         const v = L.openingView(places, cv.clientWidth, cv.clientHeight);
+        viewMove++;
         view = {x: v.x, y: v.y, z: clampZ(v.z)};
         applyView();
     }
@@ -520,10 +538,8 @@
         const p = places[id];
         if (!p) return;
         // As the bot's: never under the zoom where box text reads at 12 px (L.focusZoom).
-        view.z = clampZ(L.focusZoom(view.z));
-        view.x = cv.clientWidth / 2 - (p.x + L.NODE_W / 2) * view.z;
-        view.y = cv.clientHeight / 2 - (p.y + hOf(id) / 2) * view.z;
-        applyView();
+        const z = clampZ(L.focusZoom(view.z));
+        moveView({x: cv.clientWidth / 2 - (p.x + L.NODE_W / 2) * z, y: cv.clientHeight / 2 - (p.y + hOf(id) / 2) * z, z});
     }
 
     // With a box in focus, Enter or Space opens its panel; "+" in focus adds a box under it.
@@ -569,7 +585,7 @@
         const r = map.getBoundingClientRect(), f = mapDrag, wx = (ev.clientX - r.left - f.ox) / f.s, wy = (ev.clientY - r.top - f.oy) / f.s;
         view.x = cv.clientWidth / 2 - wx * view.z; view.y = cv.clientHeight / 2 - wy * view.z; applyView();
     };
-    map.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); map.setPointerCapture(ev.pointerId); mapDrag = mapFrame(); mapGo(ev); });
+    map.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); viewMove++; map.setPointerCapture(ev.pointerId); mapDrag = mapFrame(); mapGo(ev); });
     map.addEventListener('pointermove', (ev) => { if (mapDrag) mapGo(ev); });
     map.addEventListener('pointerup', () => { mapDrag = null; });
     map.addEventListener('pointercancel', () => { mapDrag = null; });
@@ -958,6 +974,9 @@
 
     render();
     openView();
+    // Spec 413b: until the view is moved, the opening view follows the canvas's size (as the bot's, measured first).
+    let opened = viewMove;
+    if (window.ResizeObserver) new ResizeObserver(() => { if (viewMove === opened) { openView(); opened = viewMove; } else if (!panel) drawMap(); }).observe(cv);
     // Spec 391: /org-chart#box-<id> (from the accounts screen) opens that box.
     const asked = (location.hash.match(/^#box-([0-9a-f]{12})$/) || [])[1];
     if (asked && byId(asked)) openBox(asked);

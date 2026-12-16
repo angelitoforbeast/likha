@@ -105,7 +105,7 @@ class OrgChartCanvasTest extends Org411TestCase
         // as the bot's 104); the smallest box text in the page's CSS is the library's SMALLEST_BOX_TEXT (14 px).
         $this->assertStringContainsString("render();\n    openView();", $html);
         $this->assertStringContainsString('L.openingView(places, cv.clientWidth, cv.clientHeight)', $html);
-        $this->assertStringContainsString('view.z = clampZ(L.focusZoom(view.z));', $html);
+        $this->assertStringContainsString('const z = clampZ(L.focusZoom(view.z));', $html);
         $this->assertStringContainsString('.oc-noteam { margin: 0; font-size: 14px;', $html);
         $this->assertStringContainsString('top: 0; width: 264px;', $html, "a box as wide as the library's NODE_W (the bot's 264)");
         $this->assertStringContainsString('const SMALLEST_BOX_TEXT = 14;', file_get_contents(public_path('js/org-chart-lib.js')));
@@ -125,6 +125,47 @@ class OrgChartCanvasTest extends Org411TestCase
 
         // Anyone else: 404, as before.
         $this->actingAs($staffA)->get('/org-chart')->assertNotFound();
+    }
+
+    public function test_S_413b_the_view_moves_as_the_bots_in_150_ms_unless_motion_is_reduced(): void
+    {
+        [$ceo] = $this->teams();
+        $code = $this->script($this->actingAs($ceo)->get('/org-chart')->assertOk()->getContent());
+
+        // Zoom in, Zoom out, Fit to screen and a chosen box move the view over L.VIEW_MS along L.viewAt (the node test);
+        // the opening view, the wheel, a pinch and a pan stay immediate, as on the bot.
+        $this->assertStringContainsString("matchMedia('(prefers-reduced-motion: reduce)')", $code);
+        $this->assertStringContainsString('L.viewAt(from, to, cv.clientWidth, cv.clientHeight, t)', $code);
+        $this->assertStringContainsString('reduced() ? 0 : L.VIEW_MS', $code);
+        $this->assertSame(5, substr_count($code, 'moveView('), 'the helper, zoom in and out (one call), fit (with its empty-chart case), a chosen box');
+        $this->assertStringContainsString("const zoomBy = (f) => moveView(", $code);
+        $this->assertStringContainsString('function openView() {', $code);
+        $this->assertStringNotContainsString('moveView(L.openingView', $code);
+    }
+
+    public function test_S_413b_text_is_set_as_the_bots_tailwind_sizes(): void
+    {
+        [$ceo] = $this->teams();
+        $html = $this->actingAs($ceo)->get('/org-chart')->assertOk()->getContent();
+
+        // The bot's text-sm (14/20), text-xs (12/16) and text-base (16/24), not the layout's 1.5 line height: the picker
+        // rows, the panels and "Not in a box" stand at the same heights on both.
+        $this->assertStringContainsString('.oc { display: grid; gap: 16px; min-width: 0; color: #111827; font-size: 14px; line-height: 20px; }', $html);
+        $this->assertStringContainsString('.oc-held { margin-left: 4px; font-size: 12px; line-height: 16px; color: #b45309; }', $html);
+        $this->assertStringContainsString('.oc-nofb { margin-left: 4px; font-size: 12px; line-height: 16px; color: #6b7280; }', $html);
+        $this->assertStringContainsString('.oc-warn { margin: 0; font-size: 12px; line-height: 16px; color: #92400e; }', $html);
+        $this->assertStringContainsString('.oc-unplaced h2 { margin: 0 0 4px; font-size: 16px; line-height: 24px; font-weight: 600; }', $html);
+    }
+
+    public function test_S_413b_the_opening_view_follows_the_canvas_size_until_the_view_is_moved(): void
+    {
+        [$ceo] = $this->teams();
+        $html = $this->actingAs($ceo)->get('/org-chart')->assertOk()->getContent();
+
+        // As the bot's canvas (React Flow measures its box before the first view): a canvas that gets its size after the
+        // script ran (styles still loading, a phone turned) opens centred on its real width, not the first one read.
+        $this->assertStringContainsString('let opened = viewMove;', $html);
+        $this->assertStringContainsString('new ResizeObserver(() => { if (viewMove === opened) { openView(); opened = viewMove; } else if (!panel) drawMap(); }).observe(cv);', $html);
     }
 
     public function test_S_413_1_an_unreadable_chart_shows_no_canvas(): void
