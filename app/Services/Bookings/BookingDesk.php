@@ -66,7 +66,7 @@ class BookingDesk
         $page = $this->page($userId, $co, $q['page'] ?? null);
         $service = isset($q['service']) && $q['service'] !== '' && $q['service'] !== null ? $this->bookings->service($co, $page, $q['service'], false)->id : null;
 
-        return $this->view->calendar($co, $page, (string) ($q['month'] ?? ''), $service);
+        return $this->view->calendar($co, $page, (string) ($q['month'] ?? ''), $service) + ['pages' => $this->pages($userId, $co)];
     }
 
     public function day(int $userId, ?string $role, string $co, array $q): array
@@ -121,7 +121,8 @@ class BookingDesk
         $this->guard($co, $role);
         $page = $this->page($userId, $co, $q['page'] ?? null);
 
-        return $this->view->setupOf($co, $page) + ['business_type' => BusinessType::of($co), 'can_edit' => self::canSetup($role)];
+        return $this->view->setupOf($co, $page) + ['business_type' => BusinessType::of($co), 'business_types' => BusinessType::TYPES, 'can_edit' => self::canSetup($role),
+            'pages' => $this->pages($userId, $co)];
     }
 
     public function saveServices(int $userId, ?string $role, string $co, array $in): array

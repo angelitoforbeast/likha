@@ -107,3 +107,25 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
 // Idempotency-Key); off (404) unless app_settings site_writes.enabled = 1. Every method reaches the guard (405 but POST).
 Route::any('/gateway/site/writes/{action}', [\App\Http\Controllers\SiteWriteController::class, 'handle'])
     ->where('action', '[a-z0-9][a-z0-9-]{0,63}')->middleware(\App\Http\Middleware\SiteWriteGuard::class)->name('site-write');
+
+// Spec 412: the booking API of the chatbot flow's table steps (internal API sources): the company's booking key
+// (X-Booking-Key), the page one of that company's, limited per page (BookingFlowApiController).
+Route::get('/bookings/flow/open-times', [\App\Http\Controllers\BookingFlowApiController::class, 'openTimes'])->name('bookings.flow.open-times');
+Route::post('/bookings/flow/book', [\App\Http\Controllers\BookingFlowApiController::class, 'book'])->name('bookings.flow.book');
+Route::match(['post', 'put', 'patch'], '/bookings/flow/change', [\App\Http\Controllers\BookingFlowApiController::class, 'change'])->name('bookings.flow.change');
+
+// Spec 412: the bookings of the identity API for the bot (spec 106 on the bot): the same signing and guard as the identity
+// routes, the actor's company and rights (BookingDesk).
+Route::prefix('/gateway/site/identity/bookings')->middleware(\App\Http\Middleware\SiteIdentityGuard::class)
+    ->controller(\App\Http\Controllers\SiteIdentity\BookingsIdentityController::class)->name('site-identity.bookings.')->group(function () {
+        Route::get('/calendar', 'calendar')->name('calendar');
+        Route::get('/day', 'day')->name('day');
+        Route::get('/open-times', 'openTimes')->name('open-times');
+        Route::get('/setup', 'setup')->name('setup');
+        Route::put('/setup/services', 'services')->name('services');
+        Route::put('/setup/staff', 'staff')->name('staff');
+        Route::put('/setup/staff/{id}/hours', 'hours')->where('id', '[0-9]+')->name('hours');
+        Route::put('/setup/settings', 'settings')->name('settings');
+        Route::post('/', 'create')->name('create');
+        Route::patch('/{id}', 'patch')->where('id', '[0-9]+')->name('patch');
+    });
