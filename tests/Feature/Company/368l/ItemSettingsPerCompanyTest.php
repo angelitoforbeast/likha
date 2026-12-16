@@ -125,8 +125,8 @@ class ItemSettingsPerCompanyTest extends SliceCTestCase
         $debug = $this->getJson('/jnt/supply?' . http_build_query(['as_of_date' => '2026-12-03', 'debug_item' => 'item b']))->assertOk()->json();
         $this->assertSame(40.0, (float) $debug['fallback_rts_pct'], "incepxion's item-wide RTS: its own (likha's 60 is not)");
 
-        $promo = (new \ReflectionMethod(\App\Http\Controllers\AdsDailyOutputController::class, 'itemSettings'))
-            ->invoke(app(\App\Http\Controllers\AdsDailyOutputController::class), '2026-12-03', ['tele 1']);
+        $promo = (new \ReflectionMethod(\App\Services\AdsManager\DailyOutputReport::class, 'itemSettings'))
+            ->invoke(app(\App\Services\AdsManager\DailyOutputReport::class), '2026-12-03', ['tele 1']);
         $this->assertSame([['2026-11-01', 'Promo B incepxion']], $promo['tele 1']['Item B'] ?? null, "incepxion's promo only");
         $this->assertArrayNotHasKey('Item A', $promo['tele 1'] ?? []);
     }

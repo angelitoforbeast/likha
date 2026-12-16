@@ -28,7 +28,7 @@ return [
     'app/Http/Controllers/OrderEncodeNotesController.php' => [
         "?? 'CEO')" => 'display: the name written on a note when the signed-in user has none',
     ],
-    'app/Http/Controllers/OwnerPrivateController.php' => [
+    'app/Services/OwnerPrivate/OwnerPrivateRead.php' => [
         "in_array(\$viewAs, ['ceo', 'marketing'], true)) \$viewAs = 'ceo'" => "the /owner/private view mode (ceo or marketing), not a role; who may use it is \$isCEO (isCeoOrOwner)",
         "\$isCEO && \$viewAs === 'ceo'" => 'the view mode, after the isCeoOrOwner check',
     ],

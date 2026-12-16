@@ -20,8 +20,6 @@ use App\Support\Company;
 
 class MacroOutputController extends Controller
 {
-    /** Mga field na nagbabago ng bilang ng orders / proceed / presyo ng isang page-day sa /owner/private. */
-    private const ORDER_COUNT_FIELDS = ['ITEM_NAME', 'COD', 'STATUS', 'TIMESTAMP', 'PAGE'];
 
     /**
      * May binagong order field → i-recompute ang main item ng mga petsang iyon (luma at bagong
@@ -29,17 +27,7 @@ class MacroOutputController extends Controller
      */
     private function ordersChanged(array $dates): void
     {
-        $dates = array_values(array_filter(array_map(fn($d) => $d ? substr((string)$d, 0, 10) : null, $dates)));
-        if (!empty($dates)) {
-            try {
-                app(\App\Services\DailyPrimaryItemService::class)->recomputeDates($dates);
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('daily_page_primary_item recompute after macro_output edit failed (non-fatal): ' . $e->getMessage());
-            }
-        }
-        OwnerPrivateController::bumpCacheVersion();
-        // Spec 326: ang luma at bagong ts_date lang ang babasahin ulit ng item-summary.
-        \App\Services\OwnerPrivate\SummaryDays::ordersChanged($dates);
+        \App\Services\Checker1\Checker1Edits::ordersChanged($dates); // spec 394: one copy, shared with the write gateway
     }
 
     // Returns customers_chat ONLY, plus kung paano ito tumugma (PSID / page + name / name lang)
@@ -353,16 +341,11 @@ class MacroOutputController extends Controller
     /** Mga id na talagang mababago ang $flag papuntang $value (para sa checker.validate events). */
     private function flagChangedIds(array $ids, string $flag, int $value): array
     {
-        if (empty($ids)) return [];
-
-        return \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')
-            ->where(fn ($q) => $q->whereNull($flag)->orWhere($flag, '<>', $value))
-            ->pluck('id')->all();
+        return \App\Services\Checker1\Checker1Edits::flagChangedIds($ids, $flag, $value);
     }
 
     public function validateAddresses(Request $request)
     {
-        $filePath = resource_path('views/macro_output/jnt_address.txt');
 
         // ✅ Accept ids as array OR JSON string OR comma-separated string
         $ids = $request->input('ids', []);
@@ -391,169 +374,8 @@ class MacroOutputController extends Controller
             return response()->json([]); // nothing to validate
         }
 
-        // ✅ Hierarchy maps
-        $provCityMap = [];
-        $provCityBrgyMap = [];
-
-        if (file_exists($filePath)) {
-            $lines = file($filePath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-
-            foreach ($lines as $line) {
-                $parts = array_map('trim', explode('|', $line));
-                if (count($parts) !== 3) continue;
-                if (strtolower($parts[0] ?? '') === 'province') continue;
-
-                [$provRaw, $cityRaw, $brgyRaw] = $parts;
-
-                $prov = strtolower(trim((string)$provRaw));
-                $city = strtolower(trim((string)$cityRaw));
-                $brgy = strtolower(trim((string)$brgyRaw));
-
-                if ($prov === '' || $city === '' || $brgy === '') continue;
-
-                $provCityMap[$prov][$city] = true;
-                $provCityBrgyMap["{$prov}|{$city}"][$brgy] = true;
-            }
-        }
-
-        // Spec 368b: another company's ids are left out (not validated, not written).
-        $records = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->get([
-            'id', 'FULL NAME', 'PROVINCE', 'CITY', 'BARANGAY', 'PHONE NUMBER',
-            'ADDRESS', 'fb_name', 'all_user_input', 'PAGE'
-        ]);
-
-        // phone duplicate counts within batch
-        $phoneCounts = [];
-        foreach ($records as $record) {
-            $phone = trim((string)($record->{'PHONE NUMBER'} ?? ''));
-            if ($phone !== '') $phoneCounts[$phone] = ($phoneCounts[$phone] ?? 0) + 1;
-        }
-
-        // ✅ The whitelist and blacklists of each row's page company (spec 368), read once per company.
-        $lists = new \App\Services\ValidationLists();
-
-        $results = [];
-        $validIds = [];
-        $invalidIds = [];
-
-        foreach ($records as $record) {
-            ['whitelist' => $whitelistSet, 'fbname' => $fbnameBlacklist, 'keyword' => $keywordBlacklist, 'addrkw' => $addressKeywordBlacklist] = $lists->forPage($record->PAGE ?? null);
-            $prov  = strtolower(trim((string)($record->PROVINCE ?? '')));
-            $city  = strtolower(trim((string)($record->CITY ?? '')));
-            $brgy  = strtolower(trim((string)($record->BARANGAY ?? '')));
-            $phone = trim((string)($record->{'PHONE NUMBER'} ?? ''));
-
-            // hierarchy checks
-            $provOk = ($prov !== '') && isset($provCityMap[$prov]);
-            $cityOk = $provOk && ($city !== '') && isset($provCityMap[$prov][$city]);
-            $brgyOk = $cityOk && ($brgy !== '') && isset($provCityBrgyMap["{$prov}|{$city}"][$brgy]);
-
-            // ✅ treat BLANK as invalid too (for validate)
-            $provInvalid = !$provOk;
-            $cityInvalid = $provOk && !$cityOk;
-            $brgyInvalid = $cityOk && !$brgyOk;
-
-            // FULL NAME validation
-            $fullName = trim((string)($record->{'FULL NAME'} ?? ''));
-            $fullNameInvalid = false;
-
-            if ($fullName === '') {
-                $fullNameInvalid = true;
-            } else {
-                if (!preg_match("/^[\\p{L}\\.,\\-\\' ]+$/u", $fullName)) {
-                    $fullNameInvalid = true;
-                } elseif (!preg_match('/[A-Za-zÑñ]/u', $fullName)) {
-                    $fullNameInvalid = true;
-                }
-            }
-
-            // PHONE validation
-            $phoneInvalid = false;
-            if ($phone === '') {
-                $phoneInvalid = true;
-            } elseif (!preg_match('/^9\d{9}$/', $phone)) {
-                $phoneInvalid = true;
-            } elseif ($phone === '9123456789') {
-                $phoneInvalid = true;
-            } elseif (($phoneCounts[$phone] ?? 0) > 1 && !isset($whitelistSet[$phone])) {
-                $phoneInvalid = true;
-            }
-
-            // ✅ Check if this phone is whitelisted (for UI indicator)
-            $isWhitelisted = isset($whitelistSet[$phone]);
-
-            // ✅ FB Name blacklist check (case-insensitive)
-            $fbName = mb_strtolower(trim((string)($record->fb_name ?? '')));
-            $fbNameBlacklisted = false;
-            if ($fbName !== '' && in_array($fbName, $fbnameBlacklist, true)) {
-                $fbNameBlacklisted = true;
-            }
-
-            // ✅ Keyword blacklist check (case-insensitive, partial match on all_user_input)
-            $allUserInput = mb_strtolower((string)($record->all_user_input ?? ''));
-            $keywordBlacklisted = false;
-            $matchedKeyword = null;
-            foreach ($keywordBlacklist as $kw) {
-                if (str_contains($allUserInput, $kw)) {
-                    $keywordBlacklisted = true;
-                    $matchedKeyword = $kw;
-                    break;
-                }
-            }
-
-            // ✅ ADDRESS (Line 1) check — blangko = invalid, O may blacklisted keyword (partial, case-insensitive)
-            $addressVal = trim((string)($record->ADDRESS ?? ''));
-            $addressInvalid = false;
-            if ($addressVal === '') {
-                $addressInvalid = true;
-            } else {
-                $addrLower = mb_strtolower($addressVal);
-                foreach ($addressKeywordBlacklist as $akw) {
-                    if (str_contains($addrLower, $akw)) { $addressInvalid = true; break; }
-                }
-            }
-
-            $invalidFields = array_filter([
-                'FULL NAME'    => $fullNameInvalid || $fbNameBlacklisted,
-                'PROVINCE'     => $provInvalid,
-                'CITY'         => $cityInvalid,
-                'BARANGAY'     => $brgyInvalid,
-                'PHONE NUMBER' => $phoneInvalid,
-                'ADDRESS'      => $addressInvalid,
-            ]);
-
-            // If keyword blacklisted, flag the all_user_input column
-            if ($keywordBlacklisted) {
-                $invalidFields['ALL_USER_INPUT'] = true;
-            }
-
-            $isValid = empty($invalidFields);
-
-            if ($isValid) $validIds[] = (int)$record->id;
-            else $invalidIds[] = (int)$record->id;
-
-            $results[] = [
-                'id' => $record->id,
-                'invalid_fields' => $invalidFields,
-                'validate_2' => $isValid ? 1 : 0,
-                'phone_whitelisted' => $isWhitelisted,
-                'fbname_blacklisted' => $fbNameBlacklisted,
-                'keyword_blacklisted' => $keywordBlacklisted,
-                'matched_keyword' => $matchedKeyword,
-            ];
-        }
-
-        // ✅ Update DB flags
-        $flagChanged = array_merge($this->flagChangedIds($validIds, 'validate_2', 1), $this->flagChangedIds($invalidIds, 'validate_2', 0));
-        if (!empty($validIds)) {
-            MacroOutput::whereIn('id', $validIds)->update(['validate_2' => 1]);
-        }
-        if (!empty($invalidIds)) {
-            MacroOutput::whereIn('id', $invalidIds)->update(['validate_2' => 0]);
-        }
-        StaffEvents::recordChecker('checker.validate', 'checker_1', $flagChanged);
-
-        return response()->json($results);
+        // Spec 394: Checker1Edits, the same Validate the signed write gateway runs.
+        return response()->json(\App\Services\Checker1\Checker1Edits::validate($ids));
     }
 
     public function validateCheckerToFix(Request $request)
@@ -928,150 +750,13 @@ class MacroOutputController extends Controller
             return back()->with('error', 'Please select a date range of 60 days or less for the summary.');
         }
 
-        // Gumawa ng list ng mga araw sa range
-        $dateDMYList = []; // format: 'd-m-Y' (para sa TIMESTAMP)
-        $dateMapDMYtoYMD = []; // '01-07-2025' => '2025-07-01'
-
-        $cursor = $startDate->copy();
-        while ($cursor->lte($endDate)) {
-            $dmy = $cursor->format('d-m-Y');
-            $ymd = $cursor->format('Y-m-d');
-            $dateDMYList[] = $dmy;
-            $dateMapDMYtoYMD[$dmy] = $ymd;
-            $cursor->addDay();
-        }
-
-        // ✅ Query: MacroOutput rows lang na may PAGE at sakop ng piniling dates. Sa ts_date (may index; pinupunan ng
-        // trigger mula sa petsa ng TIMESTAMP), hindi sa TIMESTAMP LIKE "%d-m-Y" na binabasa ang buong table bawat bukas.
-        $query = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
-            ->whereNotNull('PAGE')
-            ->whereBetween('ts_date', [$startDate->toDateString(), $endDate->toDateString()]);
-
-        // (Optional) filter per PAGE:
-        if ($request->filled('PAGE')) {
-            $query->where('PAGE', $request->PAGE);
-        }
-
-        // Piliin lang yung kailangan sa summary
-        $records = $query->select('TIMESTAMP', 'PAGE', 'STATUS', 'waybill')->get();
-
-        $summary = [];
-        $totalCounts = [
-            'PROCEED'           => 0,
-            'CANNOT PROCEED'    => 0,
-            'ODZ'               => 0,
-            'BLANK'             => 0,
-            'TOTAL'             => 0,
-            'MATCHED_WAYBILLS'  => 0,
-            'SCANNED_WAYBILLS'  => 0,
-        ];
-
-        // ✅ I-track lahat ng waybills sa filtered records para i-limit yung from_jnts query
-        $allWaybillSet = []; // associative: waybill => true
-
-        foreach ($records as $record) {
-            // TIMESTAMP example: "00:03 01-07-2025"
-            $parts = explode(' ', $record->TIMESTAMP);
-            $dateDMY = $parts[1] ?? null;
-            if (!$dateDMY) continue;
-
-            if (!isset($dateMapDMYtoYMD[$dateDMY])) continue;
-
-            $formattedDate = $dateMapDMYtoYMD[$dateDMY]; // 'Y-m-d'
-            $status = $record->STATUS ?: 'BLANK';
-            $page   = $record->PAGE;
-
-            if (!isset($summary[$formattedDate])) $summary[$formattedDate] = [];
-
-            if (!isset($summary[$formattedDate][$page])) {
-                $summary[$formattedDate][$page] = [
-                    'PROCEED'          => 0,
-                    'CANNOT PROCEED'   => 0,
-                    'ODZ'              => 0,
-                    'BLANK'            => 0,
-                    'TOTAL'            => 0,
-                    'WAYBILLS'         => [],
-                    'downloaded_by'    => null,
-                    'downloaded_at'    => null,
-                    'SCANNED_WAYBILLS' => 0,
-                    'MATCHED_WAYBILLS' => 0,
-                ];
-            }
-
-            if (!isset($summary[$formattedDate][$page][$status])) {
-                $summary[$formattedDate][$page][$status] = 0;
-            }
-
-            $summary[$formattedDate][$page][$status]++;
-            $summary[$formattedDate][$page]['TOTAL']++;
-
-            if (!isset($totalCounts[$status])) $totalCounts[$status] = 0;
-            $totalCounts[$status]++;
-            $totalCounts['TOTAL']++;
-
-            if (!empty($record->waybill)) {
-                $wb = (string) $record->waybill;
-                $summary[$formattedDate][$page]['WAYBILLS'][] = $wb;
-                $allWaybillSet[$wb] = true;
-            }
-        }
-
-        // Sort page names alphabetically inside each date group
-        foreach ($summary as &$pages) {
-            ksort($pages);
-        }
-        unset($pages);
-
-        // ✅ Fetch download logs grouped by date+page
-        $logs = DownloadedMacroOutputLog::query()
-            ->select('timestamp', 'page', 'downloaded_by', 'downloaded_at')
-            ->get()
-            ->groupBy(fn($log) => $log->timestamp . '|' . $log->page);
-
-        // ✅ Limit from_jnts query to waybills lang na nasa summary date range
-        $existingWaybillSet = [];
-
-        if (!empty($allWaybillSet)) {
-            $waybillList = array_keys($allWaybillSet);
-
-            $existingWaybills = DB::table('from_jnts')
-                ->whereIn('waybill_number', $waybillList)
-                ->pluck('waybill_number')
-                ->map('strval')
-                ->toArray();
-
-            $existingWaybillSet = array_flip($existingWaybills);
-        }
-
-        // Attach downloaded_by, downloaded_at, and waybill counts per (date,page)
-        foreach ($summary as $date => &$pages) {
-            foreach ($pages as $page => &$counts) {
-                $key = $date . '|' . $page;
-                $latestLog = $logs->has($key)
-                    ? $logs[$key]->sortByDesc('downloaded_at')->first()
-                    : null;
-
-                $counts['downloaded_by'] = $latestLog->downloaded_by ?? null;
-                $counts['downloaded_at'] = $latestLog->downloaded_at ?? null;
-
-                $waybills = $counts['WAYBILLS'] ?? [];
-
-                $matched = count($waybills);
-                $counts['MATCHED_WAYBILLS'] = $matched;
-                $totalCounts['MATCHED_WAYBILLS'] += $matched;
-
-                $scanned = 0;
-                foreach ($waybills as $wb) {
-                    if (isset($existingWaybillSet[$wb])) $scanned++;
-                }
-                $counts['SCANNED_WAYBILLS'] = $scanned;
-                $totalCounts['SCANNED_WAYBILLS'] += $scanned;
-            }
-        }
-        unset($pages);
+        // Spec 393: the numbers come from OrderSummaryReport, the one query the bot's page read uses too.
+        ['summary' => $summary, 'totalCounts' => $totalCounts] = \App\Services\SiteReads\Pages\Reports\OrderSummaryReport::build(
+            $startDate, $endDate, $request->filled('PAGE') ? (string) $request->PAGE : null);
 
         return view('macro_output.summary', compact('summary', 'totalCounts', 'start', 'end'));
     }
+
 
     public function update(Request $request, $id)
     {
@@ -1113,44 +798,11 @@ class MacroOutputController extends Controller
         // ✅ Date (Y-m-d). Default: yesterday
         $date = $request->filled('date') ? $request->date : now($tz)->subDay()->toDateString();
 
-        // legacy TIMESTAMP contains "d-m-Y"
-        $formattedDMY = Carbon::parse($date, $tz)->format('d-m-Y');
-
         // ✅ Wrapper para cross-db: mysql uses ``, pgsql uses ""
         $wrap = fn (string $col) => DB::getQueryGrammar()->wrap($col);
 
-        // Detect ts_date type (date vs datetime/timestamp)
-        $tsType = null;
-        try {
-            $tsType = Schema::getColumnType('macro_output', 'ts_date');
-        } catch (\Throwable $e) {
-            $tsType = null;
-        }
-
-        // ✅ Build base query (NO whereDate() para di mabagal); spec 368b: the user's company's pages
-        $baseQuery = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
-            ->where(function ($q) use ($date, $formattedDMY, $tsType, $tz) {
-
-                // A) ✅ Preferred: ts_date not null
-                $q->where(function ($qq) use ($date, $tsType, $tz) {
-                    $qq->whereNotNull('ts_date');
-
-                    if ($tsType === 'date') {
-                        $qq->where('ts_date', '=', $date);
-                    } else {
-                        $start = Carbon::parse($date, $tz)->startOfDay()->toDateTimeString();
-                        $end   = Carbon::parse($date, $tz)->endOfDay()->toDateTimeString();
-                        $qq->whereBetween('ts_date', [$start, $end]);
-                    }
-                });
-
-                // B) ✅ Legacy fallback: ts_date null -> use TIMESTAMP like "%d-m-Y"
-                $q->orWhere(function ($qq) use ($formattedDMY) {
-                    $qq->whereNull('ts_date')
-                        ->whereNotNull('TIMESTAMP')
-                        ->where('TIMESTAMP', 'LIKE', "%{$formattedDMY}%");
-                });
-            });
+        // ✅ Build base query: the day's rows of the user's company (spec 394: Checker1Grid, shared with the signed page read)
+        $baseQuery = \App\Services\Checker1\Checker1Grid::dayQuery($date);
 
         // 🌙 Isa pang AND sa base query: sabay na lumiliit ang records, chip counts, Page list at pagination.
         // Ang ipinapasa sa view ay integers, petsa at booleans lang — walang laman ng kahit anong row.
@@ -1174,97 +826,16 @@ class MacroOutputController extends Controller
             }
         }
 
-        // ✅ Page filter
-        if ($request->filled('PAGE')) {
-            $baseQuery->where('PAGE', $request->PAGE);
-        }
-
-        // ✅ Checker filter (APP SCRIPT CHECKER) - only 4 options in UI: All/Check/To Fix/Blank
-        $CHECKER = $wrap('APP SCRIPT CHECKER');
-
-        if ($request->filled('checker')) {
-            $checker = $request->checker;
-
-            if ($checker === '__CHECK__') {
-                $baseQuery->whereRaw("TRIM({$CHECKER}) = ?", ['✅']);
-
-            } elseif ($checker === '__BLANK__') {
-                $baseQuery->where(function ($q) use ($CHECKER) {
-                    $q->whereNull('APP SCRIPT CHECKER')
-                        ->orWhereRaw("TRIM({$CHECKER}) = ''");
-                });
-
-            } elseif ($checker === '__TO_FIX__') {
-                $baseQuery->whereNotNull('APP SCRIPT CHECKER')
-                    ->whereRaw("TRIM({$CHECKER}) <> ''")
-                    ->whereRaw("TRIM({$CHECKER}) <> ?", ['✅']);
-            }
-        }
+        // ✅ Page filter, then the checker filter (APP SCRIPT CHECKER) - only 4 options in UI: All/Check/To Fix/Blank.
+        // Spec 394: Checker1Grid, the same steps the signed page read runs.
+        \App\Services\Checker1\Checker1Grid::filter($baseQuery, $request->filled('PAGE') ? $request->PAGE : null, $request->filled('checker') ? $request->checker : null);
 
         // ✅ Status counts (same filter as records)
-        $STATUS = $wrap('STATUS');
-
-        // INCOMPLETE = row has chat (all_user_input), STATUS is blank, AND may
-        // blank kahit isa sa FULL NAME / PHONE NUMBER / ADDRESS / PROVINCE /
-        // CITY / BARANGAY. Used by AI Checker as its target set.
-        //
-        // STATUS blank requirement: huwag i-touch yung PROCEED/CANNOT PROCEED/
-        // ODZ rows — finalized na yon, hindi na dapat i-rerun ng AI.
-        $FULLNAME   = $wrap('FULL NAME');
-        $PHONE      = $wrap('PHONE NUMBER');
-        $ADDR       = $wrap('ADDRESS');
-        $PROV       = $wrap('PROVINCE');
-        $CITY       = $wrap('CITY');
-        $BRGY       = $wrap('BARANGAY');
-        $ALLINPUT   = $wrap('all_user_input');
-
-        $incompleteCondition = "
-            {$ALLINPUT} IS NOT NULL
-            AND TRIM({$ALLINPUT}) <> ''
-            AND ({$STATUS} IS NULL OR TRIM({$STATUS}) = '')
-            AND (
-                {$FULLNAME} IS NULL OR TRIM({$FULLNAME}) = ''
-             OR {$PHONE}    IS NULL OR TRIM({$PHONE})    = ''
-             OR {$ADDR}     IS NULL OR TRIM({$ADDR})     = ''
-             OR {$PROV}     IS NULL OR TRIM({$PROV})     = ''
-             OR {$CITY}     IS NULL OR TRIM({$CITY})     = ''
-             OR {$BRGY}     IS NULL OR TRIM({$BRGY})     = ''
-            )
-        ";
-
-        $c = (clone $baseQuery)->selectRaw("
-            COUNT(*) as total,
-            SUM(CASE WHEN {$STATUS} = 'PROCEED' THEN 1 ELSE 0 END) as proceed,
-            SUM(CASE WHEN {$STATUS} = 'CANNOT PROCEED' THEN 1 ELSE 0 END) as cannot_proceed,
-            SUM(CASE WHEN {$STATUS} = 'ODZ' THEN 1 ELSE 0 END) as odz,
-            SUM(CASE WHEN {$STATUS} IS NULL OR {$STATUS} = '' THEN 1 ELSE 0 END) as blank,
-            SUM(CASE WHEN {$incompleteCondition} THEN 1 ELSE 0 END) as incomplete
-        ")->first();
-
-        $statusCounts = [
-            'TOTAL'          => (int) ($c->total ?? 0),
-            'PROCEED'        => (int) ($c->proceed ?? 0),
-            'CANNOT PROCEED' => (int) ($c->cannot_proceed ?? 0),
-            'ODZ'            => (int) ($c->odz ?? 0),
-            'BLANK'          => (int) ($c->blank ?? 0),
-            'INCOMPLETE'     => (int) ($c->incomplete ?? 0),
-        ];
+        $statusCounts = \App\Services\Checker1\Checker1Grid::counts($baseQuery);
 
         // ✅ Records query
         $recordQuery = (clone $baseQuery);
-
-        if ($request->filled('status_filter')) {
-            if ($request->status_filter === 'BLANK') {
-                $recordQuery->where(function ($q) {
-                    $q->whereNull('STATUS')->orWhere('STATUS', '');
-                });
-            } elseif ($request->status_filter === 'INCOMPLETE') {
-                // Rows na may chat pero may blank na address/name/phone — AI Checker target
-                $recordQuery->whereRaw($incompleteCondition);
-            } else {
-                $recordQuery->where('STATUS', $request->status_filter);
-            }
-        }
+        \App\Services\Checker1\Checker1Grid::statusFilter($recordQuery, $request->filled('status_filter') ? $request->status_filter : null);
 
         // ✅ Pancake exists flag (so button shows only when match exists)
         $hasPancakeTable = Schema::hasTable('pancake_conversations');
@@ -1282,17 +853,7 @@ class MacroOutputController extends Controller
             WHERE pc.full_name = {$FB}
         ) THEN 1 ELSE 0 END";
 
-        $selectCols = [
-            'id', 'FULL NAME', 'PHONE NUMBER', 'ADDRESS',
-            'PROVINCE', 'CITY', 'BARANGAY', 'STATUS',
-            'PAGE', 'TIMESTAMP', 'all_user_input',
-            'HISTORICAL LOGS', 'APP SCRIPT CHECKER',
-            'edited_full_name', 'edited_phone_number', 'edited_address',
-            'edited_province', 'edited_city', 'edited_barangay',
-            'ITEM_NAME', 'COD', 'edited_item_name', 'edited_cod',
-            'status_logs', 'ts_date', 'fb_name',
-            'SHOP DETAILS', // ✅ avoid undefined property notice
-        ];
+        $selectCols = \App\Services\Checker1\Checker1Grid::COLUMNS; // spec 394: the columns of the signed page read too
 
         if ($hasPancakeTable) {
             $selectCols[] = DB::raw("{$hasPancakeExpr} as has_pancake");
@@ -1325,12 +886,7 @@ class MacroOutputController extends Controller
         }
 
         // ✅ Pages dropdown (same filter)
-        $pages = (clone $baseQuery)
-            ->select('PAGE')
-            ->whereNotNull('PAGE')
-            ->distinct()
-            ->orderBy('PAGE')
-            ->pluck('PAGE');
+        $pages = \App\Services\Checker1\Checker1Grid::pagesQuery($baseQuery)->pluck('PAGE');
 
         // ✅ Whitelist access: CEO, Marketing, Marketing OIC
         $canAccessWhitelist = false;
@@ -1538,78 +1094,8 @@ class MacroOutputController extends Controller
         $field = $request->field;
         $newValue = (string)($request->value ?? '');
         if ($field === 'PAGE') \App\Services\OrderEncode\OrderPages::ensurePageName($newValue); // nor can a row move to another company's page (368d: a channel of its own is allowed)
-        $oldValue = (string)($record->{$field} ?? '');
-
-        $safe = function ($v) {
-            $v = (string)$v;
-            $v = str_replace(["\r", "\n"], ' ', $v);
-            $v = str_replace('|', '/', $v);
-            return trim($v);
-        };
-
-        $changed = ($newValue !== $oldValue);
-
-        if ($changed) {
-            $user = auth()->user()?->name ?? 'Unknown User';
-            $timestamp = now()->format('Y-m-d H:i:s');
-
-            $userS  = $safe($user);
-            $tsS    = $safe($timestamp);
-            $fieldS = $safe($field);
-            $oldS   = $safe($oldValue);
-            $newS   = $safe($newValue);
-
-            $editFlags = [
-                'FULL NAME'     => 'edited_full_name',
-                'PHONE NUMBER'  => 'edited_phone_number',
-                'ADDRESS'       => 'edited_address',
-                'PROVINCE'      => 'edited_province',
-                'CITY'          => 'edited_city',
-                'BARANGAY'      => 'edited_barangay',
-                'ITEM_NAME'     => 'edited_item_name',
-                'COD'           => 'edited_cod',
-            ];
-
-            if ($field === 'STATUS') {
-                // ✅ status: ts|user|VALUE
-                $line = "{$tsS}|{$userS}|{$newS}";
-
-                $existing = trim((string)($record->status_logs ?? ''));
-                $record->status_logs = $existing === '' ? $line : ($existing . "\n" . $line);
-            } else {
-                // ✅ history: ts|user|FIELD|OLD|NEW
-                $line = "{$tsS}|{$userS}|{$fieldS}|{$oldS}|{$newS}";
-
-                $existing = trim((string)($record->{'HISTORICAL LOGS'} ?? ''));
-                $record->{'HISTORICAL LOGS'} = $existing === '' ? $line : ($existing . "\n" . $line);
-            }
-
-            // save updated field
-            $record->{$field} = $newValue;
-
-            // reset validation flags
-            $record->validate_1   = 0;
-            $record->validate_2   = 0;
-            $record->item_checker = 0;
-
-            // mark edited flags (first time only)
-            if (array_key_exists($field, $editFlags)) {
-                $flag = $editFlags[$field];
-                if (!$record->{$flag}) {
-                    $record->{$flag} = true;
-                }
-            }
-
-            $oldDate = $record->getOriginal('ts_date');
-            $record->save();
-
-            StaffEvents::recordChecker($field === 'STATUS' ? 'checker.status' : 'checker.edit', 'checker_1', [$record->id]);
-
-            if (in_array($field, self::ORDER_COUNT_FIELDS, true)) {
-                // ts_date ay galing sa DB trigger (TIMESTAMP) → basahin ulit pagkatapos mag-save.
-                $this->ordersChanged([$oldDate, MacroOutput::where('id', $record->id)->value('ts_date')]);
-            }
-        }
+        // Spec 394: Checker1Edits, the same edit the signed write gateway runs (value, log, flags, event, recount).
+        $changed = \App\Services\Checker1\Checker1Edits::updateField($record, (string) $field, $newValue);
 
         return response()->json([
             'status'  => 'success',
@@ -1663,59 +1149,10 @@ class MacroOutputController extends Controller
         return $digits === '' ? 0 : (int)$digits;
     }
 
-    /**
-     * Bago i-save: checker.status kung magbabago ang STATUS, checker.edit kung ibang field lang, null kung
-     * walang talagang magbabago (o wala ang row). Isang event kada order kahit maraming field ang nabago.
-     */
-    private function bulkChangeKind($id, $fields): ?string
-    {
-        if (!is_array($fields) || !$fields) return null;
-        // By id: bulkUpdate() has already refused another company's ids (spec 368b).
-        $before = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::where('id', $id), 'PAGE')->first();
-        if (!$before) return null;
-
-        $kind = null;
-        foreach ($fields as $field => $value) {
-            if ((string)($before->{$field} ?? '') === (string)($value ?? '')) continue;
-            if ($field === 'STATUS') return 'checker.status';
-            $kind = 'checker.edit';
-        }
-        return $kind;
-    }
-
     public function bulkUpdate(Request $request)
     {
-        $countsChanged = false;
-        $dates = [];
-        $changed = ['checker.status' => [], 'checker.edit' => []];
-        $records = (array) $request->input('records', []);
-        // Spec 368b: every id must be a row of the user's company, and no row may move to another company's page. With
-        // one company on the server there is nothing to tell apart, so no query is added.
-        if (!Company::single()) {
-            $ids = array_map('intval', array_keys($records));
-            $own = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->pluck('id')->map(fn ($v) => (int) $v)->all();
-            if (array_diff($ids, $own) !== []) abort(404);
-        }
-        foreach ($records as $fields) {
-            if (is_array($fields) && array_key_exists('PAGE', $fields)) \App\Services\OrderEncode\OrderPages::ensurePageName((string) $fields['PAGE']); // 368d
-        }
-        foreach ($records as $id => $fields) {
-            $touchesCounts = is_array($fields) && array_intersect(array_keys($fields), self::ORDER_COUNT_FIELDS);
-            if ($touchesCounts) $dates[] = MacroOutput::where('id', $id)->value('ts_date');
-            $kind = $this->bulkChangeKind($id, $fields);
-            MacroOutput::where('id', $id)->update($fields);
-            if ($kind !== null) $changed[$kind][] = $id;
-            if ($touchesCounts) {
-                $countsChanged = true;
-                $dates[] = MacroOutput::where('id', $id)->value('ts_date');
-            }
-        }
-        foreach ($changed as $kind => $ids) {
-            StaffEvents::recordChecker($kind, 'checker_1', $ids);
-        }
-        if ($countsChanged) {
-            $this->ordersChanged($dates);
-        }
+        // Spec 394: Checker1Edits, the same bulk save the signed write gateway runs.
+        \App\Services\Checker1\Checker1Edits::bulkUpdate((array) $request->input('records', []));
 
         return redirect()->back()->with('success', 'All updates saved!');
     }

@@ -36,7 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Spec 357: a body over post_max_size is refused by the framework before routing; on the three read paths it
         // still gets the read API's own answer (405 for a wrong method, else 413), so Forbeast sees only its codes.
         $exceptions->render(function (\Illuminate\Http\Exceptions\PostTooLargeException $e, \Illuminate\Http\Request $request) {
-            if (!preg_match('#^/api/gateway/site/reads/(replies|results|nav)$#D', $request->getPathInfo())) return null;
+            if (!preg_match('#^/api/gateway/site/reads/(replies|results|nav|cpp|page/[a-z0-9][a-z0-9_-]{0,63})$#D', $request->getPathInfo())) return null;
 
             return \App\Services\SiteRead\SiteReadResponse::error($request->getRealMethod() === 'GET' ? 'body' : 'method');
         });

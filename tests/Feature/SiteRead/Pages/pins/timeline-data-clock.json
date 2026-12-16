@@ -1,0 +1,1 @@
+{"start":"2026-12-01","end":"2026-12-05","dates":["2026-12-05","2026-12-04","2026-12-03","2026-12-02","2026-12-01"],"buckets":["10AM","3PM","7PM","11:59PM"],"cutoff_mode":"clock","cells":{"10AM":{"2026-12-04":{"spent":50,"orders":2,"cpp":25,"saved_at":"2026-12-04 10:05:00","ads_at":null,"cutoff_at":null,"cutoff_src":null,"inferred":false}},"3PM":[],"7PM":[],"11:59PM":[]}}

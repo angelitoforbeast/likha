@@ -1,0 +1,50 @@
+{
+    "page": "Shop L2",
+    "pages": [
+        "Shop L2"
+    ],
+    "q": "fan",
+    "rangeEnd": "2026-12-10",
+    "rangeSta": "2026-11-01",
+    "records": {
+        "total": 2,
+        "current_page": 1,
+        "last_page": 1,
+        "per_page": 100,
+        "items": [
+            {
+                "id": 16,
+                "full_name": "Buyer 15 Likha",
+                "phone_number": "09170000015",
+                "address": "15 Rizal St",
+                "province": "Laguna",
+                "city": "Calamba",
+                "barangay": "Real",
+                "status": "PROCEED",
+                "page": "Shop L2",
+                "timestamp": "19:00 09-12-2026",
+                "ts_date": "2026-12-09",
+                "item_name": "2 x Fan",
+                "cod": "450",
+                "waybill": "W204"
+            },
+            {
+                "id": 14,
+                "full_name": "Buyer 13 Likha",
+                "phone_number": "09170000013",
+                "address": "13 Rizal St",
+                "province": "Laguna",
+                "city": "Calamba",
+                "barangay": "Real",
+                "status": "PROCEED",
+                "page": "Shop L2",
+                "timestamp": "10:30 08-12-2026",
+                "ts_date": "2026-12-08",
+                "item_name": "Fan",
+                "cod": "430",
+                "waybill": "W202"
+            }
+        ]
+    },
+    "totalHolds": 2
+}

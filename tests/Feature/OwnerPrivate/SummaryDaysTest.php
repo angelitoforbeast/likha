@@ -121,7 +121,8 @@ class SummaryDaysTest extends SummaryDaysTestCase
         $calls = [
             'app/Jobs/ImportMacroFromGoogleSheet.php'      => 'SummaryDays::ordersChanged(array_keys($touchedDates))',
             'app/Jobs/ImportLikhaFromGoogleSheet.php'      => 'SummaryDays::ordersChanged(array_keys($this->touchedDates))',
-            'app/Http/Controllers/MacroOutputController.php' => 'SummaryDays::ordersChanged($dates)',
+            // Spec 394: the Checker 1 edits (web page and gateway) moved into Checker1Edits.
+            'app/Services/Checker1/Checker1Edits.php' => 'SummaryDays::ordersChanged($dates)',
             'app/Services/OrderEncode/LiveOrder.php'       => 'SummaryDays::ordersChanged(',
             'app/Jobs/ProcessAdsManagerReportsUpload.php'  => 'SummaryDays::adsChanged(',
             'app/Services/MetaAds/Sync.php'                => 'SummaryDays::adsChanged($days)',

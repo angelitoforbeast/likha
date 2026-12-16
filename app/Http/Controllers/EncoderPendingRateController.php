@@ -38,42 +38,8 @@ class EncoderPendingRateController extends Controller
             [$startDateObj, $endDateObj] = [$endDateObj, $startDateObj];
         }
 
-        // Spec 368b: the orders of the signed-in user's company.
-        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
-            ->selectRaw("
-                ts_date,
-                SUM(CASE WHEN STATUS = 'Proceed' THEN 1 ELSE 0 END) AS proceed_count,
-                SUM(CASE WHEN STATUS = 'Cannot Proceed' THEN 1 ELSE 0 END) AS cannot_proceed_count,
-                SUM(CASE WHEN STATUS = 'ODZ' THEN 1 ELSE 0 END) AS odz_count,
-                SUM(CASE WHEN STATUS IS NULL OR TRIM(STATUS) = '' THEN 1 ELSE 0 END) AS blank_count,
-                COUNT(*) AS total_count
-            ")
-            ->whereNotNull('ts_date')
-            ->whereBetween('ts_date', [$startDateObj->toDateString(), $endDateObj->toDateString()])
-            ->groupBy('ts_date')
-            ->orderBy('ts_date', 'asc')
-            ->get();
-
-        // Add rates (avoid division by zero)
-        $data = $rows->map(function ($r) {
-            $total = (int) ($r->total_count ?? 0);
-            $cannot = (int) ($r->cannot_proceed_count ?? 0);
-            $odz = (int) ($r->odz_count ?? 0);
-
-            $pendingRate = $total > 0 ? ($cannot / $total) * 100 : 0;
-            $totalPendingRate = $total > 0 ? (($cannot + $odz) / $total) * 100 : 0;
-
-            return (object) [
-                'ts_date' => $r->ts_date,
-                'proceed' => (int) ($r->proceed_count ?? 0),
-                'cannot_proceed' => $cannot,
-                'odz' => $odz,
-                'blank' => (int) ($r->blank_count ?? 0),
-                'total' => $total,
-                'pending_rate' => $pendingRate,
-                'total_pending_rate' => $totalPendingRate,
-            ];
-        });
+        // Spec 393: one query with the bot's page read (PendingRateRead).
+        $data = \App\Services\SiteReads\Pages\Reports\PendingRateReport::rows($startDateObj->toDateString(), $endDateObj->toDateString());
 
         return view('macro_output.pending-rate', [
             'data' => $data,

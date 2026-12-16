@@ -7271,6 +7271,175 @@ Spec `docs/specs/391-site-google-sign-in.md` (+ amendment 391-1, local: Integrat
 | S-391.E.1 | edge | "Connect or reconnect Facebook" only with an https FORBEAST_CONNECT_URL, opening it in a new tab (`noopener`) | `…_the_connect_button_…` | 2026-12-16 pass |
 | S-391.E.1 | negative | Admin, OICs and staff: 404; guests to /login. The link on `/owner/users` shows for the Owner and CEO only | `…_only_the_owner_and_the_ceo_open_it` | 2026-12-16 pass |
 
+## Slice 392 – Bot sign-on and the site menu for incepxionbot
+
+Spec `docs/specs/392-bot-sign-on.md`. Result `docs/specs/392-bot-sign-on.result.md`. Tests in `tests/Feature/SiteIdentity/SiteMenuTest.php` and `tests/Feature/SiteIdentity/BotSignOnTest.php`. Fixture: made-up people of likha and incepxion, signed with the test site rows; the bot half is Forbeast spec 095. "Last run" is the developer run on this branch.
+
+### S-392.1 The menu endpoint
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-392.1.1 | happy | A signed `GET menu` for a CEO gives the same sections, links and order as the sidebar rendered for that CEO; for a Marketing user only their visible links | `SiteMenuTest::test_S_392_1_the_CEO_gets_…`, `…a_Marketing_user_gets_only_…` | 2026-12-16 pass |
+| S-392.1.2 | edge | A link hidden for the role or turned off is not in the menu; a link that is not a path on the site (full URL) is left out | `SiteMenuTest::test_S_392_1_a_link_hidden_…`, `…not_a_path_…` | 2026-12-16 pass |
+| S-392.1.3 | negative | Unsigned 401, bad signature 401, another company 401; unknown, inactive and actor 0 → 403; either switch off → 404 | `SiteMenuTest::test_S_392_1_refused_…`, `…either_switch_off_is_404` | 2026-12-16 pass |
+| S-392.1.4 | happy | `site-identity:bot-sign-on on/off` writes and removes `bot_sign_on.enabled`, warns when the identity API is off, refuses another word | `SiteMenuTest::test_the_switch_command_…` | 2026-12-16 pass |
+
+### S-392.2 The ticket and the browser sign-on
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-392.2.1 | happy | `POST sign-on` gives 64 hex characters, `expires_in` 60, stored only as its hash, never in a log line; only for an account the identity API serves, only with the switch on | `BotSignOnTest::test_S_392_2_a_ticket_is_64_hex_…`, `…only_for_an_account_…` | 2026-12-16 pass |
+| S-392.2.2 | happy | The ticket signs the person in and goes to the safe path; the login row has `source = incepxionbot`; `no-store` and `no-referrer`; no ticket in the session, its previous URL or the logs | `BotSignOnTest::test_S_392_2_the_ticket_signs_…` | 2026-12-16 pass |
+| S-392.2.3 | edge | A new session id; another person's session data is dropped; another person's remember cookies are forgotten; a CEO gets the 30-day remember with one login row; it ends through `LoginController::finish` as the password and Google sign-ins do, and a page asked for before neither steers it nor stays | `BotSignOnTest::test_S_392_2_the_session_is_regenerated_…`, `…a_remembered_ceo_…`, `…a_ceo_gets_…`, `…a_page_asked_for_before_…` | 2026-12-16 pass |
+| S-392.2.4 | negative | Used ticket, 61 s (60 s passes), wrong or missing ticket, the other company's host, a person moved company or deactivated, the company off on this server, an IP not allowed for the role (loopback too; CEO exempt) → `/login` with one plain message, nobody signed in | `BotSignOnTest::test_S_392_2_a_used_ticket_…` and the 8 refusal tests | 2026-12-16 pass |
+| S-392.2.5 | negative | `to` = `//evil.com`, `https://evil.com`, `javascript:alert(1)`, `/\evil.com`, a tab, `evil.com`, empty, a newline, a NUL, 2,002 characters or an array → `/` | `BotSignOnTest::test_S_392_2_an_unsafe_to_…` | 2026-12-16 pass |
+| S-392.2.6 | negative | Switch off: 404 and nobody signed in; `/login` unchanged (no source, POST) | `BotSignOnTest::test_S_392_2_the_switch_off_…`, `…the_password_login_is_unchanged` | 2026-12-16 pass |
+
+### S-095.4 (site half) Account match for the Owner and the platform admin
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-095.4.s1 | happy | `POST sign-on/match` (actor 0) gives the one active account of the signing company with that email (case and spaces ignored); another company's person, an unknown, an inactive one → 404 `no_account` | `BotSignOnTest::test_S_095_4_match_gives_…` | 2026-12-16 pass |
+| S-095.4.s2 | negative | A bad body 422, a person as actor 403, switch off 404; 30 lookups a minute per signing company, then 429 (the other company counts on its own) | `BotSignOnTest::test_S_095_4_match_refuses_…`, `…match_is_limited_…` | 2026-12-16 pass |
+
+## Slice 393 – The generic site page read and six order pages for the bot
+
+Spec `docs/specs/393-order-page-reads.md`. Result `docs/specs/393-order-page-reads.result.md`. Tests in `tests/Feature/SiteRead/Pages/` (`test_S_393_*`). The bot's side is slice 096 in the Forbeast repo. "Last run" is the developer run of 2026-12-16 on this branch.
+
+### S-393.1 Each key answers what its site page shows, only to whom the site shows it
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-393.1.1 | happy | The six pages' view data for made-up rows of two companies, recorded on the base, is unchanged after their queries moved into shared services (12 page URLs) | `OrderPagesPinTest::test_S_393_1_each_order_page_answers_exactly_as_before` | 2026-12-16 pass |
+| S-393.1.2 | happy | For the same rows and filters, each key's rows, totals and order equal the page's view data: order summary (with and without a page), pending rate (reversed and default dates), encoding timetable (and the 62-day clamp), address search, purchases, macro orders (two filters) | `PageReadSameNumbersTest` (6 methods) | 2026-12-16 pass |
+| S-393.1.3 | negative | An unknown or malformed key is 404 `not_found`; `site_user` missing or malformed, an unknown parameter, one date only, an impossible or reversed date, a range over the key's limit, a bad `by` or `limit` is 422 `filters` with no order query | `PageReadAccessTest::test_S_393_1_an_unknown_key_…`, `…_bad_input_is_422_…` (16 sets) | 2026-12-16 pass |
+| S-393.1.4 | negative | A person of another company, an inactive or unknown person is 403 `actor`; a role whose site menu hides the page is 403 on every key, gets the page once nav settings show it for the role, and is refused again when unchecked | `…_a_person_of_another_company_…`, `…_a_role_whose_site_menu_hides_the_page_is_refused` | 2026-12-16 pass |
+| S-393.1.5 | negative | A read signed for another key's path or the CPP path is 401; POST is 405; a `*` actor is 403 | `…_the_signature_covers_the_key_and_only_get_reads` | 2026-12-16 pass |
+| S-393.1.6 | negative | Likha's reads never hold Incepxion's rows and Incepxion's (its host, its secret) never Likha's, on five keys; Likha's person on Incepxion's signature is 403; Likha's secret on Incepxion's host 401 | `…_each_company_reads_only_its_own_rows` | 2026-12-16 pass |
+| S-393.1.7 | happy | A team member reads only the team's pages (order summary, pending rate, purchases, macro orders, the timetable's waybill print runs); the CEO reads all; a team with no page is 403 | `…_a_team_reads_only_its_pages_…` | 2026-12-16 pass |
+| S-393.1.8 | edge | A table over its row cap is cut with `meta.capped` and the totals kept; a source statement over its cap is 503 `too_large`, never partial; past the budget 503 `too_slow` and the next statement is never sent; over 1 MiB `too_large`; a thrown read `unavailable`; an empty parameter is the parameter left out | `PageReadLimitsTest::test_S_393_1_…` (5 methods) | 2026-12-16 pass |
+
+### S-393.2 Per-site-user rate limits
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-393.2.1 | happy | 60 reads a minute for one person, the 61st 429; another person on the same address and actor still reads; today's address and actor counts unspent; after the minute again | `PageReadLimitsTest::test_S_393_2_reads_naming_a_site_user_count_per_person` | 2026-12-16 pass |
+| S-393.2.2 | edge | The bot's 1,200 a minute across its people; the address bucket of reads naming a person is its own (1,200) | `…_the_actor_has_a_wide_cap_…` | 2026-12-16 pass |
+| S-393.2.3 | negative | 60 tries naming `site_user` with a wrong signature from one address, then 429 before any check, also for a good one; another address untouched; a signed read refused after the signature is not counted | `…_naming_site_user_buys_no_extra_tries_without_a_valid_signature` | 2026-12-16 pass |
+| S-393.2.4 | happy | Calls without `site_user` keep 60 per address and 30 per actor and don't block a person's reads; the existing limits tests pass unchanged | `…_calls_without_site_user_keep_todays_limits_…`, `SiteReadLimitsTest` | 2026-12-16 pass |
+
+## Slice 394 – The signed site write gateway, and Checker 1 for the bot
+
+Spec `docs/specs/394-write-gateway-checker1.md`. Result `docs/specs/394-write-gateway-checker1.result.md`. Tests in `tests/Feature/Checker1` (`WriteGuardTest`, `WriteActionsTest`, `PageReadsTest`, `Checker1WebPinTest`); each test signs with its own independent signer. Fixture: made-up orders on Shop L and Shop M, two checkers, AI Checker runs; switch `site_writes.enabled` on and a test write key in the tests only. "Last run" is the developer run on this branch.
+
+### S-394.1 The write guard
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-394.1.1 | happy | A good signature runs the action as the site user (the change and its log carry that person) | `WriteGuardTest::test_S_394_1_a_good_signature_runs_the_action_as_the_site_user` | 2026-12-16 pass |
+| S-394.1.2 | negative | Bad or expired signature, wrong key, wrong body hash, missing headers, unknown action, unknown or inactive actor, not POST, not JSON: refused, nothing written | `WriteGuardTest::test_S_394_1_bad_writes_are_refused_and_write_nothing` (data set) | 2026-12-16 pass |
+| S-394.1.3 | negative | A replayed nonce, and the switch off (or no key, or a key under 32 characters): refused | `WriteGuardTest::test_S_394_1_a_replayed_nonce_and_the_switch_off_are_refused` | 2026-12-16 pass |
+| S-394.1.4 | edge | The same Idempotency-Key twice: one effect, the same answer (`Idempotent-Replayed`); the same key with another body 422 | `WriteGuardTest::test_S_394_1_the_same_idempotency_key_twice_is_one_effect_and_the_same_answer` | 2026-12-16 pass |
+| S-394.1.5 | edge | More than 60 writes a minute for one site user: `slow_down` | `WriteGuardTest::test_S_394_1_writes_are_limited_per_site_user` | 2026-12-16 pass |
+
+### S-394.2 Checker 1 writes
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-394.2.1 | happy | update-field, bulk-update and validate give the same rows, logs, flags and staff events as the web page for the same input (the web page pinned before the move) | `WriteActionsTest::test_S_394_2_update_field_changes_the_row_and_audit_as_the_web_page`, `…bulk_update_changes_the_rows_and_audit_as_the_web_page`, `…validate_answers_and_flags_as_the_web_page`; `Checker1WebPinTest` (4) | 2026-12-16 pass |
+| S-394.2.2 | negative | A role the menu hides Checker 1 from: refused | `WriteActionsTest::test_S_394_2_a_role_the_menu_hides_checker_1_from_is_refused` | 2026-12-16 pass |
+| S-394.2.3 | negative | Another company's rows: refused, nothing written | `WriteActionsTest::test_S_394_2_another_companys_rows_are_refused` | 2026-12-16 pass |
+| S-394.2.4 | negative | Stale `updated_at`: 409 "This row was changed by someone else — reload." with the ids, nothing written | `WriteActionsTest::test_S_394_2_a_stale_row_is_refused_with_the_message` | 2026-12-16 pass |
+| S-394.2.5 | edge | A row with no `updated_at` takes null as its token; Validate hands back the new tokens so the next edit is not stale; a busy row writes nothing and the same key may be sent again | `WriteActionsTest::test_S_394_2_a_row_saved_without_updated_at_takes_null_as_its_token`, `…validate_hands_back_the_new_row_tokens_so_the_next_edit_is_not_stale`, `…a_busy_row_writes_nothing_and_the_same_key_may_be_sent_again` | 2026-12-16 pass |
+
+### S-394.3 Page reads
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-394.3.1 | happy | The grid read matches the site page's rows and counts for the made-up data (screenshot `docs/specs/394-site-checker1.png`, the bot's in Forbeast `docs/specs/097-checker1-desktop.png`) | `PageReadsTest::test_S_394_3_the_grid_matches_the_site_page` | 2026-12-16 pass |
+| S-394.3.2 | edge | The grid pages (50 a page) and leaves out what the role does not see | `PageReadsTest::test_S_394_3_the_grid_pages_and_hides_what_the_role_does_not_see` | 2026-12-16 pass |
+| S-394.3.3 | negative | No `site_user`, a role without the page, unknown key 404 `not_found`, unknown filter 422 | `PageReadsTest::test_S_394_3_refusals` | 2026-12-16 pass |
+| S-394.3.4 | happy | Idle Summary and AI Checker Logs reads match the site pages; the AI logs read never prunes | `PageReadsTest::test_S_394_3_idle_summary_matches_the_site_page`, `…ai_checker_logs_match_the_site_page_and_never_prune` | 2026-12-16 pass |
+
+## Slice 395 – Marketing Summary read by key for the bot (read only)
+
+Spec `docs/specs/395-marketing-summary-read.md`. Result `docs/specs/395-marketing-summary-read.result.md`. Tests in `tests/Feature/OwnerPrivate/Read395PinTest.php` (pins recorded on the code before the move, fixtures in `tests/Feature/OwnerPrivate/fixtures/395`) and `tests/Feature/OwnerPrivate/MarketingSummaryReadTest.php` (`test_S_395_*`); timing in `tests/Feature/OwnerPrivate/MarketingSummaryPerfTest.php` (skipped unless `PERF_395=1` with its own MySQL database). Made-up data: pages Pahina Alpha to Zeta, items such as "1 x Zorblat Lamp", range 2026-11-22..28. "Last run" is the developer run on this branch.
+
+### S-395.1 Every key answers what the page answers
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-395.1.1 | happy | Every Marketing Summary GET (index, item-summary with its async and calculating answers, page-range-breakdown, breakdown matrix, edit-logs with filters, column settings, daily/data and data where sqlite runs them) answers byte for byte as recorded on `aad91c4c`, for the CEO, Marketing - OIC and Marketing (36 cases) | `Read395PinTest::test_S_395_1_the_page_answers_as_before` | 2026-12-16 pass |
+| S-395.1.2 | happy | `marketing-summary` (item summary), `marketing-summary-columns`, `marketing-summary-page`, `marketing-summary-breakdown` and `marketing-summary-edit-logs` return the same data as the page's own endpoint for the same person and filters; the CEO-only edit-log columns are dropped for others, as the view hides them | `test_S_395_1_marketing_summary_is_the_pages_item_summary`, `…_columns_are_what_the_page_is_built_from`, `…_page_breakdown_is_the_pages_range_breakdown`, `…_breakdown_is_the_matrix_views_data`, `…_edit_logs_are_the_log_views_rows` | 2026-12-16 pass |
+| S-395.1.3 | edge | Still calculating on the page (item summary past its inline seconds) is a 202 with `status: calculating`, ready and total | `test_S_395_1_marketing_summary_answers_calculating_as_the_page_does` | 2026-12-16 pass |
+| S-395.1.4 | edge | `marketing-summary-daily` runs exactly the page's statements and bindings; the page's failure is 503 `unavailable` and its error text (with SQL) is never passed on; its success passes the page's rows and totals on with meta rows/capped. `marketing-summary-data` is no key (404 `not_enabled`) | `test_S_395_1_daily_runs_the_pages_statements_and_never_passes_its_error_on`, `test_S_395_1_daily_passes_the_pages_answer_on_with_its_row_cap` | 2026-12-16 pass |
+| S-395.1.5 | happy | The web controller and the read call the same `OwnerPrivateRead` service | `test_the_page_answers_with_the_same_service_the_read_uses` | 2026-12-16 pass |
+
+### S-395.2 Only who the menu shows, only their company and team
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-395.2.1 | negative | A role the menu does not show /owner/private (Sales) is 403 `actor` on every key; the page's own stricter checks hold (Daily: CEO only; edit logs: CEO and Marketing - OIC) | `test_S_395_2_only_the_roles_the_menu_shows_and_the_page_serves_read` | 2026-12-16 pass |
+| S-395.2.2 | negative | No or a malformed `site_user` is 422 `filters`; an unknown or deactivated person is 403 `actor`; an unknown key is 404 `not_enabled`; an unknown parameter, a reversed or impossible range, over 92 days or a missing page key is 422; a `*` (pages) actor is 403 | `test_S_395_2_the_signed_site_user_and_the_parameters` | 2026-12-16 pass |
+| S-395.2.3 | negative | A team member reads only the team's pages: item rows, a page breakdown of another page is 403, the breakdown's pages and item list, the edit logs' rows, total, users and pages (filtered before paging; another team's page filter reads 0), the columns' page list; Daily is 403 for anyone the teams narrow. The CEO reads every page | `test_S_395_2_a_person_in_a_team_reads_only_their_teams_pages` | 2026-12-16 pass |
+| S-395.2.4 | negative | A request signed for one key and sent to another is 401, nothing read | `test_S_395_2_the_signature_names_the_key` | 2026-12-16 pass |
+
+### S-395.3 Each key has its own time limit and row cap
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-395.3.1 | negative | A list longer than the key's cap is cut and `meta.capped` is true | `test_S_395_3_the_row_cap_cuts_the_list_and_says_so` | 2026-12-16 pass |
+| S-395.3.2 | negative | A read that took longer than its limit is 503 `too_slow`, never sent | `test_S_395_3_a_read_over_its_time_limit_is_refused_never_sent` | 2026-12-16 pass |
+| S-395.3.3 | edge | Every key's limit is at most 15 s and its cap set; ranges are bounded (92 days; breakdown 14; daily 7) | `test_S_395_3_every_key_has_its_own_limit_and_cap_within_the_contract`, `test_S_395_3_the_breakdown_reads_up_to_14_days` | 2026-12-16 pass |
+| S-395.3.4 | happy | Timing on live-sized made-up data (MySQL 8.0.42): table in the result | `MarketingSummaryPerfTest` (by hand, `PERF_395=1`) | 2026-12-16 run |
+
+## Slice 396 – Marketing read pages for the bot (site side)
+
+Spec `docs/specs/396-marketing-reads.md`. Result `docs/specs/396-marketing-reads.result.md`. Tests in `tests/Feature/SiteRead/Pages/` (made-up data in `MarketingPagesTestCase`, pins in `tests/Fixtures/396-pins`). Bot side: Forbeast slice 099. "Last run" is the developer run on this branch.
+
+### S-396.1 Each key returns the page's own rows and totals, for allowed people only
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-396.1.a | happy | The site pages (daily output today and Dec 4, timeline buckets/hourly/hourly totals, Retrieve and its export) answer byte-equal to the base code's answers | `MarketingPagesPinTest::test_S_396_1_the_site_page_answers_exactly_as_before` | 2026-12-16 pass |
+| S-396.1.b | happy | Each key's data equals the page's own data for the same made-up data and filters: daily output (D, D-1, 14 days, lists in order), timeline grid, hourly, hourly totals, Retrieve rows, totals, paging and newest-first order | `MarketingPageReadsTest::test_S_396_1_ads_daily_output_*`, `…_timeline_buckets_…`, `…_hourly_and_hourly_totals_…`, `…_retrieve_*` | 2026-12-16 pass |
+| S-396.1.c | negative | A role whose site menu hides the page, an inactive person, a `*` actor, no `site_user`: refused; the timeline keeps the page's Marketing/CEO rule even when the menu shows CPP | `MarketingPageReadsTest::test_S_396_1_a_role_whose_menu_hides_…`, `…_keeps_the_pages_own_marketing_rule_…`, `…_a_star_actor_reads_no_page` | 2026-12-16 pass |
+| S-396.1.d | negative | Two companies: each reads only its own pages; a person of the other company is refused; the daily output main items come from the read person's company | `MarketingPageCompaniesTest::test_S_396_1_*`, `OwnRosterScreensTest::test_396_a_signed_read_takes_the_main_item_of_the_read_person_s_company` | 2026-12-16 pass |
+| S-396.1.e | negative | Wrong or extra input: 422 before any read; the signature covers the key (a read signed for one key cannot read another); unknown key 404 `not_found` | `MarketingPageReadsTest::test_S_396_1_wrong_input_…`, `…_the_signature_covers_the_key` | 2026-12-16 pass |
+| S-396.1.f | edge | Over a row cap: `too_large`, never part of a list; a statement past the time left: `too_slow` | `MarketingPageReadsTest::test_S_396_1_too_many_rows_…`, `…_a_read_past_its_time_is_too_slow` | 2026-12-16 pass |
+
+### S-396.2 Retrieve export
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-396.2.a | happy | The export read answers a one-time site URL; the URL answers the site export's own JSON for the same filters, with the chat text | `RetrieveExportTest::test_S_396_2_the_url_answers_the_sites_own_export_…`, `…_the_export_has_the_rows_with_their_chat_text` | 2026-12-16 pass |
+| S-396.2.b | negative | The URL works once and for 120 s only; a person made inactive before the download gets nothing; a role whose menu hides Retrieve gets no link; the link keeps its company | `RetrieveExportTest::test_S_396_2_the_url_works_once_…`, `…_a_person_made_inactive_…`, `…_a_role_whose_menu_hides_retrieve_…`, `MarketingPageCompaniesTest::test_S_396_2_the_export_link_keeps_its_company` | 2026-12-16 pass |
+| S-396.2.c | edge | An export query over its 20 s limit answers `too_slow` and nothing else | `RetrieveExportTest::test_S_396_2_an_export_query_over_its_time_limit_…` | 2026-12-16 pass |
+
+## Slice 397 – The RTS, Hold and Supply pages read by the bot
+
+Spec `docs/specs/397-shipping-reads.md`. Result `docs/specs/397-shipping-reads.result.md`. Tests in `tests/Feature/SiteReads/Shipping397/` (`test_S_397_*`) and `tests/Feature/SiteRead/SiteReadSamplesTest.php`. Fixture: Shop L and Shop L2 (likha, senders Sender L and Sender L2), Shop I (incepxion) in the company tests; "now" 2026-12-10 12:00 Manila. "Last run" is the developer run on this branch.
+
+### S-397.1 Each key answers the site page's rows, for the people the page is for
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-397.1a | happy | The four pages and the Hold export answer as before the move into services (pinned view data and file) | `ShippingPagePinTest::test_S_397_1_the_page_answers_as_before`, `…test_S_397_2_the_hold_export_file_is_as_before` | 2026-12-16 pass |
+| S-397.1b | happy | `rts`, `hold` (four views), `hold-download` and `supply` return the page's rows, totals, charts and order for the same filters; Hold's and RTS's defaults are the page's | `ShippingReadTest::test_S_397_1_rts_…`, `…hold_answers_…`, `…hold_defaults_…`, `…hold_download_…`, `…supply_answers_…`, `…supply_sends_the_saved_layout_checked` | 2026-12-16 pass |
+| S-397.1c | security | A role whose menu hides the page, an inactive or unknown person, a `*` actor, an unknown key or parameter: refused before any shipping table is read | `ShippingReadTest::test_S_397_1_refusals_before_anything_is_read` | 2026-12-16 pass |
+| S-397.1d | security | Read as likha never shows incepxion's rows; as incepxion only its own; a person of the other company is refused | `ShippingCompanyTest::*` | 2026-12-16 pass |
+| S-397.1e | security | A team (389) reads only its pages' rows on every key and the export (RTS by its pages' senders; Supply's profit only its pages' slices and ads); a team with no page is refused | `ShippingReadTest::test_S_397_1_a_team_reads_only_its_pages_rows_and_a_team_with_none_is_refused` | 2026-12-16 pass |
+| S-397.1f | edge | The row cap cuts rows and says so (`meta.capped`), totals stay the whole range's; over the time limit `too_slow` | `ShippingReadTest::test_S_397_1_the_row_cap_cuts_rows_and_says_so`, `…the_time_limit_refuses_too_slow` | 2026-12-16 pass |
+| S-397.1g | perf | Timing on 2 M orders: RTS meets its limit; Hold, Hold orders and Supply's default do not (table and proposal in the result) | manual, `t397-time.php` | 2026-12-16 measured |
+
+### S-397.2 The Hold export
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-397.2a | happy | The export is the page's file byte for byte for the same filters; nothing found is 409 `empty`; an unknown export key 404; a bad page number 422 | `ShippingReadTest::test_S_397_2_the_export_is_the_pages_file_byte_for_byte` | 2026-12-16 pass |
+| S-397.2b | edge | Over 20,000 rows the export is refused `too_large` | `ShippingReadTest::test_S_397_2_the_export_refuses_over_its_row_cap` | 2026-12-16 pass |
+| S-397.2c | happy | The error samples include `not_found` and `empty` | `SiteReadSamplesTest::test_357_samples_from_the_running_code_match_the_committed_files` | 2026-12-16 pass |
+
 ## Slice 399 – An off switch for the order-encode compare jobs
 
 Spec `docs/specs/399-compare-switch.md`. Result `docs/specs/399-compare-switch.result.md`. Tests in `tests/Feature/OrderEncode/CompareSwitchTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.

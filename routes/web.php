@@ -107,6 +107,9 @@ Route::post('/login', [LoginController::class, 'login']);
 // The old /registerlogin (GET and POST) only sends to /login: no form, no account.
 Route::redirect('/registerlogin', '/login');
 
+// Spec 392: signing in once from incepxionbot (a one-time ticket the bot asked for); off unless bot_sign_on.enabled.
+Route::get('/auth/bot-sign-on', \App\Http\Controllers\Auth\BotSignOnController::class)->middleware('throttle:30,1')->name('auth.bot-sign-on');
+
 // ✅ Logout
 Route::post('/logout', [LoginController::class, 'logout'])->name('logout')->middleware('auth');
 

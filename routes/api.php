@@ -42,7 +42,17 @@ Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGu
     Route::any('/nav', 'nav')->name('site-read.nav');
     // Spec 388: the CPP table of the signing company, view only.
     Route::any('/cpp', 'cpp')->name('site-read.cpp');
+    // Spec 393: one site page for the bot, by key (config/site_page_reads.php), for the signed site_user.
+    Route::any('/page/{key}', [\App\Http\Controllers\SitePageReadController::class, 'show'])->where('key', '[^/]+')->name('site-read.page');
+    // Spec 397: a page's export file (config/site_page_exports.php), the same checks as a page read.
+    Route::any('/export/{key}', [\App\Http\Controllers\SitePageReadController::class, 'export'])->where('key', '[a-z0-9][a-z0-9-]{0,63}')->name('site-read.export');
 });
+
+// Spec 396: the one-time download of a Retrieve export, made by the signed `retrieve_export` page read. The 64-hex token
+// is the only key (120 s, once, the person checked again); no cookies. CORS is the API's own (any origin, never
+// credentials): the bot's browser fetches it directly, so the rows never pass through the bot.
+Route::get('/gateway/site/exports/{token}', [\App\Http\Controllers\SiteExportController::class, 'show'])
+    ->where('token', '[0-9a-f]{64}')->middleware('throttle:30,1,site-exports')->name('site-export.show');
 
 // Read-only feed ng kusang lipat ng provider ng chatbot, para sa assistant ng owner (header X-CHATBOT-EVENTS-KEY, sariling key).
 Route::get('/chatbot/provider-events', [\App\Http\Controllers\ChatbotProviderEventsController::class, 'index'])->middleware('throttle:30,1,chatbot-provider-events');
@@ -87,4 +97,13 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::patch('/chart/boxes/{box}', 'patchBox')->name('chart.boxes.update');
         Route::delete('/chart/boxes/{box}', 'removeBox')->name('chart.boxes.destroy');
         Route::post('/chart/moves', 'move')->name('chart.moves');
+        // Spec 392: the site's menu for one person and the one-time sign-on (also behind bot_sign_on.enabled).
+        Route::get('/menu', 'menu')->name('menu');
+        Route::post('/sign-on', 'signOn')->name('sign-on');
+        Route::post('/sign-on/match', 'signOnMatch')->name('sign-on.match');
     });
+
+// Spec 394: the signed page writes for the bot (SiteWriteGuard: its own key FORBEAST_SITE_WRITES_KEY, nonce,
+// Idempotency-Key); off (404) unless app_settings site_writes.enabled = 1. Every method reaches the guard (405 but POST).
+Route::any('/gateway/site/writes/{action}', [\App\Http\Controllers\SiteWriteController::class, 'handle'])
+    ->where('action', '[a-z0-9][a-z0-9-]{0,63}')->middleware(\App\Http\Middleware\SiteWriteGuard::class)->name('site-write');

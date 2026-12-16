@@ -1,0 +1,37 @@
+{
+    "asOfDateStr": "2026-12-09",
+    "byItem": [
+        {
+            "page": "Shop L",
+            "hold_count": 4
+        },
+        {
+            "page": "Shop L2",
+            "hold_count": 4
+        }
+    ],
+    "colTotals": [],
+    "dateKeys": [],
+    "dateRange": "2026-11-01 to 2026-12-10",
+    "dayLabels": [],
+    "grandTotal": 0,
+    "group": "page",
+    "holdsCount": 8,
+    "inProgressTaskCount": 0,
+    "includeBlank": false,
+    "itemsWithHoldsCount": 2,
+    "lookbackDays": 3,
+    "monthGroups": [],
+    "pendingTaskCount": 0,
+    "perDate": false,
+    "pivotRows": [],
+    "q": "",
+    "rangeEnd": "2026-12-10",
+    "rangeSta": "2026-11-01",
+    "recentGrand": 3,
+    "recentMap": {
+        "Shop L": 2,
+        "Shop L2": 1
+    },
+    "uiDate": null
+}

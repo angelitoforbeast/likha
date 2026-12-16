@@ -1,0 +1,1809 @@
+<!doctype html>
+<html lang="en" class="h-full bg-gray-100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="ie=edge">
+  <meta name="csrf-token" content="TOKEN">
+  <title>Pancake Retrieve 2</title>
+  
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#2563eb">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Likha">
+
+  
+  <script>
+    (function () {
+      var d = document.documentElement;
+      try {
+        if (localStorage.getItem('likha.nav.rail') === '1') d.setAttribute('data-nav-rail', '');
+        var c = JSON.parse(localStorage.getItem('likha.nav.closed') || '[]');
+        if (Array.isArray(c)) d.setAttribute('data-nav-closed', c.join(' '));
+      } catch (e) {}
+    })();
+  </script>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/alpinejs" defer></script>
+
+  
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+  <style>
+    [x-cloak] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Prevent horizontal page scroll — wide content uses its own internal scroll container */
+    html, body { overflow-x: hidden; }
+
+    /* ── Navigation (spec 295): sidebar, rail, drawer, top bar, palette. Tailwind gray scale, one accent (blue-600). ── */
+    :root {
+      --lk-w: 248px; --lk-rail: 64px; --lk-top: 4rem;
+      --lk-ink: #111827; --lk-text: #374151; --lk-muted: #6b7280; --lk-faint: #9ca3af;
+      --lk-line: #e5e7eb; --lk-hover: #f3f4f6; --lk-surface: #ffffff;
+      --lk-accent: #2563eb; --lk-accent-ink: #1d4ed8; --lk-accent-soft: #eff6ff;
+      --lk-ease: cubic-bezier(.2, .8, .2, 1);
+    }
+    :focus-visible { outline: 2px solid var(--lk-accent); outline-offset: 2px; }
+    ::selection { background: #bfdbfe; color: var(--lk-ink); }
+
+    .lk-sidebar {
+      position: fixed; inset: 0 auto 0 0; z-index: 50; width: min(280px, 85vw);
+      display: flex; flex-direction: column; background: var(--lk-surface); border-right: 1px solid var(--lk-line);
+      transform: translateX(-100%); transition: transform .2s var(--lk-ease), width .2s var(--lk-ease);
+      visibility: hidden;
+    }
+    html[data-nav-drawer] .lk-sidebar { transform: none; visibility: visible; box-shadow: 0 10px 30px -5px rgb(17 24 39 / .25); }
+    .lk-scrim { position: fixed; inset: 0; z-index: 45; background: rgb(17 24 39 / .4); opacity: 0; pointer-events: none; transition: opacity .2s var(--lk-ease); }
+    html[data-nav-drawer] .lk-scrim { opacity: 1; pointer-events: auto; }
+
+    .lk-brand { display: flex; align-items: center; gap: .25rem; height: var(--lk-top); padding: 0 .75rem 0 1rem; flex-shrink: 0; }
+    .lk-mark { display: flex; align-items: center; gap: .625rem; min-width: 0; flex: 1; border-radius: .5rem; color: var(--lk-ink); }
+    .lk-mark-tile { display: grid; place-items: center; width: 2rem; height: 2rem; flex-shrink: 0; border-radius: .5rem;
+      background: var(--lk-accent); color: #fff; font-weight: 700; font-size: 1rem; letter-spacing: -.02em; }
+    .lk-mark-word { font-weight: 600; font-size: 1rem; letter-spacing: -.01em; }
+    .lk-iconbtn { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; flex-shrink: 0; border-radius: .5rem;
+      color: var(--lk-muted); transition: background-color .15s, color .15s; }
+    .lk-iconbtn:hover { background: var(--lk-hover); color: var(--lk-ink); }
+    .lk-rail-toggle { display: none; }
+
+    .lk-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: .25rem .75rem 1.5rem; scrollbar-width: thin; scrollbar-color: #d1d5db transparent; }
+    .lk-section + .lk-section { margin-top: 1rem; }
+    .lk-section-head-wrap { margin: 0; }
+    .lk-section-head { display: flex; align-items: center; width: 100%; height: 1.75rem; padding: 0 .5rem; border-radius: .375rem;
+      font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--lk-muted); text-align: left; }
+    .lk-section-head:hover { color: var(--lk-ink); }
+    .lk-section-head.is-static { cursor: default; }
+    .lk-section-head.is-static:hover { color: var(--lk-muted); }
+    .lk-chevron { margin-left: auto; font-size: .625rem; transition: transform .15s var(--lk-ease); }
+    .lk-list { margin: .125rem 0 0; padding: 0; list-style: none; }
+    .lk-row { position: relative; }
+    .lk-row.is-dragging { opacity: .5; }
+    .lk-link { display: flex; align-items: center; gap: .625rem; height: 2.25rem; padding: 0 .5rem; border-radius: .5rem;
+      font-size: .875rem; color: var(--lk-text); transition: background-color .15s, color .15s; }
+    .lk-link:hover { background: var(--lk-hover); color: var(--lk-ink); }
+    .lk-link.is-active { background: var(--lk-accent-soft); color: var(--lk-accent-ink); font-weight: 500; }
+    .lk-link.is-active .lk-icon { color: var(--lk-accent); }
+    .lk-icon { position: relative; display: grid; place-items: center; width: 1.25rem; flex-shrink: 0; font-size: .9375rem; color: var(--lk-muted); }
+    .lk-label { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .lk-badge { flex-shrink: 0; min-width: 1.25rem; height: 1.25rem; padding: 0 .375rem; border-radius: 9999px;
+      font-size: .6875rem; font-weight: 600; line-height: 1.25rem; text-align: center; font-variant-numeric: tabular-nums; }
+    .lk-badge.is-red { background: #dc2626; color: #fff; }
+    .lk-badge.is-neutral { background: var(--lk-line); color: var(--lk-text); }
+    .lk-badge.is-team { background: #ffedd5; color: #9a3412; }
+    .lk-dot { display: none; position: absolute; top: -2px; right: -3px; width: .5rem; height: .5rem; border-radius: 9999px; box-shadow: 0 0 0 2px #fff; }
+    .lk-dot.is-red { background: #dc2626; } .lk-dot.is-neutral { background: var(--lk-faint); } .lk-dot.is-team { background: #f97316; }
+    /* Pin: shows on row hover and keyboard focus; always shown when on. A link with a badge keeps its badge visible. */
+    .lk-pin { position: absolute; top: .25rem; right: .25rem; display: grid; place-items: center; width: 1.75rem; height: 1.75rem;
+      border-radius: .375rem; color: var(--lk-muted); background: var(--lk-hover); opacity: 0; pointer-events: none; font-size: .75rem; transition: opacity .15s, color .15s; }
+    .lk-row:hover .lk-pin, .lk-pin:focus-visible { opacity: 1; pointer-events: auto; }
+    .lk-section:not(.lk-pinned) .lk-pin.is-on { opacity: 1; pointer-events: auto; background: transparent; }
+    .lk-row.has-pin .lk-link { padding-right: 2.25rem; }
+    @media (hover: none) { .lk-pin { opacity: 1; pointer-events: auto; background: transparent; color: var(--lk-faint); } .lk-pin.is-on { color: var(--lk-accent); } }
+    .lk-pin:hover { color: var(--lk-accent); }
+    .lk-pin.is-on { color: var(--lk-accent); }
+    .lk-pinned .lk-pin { background: transparent; }
+    @media (hover: hover) { .lk-pinned .lk-row:not(:hover) .lk-pin:not(:focus-visible) { opacity: 0; } }
+    /* The current page reached from a pin: a quieter mark than the section row, which carries aria-current. */
+    .lk-pinned .lk-link.is-here { color: var(--lk-accent-ink); }
+    .lk-pinned .lk-link.is-here .lk-icon { color: var(--lk-accent); }
+    /* A closed section that holds the current page says so. */
+    .lk-section.has-current .lk-section-head { color: var(--lk-accent-ink); }
+    .lk-pin-note { margin: .25rem .5rem 0; font-size: .75rem; line-height: 1.4; color: var(--lk-muted); }
+    .lk-pin:disabled { cursor: not-allowed; color: #d1d5db; }
+    .lk-pinned .lk-link { cursor: grab; }
+    .lk-pin-error { margin: .25rem .5rem 0; font-size: .75rem; color: #b91c1c; }
+    .lk-empty { margin: 1rem .25rem; padding: 1rem; border: 1px dashed #d1d5db; border-radius: .75rem; font-size: .8125rem; line-height: 1.45; color: var(--lk-muted); text-align: center; }
+    .lk-empty > i { font-size: 1.25rem; color: var(--lk-faint); }
+    .lk-empty-title { margin: .375rem 0 .25rem; font-weight: 600; color: var(--lk-ink); }
+    .lk-tip { position: fixed; z-index: 70; transform: translateY(-50%); padding: .25rem .5rem; border-radius: .375rem;
+      background: var(--lk-ink); color: #fff; font-size: .75rem; font-weight: 500; white-space: nowrap; pointer-events: none;
+      box-shadow: 0 4px 12px -2px rgb(17 24 39 / .3); }
+
+    /* Page bars fixed to the window (spec 318) start where the content starts, like the top bar; full width on phones. */
+    .lk-content-x { left: 0; right: 0; transition: left .2s var(--lk-ease); }
+    .lk-topbar { position: fixed; top: 0; right: 0; left: 0; z-index: 40; height: var(--lk-top); display: flex; align-items: center; gap: .75rem;
+      padding: 0 1rem; background: rgb(255 255 255 / .96); border-bottom: 1px solid var(--lk-line); transition: left .2s var(--lk-ease); }
+    .lk-title { min-width: 0; flex: 1; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+      font-size: 1.125rem; font-weight: 600; letter-spacing: -.01em; color: var(--lk-ink); }
+    .lk-search { display: flex; align-items: center; gap: .5rem; height: 2.25rem; padding: 0 .625rem; border: 1px solid var(--lk-line);
+      border-radius: .5rem; background: #f9fafb; color: var(--lk-muted); font-size: .875rem; transition: border-color .15s, background-color .15s; }
+    .lk-search:hover { border-color: #d1d5db; background: #fff; }
+    .lk-search-text { display: none; }
+    .lk-kbd { display: inline-block; min-width: 1.25rem; padding: 0 .3rem; border: 1px solid var(--lk-line); border-bottom-width: 2px; border-radius: .3rem;
+      background: #fff; font: 500 .6875rem/1.1rem ui-sans-serif, system-ui, sans-serif; color: var(--lk-muted); text-align: center; }
+    .lk-search .lk-kbd { display: none; }
+    .lk-avatar { width: 2.25rem; height: 2.25rem; border-radius: 9999px; object-fit: cover; flex-shrink: 0; }
+    .lk-initials { display: grid; place-items: center; background: #e5e7eb; color: var(--lk-text); font-size: .8125rem; font-weight: 600; }
+    .lk-menu { position: absolute; right: 0; top: calc(100% + .5rem); width: 16rem; padding: .375rem; border: 1px solid var(--lk-line); border-radius: .75rem;
+      background: #fff; box-shadow: 0 12px 32px -8px rgb(17 24 39 / .2); }
+    .lk-menu-item { display: flex; align-items: center; gap: .625rem; width: 100%; height: 2.25rem; padding: 0 .625rem; border-radius: .5rem;
+      font-size: .875rem; color: var(--lk-text); text-align: left; }
+    .lk-menu-item:hover { background: var(--lk-hover); color: var(--lk-ink); }
+    .lk-menu-item > i { width: 1rem; color: var(--lk-muted); text-align: center; }
+    .lk-chip { display: inline-block; padding: 0 .375rem; border-radius: .25rem; background: var(--lk-accent-soft); color: var(--lk-accent-ink);
+      font-size: .625rem; font-weight: 700; line-height: 1rem; letter-spacing: .04em; text-transform: uppercase; }
+    .lk-top-spacer { height: var(--lk-top); }
+
+    .lk-pal-scrim { position: fixed; inset: 0; z-index: 60; background: rgb(17 24 39 / .4); }
+    .lk-pal { position: fixed; z-index: 61; top: 1rem; left: 1rem; right: 1rem; max-width: 35rem; margin: 0 auto; display: flex; flex-direction: column;
+      max-height: calc(100dvh - 2rem); border-radius: .75rem; background: #fff; box-shadow: 0 24px 48px -12px rgb(17 24 39 / .35); overflow: hidden; }
+    .lk-pal-search { flex-shrink: 0; display: flex; align-items: center; gap: .75rem; padding: 0 1rem; height: 3.25rem; border-bottom: 1px solid var(--lk-line); color: var(--lk-muted); }
+    .lk-pal-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 1rem; color: var(--lk-ink); }
+    .lk-pal-search input::placeholder { color: var(--lk-muted); }
+    .lk-pal-list { flex: 1; overflow-y: auto; margin: 0; padding: .375rem; list-style: none; scrollbar-width: thin; }
+    .lk-pal-group { margin: .5rem .5rem .25rem; font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--lk-muted); }
+    .lk-pal-opt { display: flex; align-items: center; gap: .75rem; height: 2.5rem; padding: 0 .625rem; border-radius: .5rem; font-size: .875rem; color: var(--lk-text); }
+    .lk-pal-opt.is-sel { background: var(--lk-accent-soft); color: var(--lk-accent-ink); }
+    .lk-pal-opt.is-sel .lk-icon { color: var(--lk-accent); }
+    .lk-pal-opt.is-sel .lk-pal-section { color: #4b5563; }
+    .lk-pal-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .lk-pal-section { flex-shrink: 0; font-size: .75rem; color: var(--lk-muted); }
+    .lk-pal-empty { padding: 2rem 1rem; text-align: center; font-size: .875rem; color: var(--lk-muted); }
+    .lk-pal-foot { flex-shrink: 0; display: none; gap: 1rem; padding: .5rem 1rem; border-top: 1px solid var(--lk-line); background: #f9fafb; font-size: .75rem; color: var(--lk-muted); }
+    .lk-pal-foot .lk-kbd { margin-right: .125rem; }
+
+    @media (min-width: 640px) {
+      .lk-topbar { padding: 0 1.5rem; }
+      .lk-search { width: 15rem; }
+      .lk-search-text { display: inline; flex: 1; text-align: left; }
+      .lk-search .lk-kbd { display: inline-block; }
+      .lk-pal { top: 15vh; max-height: 70vh; }
+      .lk-pal-foot { display: flex; }
+    }
+    @media (min-width: 1024px) {
+      .lk-sidebar { width: var(--lk-w); transform: none; visibility: visible; box-shadow: none; }
+      .lk-scrim, .lk-drawer-close, [data-nav-drawer-open] { display: none !important; }
+      .lk-rail-toggle { display: grid; }
+      .lk-topbar { left: var(--lk-w); padding: 0 2rem; }
+      .lk-main { padding-left: var(--lk-w); transition: padding-left .2s var(--lk-ease); }
+      .lk-content-x { left: var(--lk-w); }
+      html[data-nav-rail] .lk-content-x { left: var(--lk-rail); }
+      /* Rail: icons only, section names become a hairline, labels move to tooltips. */
+      html[data-nav-rail] .lk-sidebar { width: var(--lk-rail); }
+      html[data-nav-rail] .lk-topbar { left: var(--lk-rail); }
+      html[data-nav-rail] .lk-main { padding-left: var(--lk-rail); }
+      html[data-nav-rail] .lk-brand { flex-direction: column; justify-content: center; gap: .25rem; height: auto; min-height: var(--lk-top); padding: .75rem 0 .5rem; }
+      html[data-nav-rail] .lk-mark { flex: none; }
+      html[data-nav-rail] .lk-rail-toggle i { transform: rotate(180deg); }
+      html[data-nav-rail] .lk-scroll { padding: .25rem .75rem 1.5rem; scrollbar-width: none; }
+      html[data-nav-rail] .lk-label, html[data-nav-rail] .lk-badge, html[data-nav-rail] .lk-chevron, html[data-nav-rail] .lk-pin,
+      html[data-nav-rail] .lk-empty p { display: none; }
+      html[data-nav-rail] .lk-section-head { height: .75rem; padding: 0; pointer-events: none; }
+      html[data-nav-rail] .lk-section-head::after { content: ""; flex: 1; height: 1px; margin: 0 .5rem; background: var(--lk-line); }
+      html[data-nav-rail] .lk-section + .lk-section { margin-top: .5rem; }
+      html[data-nav-rail] .lk-link { justify-content: center; padding: 0; }
+      html[data-nav-rail] .lk-dot { display: block; }
+            html[data-nav-rail] [data-section-body="Home"] { display: block !important; }
+            html[data-nav-rail] [data-section-body="Orders"] { display: block !important; }
+            html[data-nav-rail] [data-section-body="Shipping"] { display: block !important; }
+            html[data-nav-rail] [data-section-body="Marketing"] { display: block !important; }
+            html[data-nav-rail] [data-section-body="Chat"] { display: block !important; }
+            html[data-nav-rail] [data-section-body="AI"] { display: block !important; }
+            html[data-nav-rail] [data-section-body="Money"] { display: block !important; }
+            html[data-nav-rail] [data-section-body="Settings"] { display: block !important; }
+            html[data-nav-rail] [data-section-body="More"] { display: block !important; }
+          }
+        html[data-nav-closed~="Home"] [data-section-body="Home"] { display: none; }
+    html[data-nav-closed~="Home"] [data-nav-toggle="Home"] .lk-chevron { transform: rotate(-90deg); }
+        html[data-nav-closed~="Orders"] [data-section-body="Orders"] { display: none; }
+    html[data-nav-closed~="Orders"] [data-nav-toggle="Orders"] .lk-chevron { transform: rotate(-90deg); }
+        html[data-nav-closed~="Shipping"] [data-section-body="Shipping"] { display: none; }
+    html[data-nav-closed~="Shipping"] [data-nav-toggle="Shipping"] .lk-chevron { transform: rotate(-90deg); }
+        html[data-nav-closed~="Marketing"] [data-section-body="Marketing"] { display: none; }
+    html[data-nav-closed~="Marketing"] [data-nav-toggle="Marketing"] .lk-chevron { transform: rotate(-90deg); }
+        html[data-nav-closed~="Chat"] [data-section-body="Chat"] { display: none; }
+    html[data-nav-closed~="Chat"] [data-nav-toggle="Chat"] .lk-chevron { transform: rotate(-90deg); }
+        html[data-nav-closed~="AI"] [data-section-body="AI"] { display: none; }
+    html[data-nav-closed~="AI"] [data-nav-toggle="AI"] .lk-chevron { transform: rotate(-90deg); }
+        html[data-nav-closed~="Money"] [data-section-body="Money"] { display: none; }
+    html[data-nav-closed~="Money"] [data-nav-toggle="Money"] .lk-chevron { transform: rotate(-90deg); }
+        html[data-nav-closed~="Settings"] [data-section-body="Settings"] { display: none; }
+    html[data-nav-closed~="Settings"] [data-nav-toggle="Settings"] .lk-chevron { transform: rotate(-90deg); }
+        html[data-nav-closed~="More"] [data-section-body="More"] { display: none; }
+    html[data-nav-closed~="More"] [data-nav-toggle="More"] .lk-chevron { transform: rotate(-90deg); }
+        /* Touch screens: 44 px targets for the bar and sidebar buttons. */
+    @media (pointer: coarse) {
+      .lk-iconbtn, .lk-search { min-width: 2.75rem; height: 2.75rem; }
+      .lk-pin { width: 2.25rem; height: 2.25rem; top: 0; }
+      .lk-link { height: 2.5rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .lk-sidebar, .lk-scrim, .lk-topbar, .lk-main, .lk-content-x, .lk-chevron, .lk-pal, .lk-pal-scrim, .lk-menu { transition: none !important; }
+    }
+  </style>
+</head>
+<body class="h-full">
+
+
+<div class="min-h-full">
+  <div class="lk-scrim" data-nav-drawer-close aria-hidden="true"></div>
+<aside id="likha-sidebar" class="lk-sidebar" data-nav-sidebar aria-label="Main navigation"
+       x-data="likhaPins([], true)">
+  <div class="lk-brand">
+    <a href="http://localhost" class="lk-mark" data-nav-tip="Likha home">
+      <span class="lk-mark-tile" aria-hidden="true">L</span>
+      <span class="lk-label lk-mark-word">Likha</span>
+    </a>
+    <button type="button" class="lk-iconbtn lk-rail-toggle" data-nav-rail-toggle aria-label="Collapse sidebar" aria-pressed="false">
+      <i class="fa-solid fa-angles-left" aria-hidden="true"></i>
+    </button>
+    <button type="button" class="lk-iconbtn lk-drawer-close" data-nav-drawer-close aria-label="Close menu">
+      <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+    </button>
+  </div>
+
+  <nav class="lk-scroll" aria-label="Pages">
+    
+    
+    <section class="lk-section lk-pinned" x-show="pinned().length" x-cloak aria-labelledby="lk-pinned-head">
+      <h2 class="lk-section-head is-static" id="lk-pinned-head"><span class="lk-label">Pinned</span></h2>
+      <ul class="lk-list" x-on:dragover.prevent>
+        <template x-for="(p, i) in pinned()" :key="p.id">
+          <li class="lk-row" draggable="true"
+              x-on:dragstart="dragFrom = i; $event.dataTransfer.effectAllowed = 'move'"
+              x-on:drop.prevent="move(dragFrom, i)" x-on:dragend="dragFrom = null"
+              :class="dragFrom === i && 'is-dragging'">
+            <a :href="p.url" class="lk-link" :class="p.id === 18 && 'is-here'"
+               :data-nav-tip="p.label" x-on:keydown.alt.arrow-up.prevent="move(i, i - 1, $event)"
+               x-on:keydown.alt.arrow-down.prevent="move(i, i + 1, $event)">
+              <span class="lk-icon" aria-hidden="true"><i :class="p.icon"></i></span>
+              <span class="lk-label" x-text="p.label"></span>
+            </a>
+            <button type="button" class="lk-pin is-on" x-on:click="toggle(p.id)" :aria-label="'Unpin ' + p.label" title="Unpin">
+              <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+            </button>
+          </li>
+        </template>
+      </ul>
+      <p class="lk-pin-note" x-show="pins.length >= 6 && !error" x-cloak>Six pins is the most. Unpin one to pin another.</p>
+      <p class="lk-pin-error" role="status" x-show="error" x-text="error" x-cloak></p>
+    </section>
+
+                      <section class="lk-section " data-nav-section="Orders">
+        <h2 class="lk-section-head-wrap">
+          <button type="button" class="lk-section-head" data-nav-toggle="Orders" aria-expanded="true" aria-controls="lk-sec-orders">
+            <span class="lk-label">Orders</span>
+            <i class="fa-solid fa-chevron-down lk-chevron" aria-hidden="true"></i>
+          </button>
+        </h2>
+        <ul class="lk-list" id="lk-sec-orders" data-section-body="Orders">
+                                  <li class="lk-row has-pin">
+              <a href="/likha_order_import"
+   data-nav-link="/likha_order_import"
+   data-nav-tip="Likha"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-store"></i>
+      </span>
+  <span class="lk-label">Likha</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(4)"
+                        :class="has(4) && 'is-on'"
+                        :aria-pressed="has(4).toString()"
+                        :disabled="!has(4) && pins.length >= 6"
+                        :title="has(4) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Likha">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/macro/gsheet/import"
+   data-nav-link="/macro/gsheet/import"
+   data-nav-tip="Macro"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-table"></i>
+      </span>
+  <span class="lk-label">Macro</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(6)"
+                        :class="has(6) && 'is-on'"
+                        :aria-pressed="has(6).toString()"
+                        :disabled="!has(6) && pins.length >= 6"
+                        :title="has(6) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Macro">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/encoder/checker_1"
+   data-nav-link="/encoder/checker_1"
+   data-nav-tip="Checker 1"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-magnifying-glass"></i>
+      </span>
+  <span class="lk-label">Checker 1</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(14)"
+                        :class="has(14) && 'is-on'"
+                        :aria-pressed="has(14).toString()"
+                        :disabled="!has(14) && pins.length >= 6"
+                        :title="has(14) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Checker 1">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/encoder/summary"
+   data-nav-link="/encoder/summary"
+   data-nav-tip="Order Summary"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-clipboard-list"></i>
+      </span>
+  <span class="lk-label">Order Summary</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(15)"
+                        :class="has(15) && 'is-on'"
+                        :aria-pressed="has(15).toString()"
+                        :disabled="!has(15) && pins.length >= 6"
+                        :title="has(15) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Order Summary">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                  </ul>
+      </section>
+                      <section class="lk-section has-current" data-nav-section="Shipping">
+        <h2 class="lk-section-head-wrap">
+          <button type="button" class="lk-section-head" data-nav-toggle="Shipping" aria-expanded="true" aria-controls="lk-sec-shipping">
+            <span class="lk-label">Shipping</span>
+            <i class="fa-solid fa-chevron-down lk-chevron" aria-hidden="true"></i>
+          </button>
+        </h2>
+        <ul class="lk-list" id="lk-sec-shipping" data-section-body="Shipping">
+                                  <li class="lk-row has-pin">
+              <a href="/jnt_upload"
+   data-nav-link="/jnt_upload"
+   data-nav-tip="Waybill"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-receipt"></i>
+      </span>
+  <span class="lk-label">Waybill</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(7)"
+                        :class="has(7) && 'is-on'"
+                        :aria-pressed="has(7).toString()"
+                        :disabled="!has(7) && pins.length >= 6"
+                        :title="has(7) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Waybill">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt_rts"
+   data-nav-link="/jnt_rts"
+   data-nav-tip="RTS"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-rotate-left"></i>
+      </span>
+  <span class="lk-label">RTS</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(9)"
+                        :class="has(9) && 'is-on'"
+                        :aria-pressed="has(9).toString()"
+                        :disabled="!has(9) && pins.length >= 6"
+                        :title="has(9) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin RTS">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/supply"
+   data-nav-link="/jnt/supply"
+   data-nav-tip="Supply"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-boxes-stacking"></i>
+      </span>
+  <span class="lk-label">Supply</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(10)"
+                        :class="has(10) && 'is-on'"
+                        :aria-pressed="has(10).toString()"
+                        :disabled="!has(10) && pins.length >= 6"
+                        :title="has(10) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Supply">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/checker"
+   data-nav-link="/jnt/checker"
+   data-nav-tip="JNT Checker"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-circle-check"></i>
+      </span>
+  <span class="lk-label">JNT Checker</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(11)"
+                        :class="has(11) && 'is-on'"
+                        :aria-pressed="has(11).toString()"
+                        :disabled="!has(11) && pins.length >= 6"
+                        :title="has(11) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin JNT Checker">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/encoded_vs_upload"
+   data-nav-link="/encoded_vs_upload"
+   data-nav-tip="Tally Sticker"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-layer-group"></i>
+      </span>
+  <span class="lk-label">Tally Sticker</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(12)"
+                        :class="has(12) && 'is-on'"
+                        :aria-pressed="has(12).toString()"
+                        :disabled="!has(12) && pins.length >= 6"
+                        :title="has(12) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Tally Sticker">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/stickers"
+   data-nav-link="/jnt/stickers"
+   data-nav-tip="Tally Sticker 2"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-tags"></i>
+      </span>
+  <span class="lk-label">Tally Sticker 2</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(13)"
+                        :class="has(13) && 'is-on'"
+                        :aria-pressed="has(13).toString()"
+                        :disabled="!has(13) && pins.length >= 6"
+                        :title="has(13) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Tally Sticker 2">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/hold"
+   data-nav-link="/jnt/hold"
+   data-nav-tip="Hold"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-pause"></i>
+      </span>
+  <span class="lk-label">Hold</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(17)"
+                        :class="has(17) && 'is-on'"
+                        :aria-pressed="has(17).toString()"
+                        :disabled="!has(17) && pins.length >= 6"
+                        :title="has(17) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Hold">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/pancake/retrieve2"
+   data-nav-link="/pancake/retrieve2"
+   data-nav-tip="Retrieve"
+    aria-current="page"    class="lk-link is-active">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-download"></i>
+      </span>
+  <span class="lk-label">Retrieve</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(18)"
+                        :class="has(18) && 'is-on'"
+                        :aria-pressed="has(18).toString()"
+                        :disabled="!has(18) && pins.length >= 6"
+                        :title="has(18) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Retrieve">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt_upload_v2"
+   data-nav-link="/jnt_upload_v2"
+   data-nav-tip="Waybill V2"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-layer-group"></i>
+      </span>
+  <span class="lk-label">Waybill V2</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(24)"
+                        :class="has(24) && 'is-on'"
+                        :aria-pressed="has(24).toString()"
+                        :disabled="!has(24) && pins.length >= 6"
+                        :title="has(24) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Waybill V2">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                  </ul>
+      </section>
+                      <section class="lk-section " data-nav-section="Marketing">
+        <h2 class="lk-section-head-wrap">
+          <button type="button" class="lk-section-head" data-nav-toggle="Marketing" aria-expanded="true" aria-controls="lk-sec-marketing">
+            <span class="lk-label">Marketing</span>
+            <i class="fa-solid fa-chevron-down lk-chevron" aria-hidden="true"></i>
+          </button>
+        </h2>
+        <ul class="lk-list" id="lk-sec-marketing" data-section-body="Marketing">
+                                  <li class="lk-row has-pin">
+              <a href="/ads_manager/payment/upload"
+   data-nav-link="/ads_manager/payment/upload"
+   data-nav-tip="Ad Payment"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-credit-card"></i>
+      </span>
+  <span class="lk-label">Ad Payment</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(1)"
+                        :class="has(1) && 'is-on'"
+                        :aria-pressed="has(1).toString()"
+                        :disabled="!has(1) && pins.length >= 6"
+                        :title="has(1) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Ad Payment">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/ads_manager/report"
+   data-nav-link="/ads_manager/report"
+   data-nav-tip="Ads"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-bullhorn"></i>
+      </span>
+  <span class="lk-label">Ads</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(2)"
+                        :class="has(2) && 'is-on'"
+                        :aria-pressed="has(2).toString()"
+                        :disabled="!has(2) && pins.length >= 6"
+                        :title="has(2) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Ads">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/owner/private"
+   data-nav-link="/owner/private"
+   data-nav-tip="Marketing Summary"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-chart-pie"></i>
+      </span>
+  <span class="lk-label">Marketing Summary</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(3)"
+                        :class="has(3) && 'is-on'"
+                        :aria-pressed="has(3).toString()"
+                        :disabled="!has(3) && pins.length >= 6"
+                        :title="has(3) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Marketing Summary">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/conversation/tracker"
+   data-nav-link="/conversation/tracker"
+   data-nav-tip="Conv Tracker"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-comments"></i>
+      </span>
+  <span class="lk-label">Conv Tracker</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(5)"
+                        :class="has(5) && 'is-on'"
+                        :aria-pressed="has(5).toString()"
+                        :disabled="!has(5) && pins.length >= 6"
+                        :title="has(5) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Conv Tracker">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/ads_manager/cpp"
+   data-nav-link="/ads_manager/cpp"
+   data-nav-tip="CPP"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-chart-line"></i>
+      </span>
+  <span class="lk-label">CPP</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(8)"
+                        :class="has(8) && 'is-on'"
+                        :aria-pressed="has(8).toString()"
+                        :disabled="!has(8) && pins.length >= 6"
+                        :title="has(8) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin CPP">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/ads_manager/pancake-subscription-checker"
+   data-nav-link="/ads_manager/pancake-subscription-checker"
+   data-nav-tip="Purchases"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-bag-shopping"></i>
+      </span>
+  <span class="lk-label">Purchases</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(16)"
+                        :class="has(16) && 'is-on'"
+                        :aria-pressed="has(16).toString()"
+                        :disabled="!has(16) && pins.length >= 6"
+                        :title="has(16) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Purchases">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/ads_manager/daily-output"
+   data-nav-link="/ads_manager/daily-output"
+   data-nav-tip="Ads Daily Output"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-calendar-day"></i>
+      </span>
+  <span class="lk-label">Ads Daily Output</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(39)"
+                        :class="has(39) && 'is-on'"
+                        :aria-pressed="has(39).toString()"
+                        :disabled="!has(39) && pins.length >= 6"
+                        :title="has(39) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Ads Daily Output">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                  </ul>
+      </section>
+                      <section class="lk-section " data-nav-section="Chat">
+        <h2 class="lk-section-head-wrap">
+          <button type="button" class="lk-section-head" data-nav-toggle="Chat" aria-expanded="true" aria-controls="lk-sec-chat">
+            <span class="lk-label">Chat</span>
+            <i class="fa-solid fa-chevron-down lk-chevron" aria-hidden="true"></i>
+          </button>
+        </h2>
+        <ul class="lk-list" id="lk-sec-chat" data-section-body="Chat">
+                                  <li class="lk-row has-pin">
+              <a href="/pancake/page-id-mapping"
+   data-nav-link="/pancake/page-id-mapping"
+   data-nav-tip="Pancake ID"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-id-badge"></i>
+      </span>
+  <span class="lk-label">Pancake ID</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(19)"
+                        :class="has(19) && 'is-on'"
+                        :aria-pressed="has(19).toString()"
+                        :disabled="!has(19) && pins.length >= 6"
+                        :title="has(19) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Pancake ID">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                  </ul>
+      </section>
+                      <section class="lk-section " data-nav-section="Money">
+        <h2 class="lk-section-head-wrap">
+          <button type="button" class="lk-section-head" data-nav-toggle="Money" aria-expanded="true" aria-controls="lk-sec-money">
+            <span class="lk-label">Money</span>
+            <i class="fa-solid fa-chevron-down lk-chevron" aria-hidden="true"></i>
+          </button>
+        </h2>
+        <ul class="lk-list" id="lk-sec-money" data-section-body="Money">
+                                  <li class="lk-row has-pin">
+              <a href="/finance"
+   data-nav-link="/finance"
+   data-nav-tip="Finance"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-wallet"></i>
+      </span>
+  <span class="lk-label">Finance</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(23)"
+                        :class="has(23) && 'is-on'"
+                        :aria-pressed="has(23).toString()"
+                        :disabled="!has(23) && pins.length >= 6"
+                        :title="has(23) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Finance">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                  </ul>
+      </section>
+                      <section class="lk-section " data-nav-section="Settings">
+        <h2 class="lk-section-head-wrap">
+          <button type="button" class="lk-section-head" data-nav-toggle="Settings" aria-expanded="true" aria-controls="lk-sec-settings">
+            <span class="lk-label">Settings</span>
+            <i class="fa-solid fa-chevron-down lk-chevron" aria-hidden="true"></i>
+          </button>
+        </h2>
+        <ul class="lk-list" id="lk-sec-settings" data-section-body="Settings">
+                                  <li class="lk-row has-pin">
+              <a href="/assign-roles"
+   data-nav-link="/assign-roles"
+   data-nav-tip="Roles"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-user-gear"></i>
+      </span>
+  <span class="lk-label">Roles</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(22)"
+                        :class="has(22) && 'is-on'"
+                        :aria-pressed="has(22).toString()"
+                        :disabled="!has(22) && pins.length >= 6"
+                        :title="has(22) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Roles">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/queue-manager"
+   data-nav-link="/queue-manager"
+   data-nav-tip="Queue"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-list-check"></i>
+      </span>
+  <span class="lk-label">Queue</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(25)"
+                        :class="has(25) && 'is-on'"
+                        :aria-pressed="has(25).toString()"
+                        :disabled="!has(25) && pins.length >= 6"
+                        :title="has(25) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Queue">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/allowed-ips"
+   data-nav-link="/allowed-ips"
+   data-nav-tip="IP"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-network-wired"></i>
+      </span>
+  <span class="lk-label">IP</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(26)"
+                        :class="has(26) && 'is-on'"
+                        :aria-pressed="has(26).toString()"
+                        :disabled="!has(26) && pins.length >= 6"
+                        :title="has(26) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin IP">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/fee-settings"
+   data-nav-link="/jnt/fee-settings"
+   data-nav-tip="JNT Fee Settings"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-coins"></i>
+      </span>
+  <span class="lk-label">JNT Fee Settings</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(35)"
+                        :class="has(35) && 'is-on'"
+                        :aria-pressed="has(35).toString()"
+                        :disabled="!has(35) && pins.length >= 6"
+                        :title="has(35) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin JNT Fee Settings">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/supply/excluded-pages"
+   data-nav-link="/jnt/supply/excluded-pages"
+   data-nav-tip="Supply Excluded"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-ban"></i>
+      </span>
+  <span class="lk-label">Supply Excluded</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(36)"
+                        :class="has(36) && 'is-on'"
+                        :aria-pressed="has(36).toString()"
+                        :disabled="!has(36) && pins.length >= 6"
+                        :title="has(36) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Supply Excluded">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/owner/nav-settings"
+   data-nav-link="/owner/nav-settings"
+   data-nav-tip="Nav Settings"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-bars-staggered"></i>
+      </span>
+  <span class="lk-label">Nav Settings</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(37)"
+                        :class="has(37) && 'is-on'"
+                        :aria-pressed="has(37).toString()"
+                        :disabled="!has(37) && pins.length >= 6"
+                        :title="has(37) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Nav Settings">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/owner/column-settings"
+   data-nav-link="/owner/column-settings"
+   data-nav-tip="Column Settings"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-table-columns"></i>
+      </span>
+  <span class="lk-label">Column Settings</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(38)"
+                        :class="has(38) && 'is-on'"
+                        :aria-pressed="has(38).toString()"
+                        :disabled="!has(38) && pins.length >= 6"
+                        :title="has(38) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Column Settings">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                  </ul>
+      </section>
+                      <section class="lk-section " data-nav-section="More">
+        <h2 class="lk-section-head-wrap">
+          <button type="button" class="lk-section-head" data-nav-toggle="More" aria-expanded="true" aria-controls="lk-sec-more">
+            <span class="lk-label">More</span>
+            <i class="fa-solid fa-chevron-down lk-chevron" aria-hidden="true"></i>
+          </button>
+        </h2>
+        <ul class="lk-list" id="lk-sec-more" data-section-body="More">
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/accounts"
+   data-nav-link="/jnt/accounts"
+   data-nav-tip="JNT Accounts"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-building"></i>
+      </span>
+  <span class="lk-label">JNT Accounts</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(28)"
+                        :class="has(28) && 'is-on'"
+                        :aria-pressed="has(28).toString()"
+                        :disabled="!has(28) && pins.length >= 6"
+                        :title="has(28) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin JNT Accounts">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/accounts/mapping"
+   data-nav-link="/jnt/accounts/mapping"
+   data-nav-tip="JNT Acct Mapping"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-diagram-project"></i>
+      </span>
+  <span class="lk-label">JNT Acct Mapping</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(29)"
+                        :class="has(29) && 'is-on'"
+                        :aria-pressed="has(29).toString()"
+                        :disabled="!has(29) && pins.length >= 6"
+                        :title="has(29) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin JNT Acct Mapping">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/sender-name"
+   data-nav-link="/jnt/sender-name"
+   data-nav-tip="JNT Sender"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-signature"></i>
+      </span>
+  <span class="lk-label">JNT Sender</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(30)"
+                        :class="has(30) && 'is-on'"
+                        :aria-pressed="has(30).toString()"
+                        :disabled="!has(30) && pins.length >= 6"
+                        :title="has(30) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin JNT Sender">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/item-sender-name"
+   data-nav-link="/jnt/item-sender-name"
+   data-nav-tip="JNT Item Sender"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-tag"></i>
+      </span>
+  <span class="lk-label">JNT Item Sender</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(31)"
+                        :class="has(31) && 'is-on'"
+                        :aria-pressed="has(31).toString()"
+                        :disabled="!has(31) && pins.length >= 6"
+                        :title="has(31) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin JNT Item Sender">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/item-types"
+   data-nav-link="/jnt/item-types"
+   data-nav-tip="JNT Item Types"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-boxes-packing"></i>
+      </span>
+  <span class="lk-label">JNT Item Types</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(32)"
+                        :class="has(32) && 'is-on'"
+                        :aria-pressed="has(32).toString()"
+                        :disabled="!has(32) && pins.length >= 6"
+                        :title="has(32) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin JNT Item Types">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/orders"
+   data-nav-link="/jnt/orders"
+   data-nav-tip="JNT Orders"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-truck-fast"></i>
+      </span>
+  <span class="lk-label">JNT Orders</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(33)"
+                        :class="has(33) && 'is-on'"
+                        :aria-pressed="has(33).toString()"
+                        :disabled="!has(33) && pins.length >= 6"
+                        :title="has(33) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin JNT Orders">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                                  <li class="lk-row has-pin">
+              <a href="/jnt/waybills/print"
+   data-nav-link="/jnt/waybills/print"
+   data-nav-tip="Waybills Print"
+      class="lk-link">
+  <span class="lk-icon" aria-hidden="true">
+    <i class="fa-solid fa-print"></i>
+      </span>
+  <span class="lk-label">Waybills Print</span>
+    </a>
+                              <button type="button" class="lk-pin" x-on:click="toggle(34)"
+                        :class="has(34) && 'is-on'"
+                        :aria-pressed="has(34).toString()"
+                        :disabled="!has(34) && pins.length >= 6"
+                        :title="has(34) ? 'Unpin' : (pins.length >= 6 ? 'Six pins is the most; unpin one first' : 'Pin to the top')"
+                        aria-label="Pin Waybills Print">
+                  <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                </button>
+                          </li>
+                  </ul>
+      </section>
+      </nav>
+</aside>
+<div class="lk-tip" id="lk-tip" role="tooltip" hidden></div>
+
+<script type="application/json" id="nav-pins-data">[]</script>
+<script>
+  // Pins (spec 295): the person's own list, saved to /nav/pins; reverted with a message when the save fails.
+  window.likhaPins = function (initial, canPin) {
+    const entries = JSON.parse(document.getElementById('nav-palette-data')?.textContent || '[]');
+    const byId = Object.fromEntries(entries.map(e => [e.id, e]));
+    return {
+      pins: initial.filter(id => byId[id]),
+      dragFrom: null,
+      error: '',
+      has(id) { return this.pins.includes(id); },
+      pinned() { return this.pins.map(id => byId[id]).filter(Boolean); },
+      toggle(id) {
+        if (!canPin) return;
+        if (this.has(id)) this.save(this.pins.filter(p => p !== id));
+        else if (this.pins.length < 6) this.save([...this.pins, id]);
+      },
+      move(from, to, ev) {
+        if (from === null || to < 0 || to >= this.pins.length || from === to) return;
+        const next = [...this.pins];
+        next.splice(to, 0, next.splice(from, 1)[0]);
+        this.save(next);
+        if (ev) this.$nextTick(() => this.$el.querySelectorAll('.lk-pinned .lk-link')[to]?.focus());
+      },
+      save(next) {
+        const before = this.pins;
+        this.pins = next;
+        this.error = '';
+        fetch('http:\/\/localhost\/nav\/pins', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json',
+                     'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '' },
+          body: JSON.stringify({ pins: next }),
+        }).then(r => r.ok ? r.json() : Promise.reject(r))
+          .then(d => { this.pins = d.pins; })
+          .catch(() => { this.pins = before; this.error = 'Could not save pins. Try again.'; });
+      },
+    };
+  };
+
+  // Rail, drawer, sections and rail tooltips. Plain script: works before (and without) Alpine.
+  (function () {
+    const html = document.documentElement;
+    const store = {
+      get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    };
+    const closed = () => (html.getAttribute('data-nav-closed') || '').split(' ').filter(Boolean);
+    const desktop = () => window.matchMedia('(min-width: 1024px)').matches;
+
+    document.querySelectorAll('[data-nav-toggle]').forEach(btn => {
+      const name = btn.getAttribute('data-nav-toggle');
+      btn.setAttribute('aria-expanded', String(!closed().includes(name)));
+      btn.addEventListener('click', () => {
+        if (desktop() && html.hasAttribute('data-nav-rail')) return;
+        let list = closed();
+        list = list.includes(name) ? list.filter(n => n !== name) : [...list, name];
+        html.setAttribute('data-nav-closed', list.join(' '));
+        btn.setAttribute('aria-expanded', String(!list.includes(name)));
+        store.set('likha.nav.closed', JSON.stringify(list));
+      });
+    });
+
+    const railBtn = document.querySelector('[data-nav-rail-toggle]');
+    const syncRail = () => {
+      const on = html.hasAttribute('data-nav-rail');
+      railBtn.setAttribute('aria-pressed', String(on));
+      railBtn.setAttribute('aria-label', on ? 'Expand sidebar' : 'Collapse sidebar');
+      railBtn.setAttribute('data-nav-tip', on ? 'Expand sidebar' : '');
+      // In the rail the section headers are only hairlines: out of the tab order and hidden from screen readers.
+      const rail = on && desktop();
+      document.querySelectorAll('[data-nav-toggle]').forEach(b => {
+        rail ? b.setAttribute('tabindex', '-1') : b.removeAttribute('tabindex');
+        rail ? b.setAttribute('aria-hidden', 'true') : b.removeAttribute('aria-hidden');
+      });
+    };
+    railBtn.addEventListener('click', () => {
+      html.toggleAttribute('data-nav-rail');
+      store.set('likha.nav.rail', html.hasAttribute('data-nav-rail') ? '1' : '0');
+      syncRail();
+      tip.hidden = true;
+    });
+    syncRail();
+    window.matchMedia('(min-width: 1024px)').addEventListener('change', syncRail);
+
+    // Drawer below 1024 px: focus moves in, Esc / scrim / close button / a link closes it, focus returns.
+    const sidebar = document.getElementById('likha-sidebar');
+    let opener = null;
+    const behind = () => document.querySelectorAll('.lk-main, .lk-topbar');
+    window.likhaDrawer = {
+      open(from) {
+        opener = from || null;
+        html.setAttribute('data-nav-drawer', '');
+        behind().forEach(el => { el.inert = true; });
+        document.querySelectorAll('[data-nav-drawer-open]').forEach(b => b.setAttribute('aria-expanded', 'true'));
+        sidebar.querySelector('.lk-drawer-close').focus();
+      },
+      close() {
+        if (!html.hasAttribute('data-nav-drawer')) return;
+        html.removeAttribute('data-nav-drawer');
+        behind().forEach(el => { el.inert = false; });
+        document.querySelectorAll('[data-nav-drawer-open]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+        if (opener) opener.focus();
+      },
+    };
+    document.querySelectorAll('[data-nav-drawer-close]').forEach(el => el.addEventListener('click', () => window.likhaDrawer.close()));
+    document.addEventListener('keydown', e => {
+      if (!html.hasAttribute('data-nav-drawer')) return;
+      if (e.key === 'Escape') { window.likhaDrawer.close(); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...sidebar.querySelectorAll('a[href], button:not([disabled])')].filter(el => el.offsetParent !== null);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    window.addEventListener('resize', () => { if (desktop()) window.likhaDrawer.close(); });
+
+    // Tooltips in the rail: one fixed chip, so the sidebar's scroll box cannot clip it.
+    const tip = document.getElementById('lk-tip');
+    const show = el => {
+      const text = el.getAttribute('data-nav-tip');
+      if (!text || !desktop() || !html.hasAttribute('data-nav-rail')) return;
+      const r = el.getBoundingClientRect();
+      tip.textContent = text;
+      tip.hidden = false;
+      tip.style.top = (r.top + r.height / 2) + 'px';
+      tip.style.left = (r.right + 10) + 'px';
+    };
+    sidebar.addEventListener('mouseover', e => { const el = e.target.closest('[data-nav-tip]'); if (el) show(el); });
+    sidebar.addEventListener('mouseout', e => { if (e.target.closest('[data-nav-tip]')) tip.hidden = true; });
+    sidebar.addEventListener('focusin', e => { const el = e.target.closest('[data-nav-tip]'); el ? show(el) : (tip.hidden = true); });
+    sidebar.addEventListener('focusout', () => { tip.hidden = true; });
+    sidebar.querySelector('.lk-scroll').addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
+  })();
+</script>
+  <script type="application/json" id="nav-palette-data">[{"id":4,"label":"Likha","section":"Orders","url":"\/likha_order_import","icon":"fa-solid fa-store"},{"id":6,"label":"Macro","section":"Orders","url":"\/macro\/gsheet\/import","icon":"fa-solid fa-table"},{"id":14,"label":"Checker 1","section":"Orders","url":"\/encoder\/checker_1","icon":"fa-solid fa-magnifying-glass"},{"id":15,"label":"Order Summary","section":"Orders","url":"\/encoder\/summary","icon":"fa-solid fa-clipboard-list"},{"id":7,"label":"Waybill","section":"Shipping","url":"\/jnt_upload","icon":"fa-solid fa-receipt"},{"id":9,"label":"RTS","section":"Shipping","url":"\/jnt_rts","icon":"fa-solid fa-rotate-left"},{"id":10,"label":"Supply","section":"Shipping","url":"\/jnt\/supply","icon":"fa-solid fa-boxes-stacking"},{"id":11,"label":"JNT Checker","section":"Shipping","url":"\/jnt\/checker","icon":"fa-solid fa-circle-check"},{"id":12,"label":"Tally Sticker","section":"Shipping","url":"\/encoded_vs_upload","icon":"fa-solid fa-layer-group"},{"id":13,"label":"Tally Sticker 2","section":"Shipping","url":"\/jnt\/stickers","icon":"fa-solid fa-tags"},{"id":17,"label":"Hold","section":"Shipping","url":"\/jnt\/hold","icon":"fa-solid fa-pause"},{"id":18,"label":"Retrieve","section":"Shipping","url":"\/pancake\/retrieve2","icon":"fa-solid fa-download"},{"id":24,"label":"Waybill V2","section":"Shipping","url":"\/jnt_upload_v2","icon":"fa-solid fa-layer-group"},{"id":1,"label":"Ad Payment","section":"Marketing","url":"\/ads_manager\/payment\/upload","icon":"fa-solid fa-credit-card"},{"id":2,"label":"Ads","section":"Marketing","url":"\/ads_manager\/report","icon":"fa-solid fa-bullhorn"},{"id":3,"label":"Marketing Summary","section":"Marketing","url":"\/owner\/private","icon":"fa-solid fa-chart-pie"},{"id":5,"label":"Conv Tracker","section":"Marketing","url":"\/conversation\/tracker","icon":"fa-solid fa-comments"},{"id":8,"label":"CPP","section":"Marketing","url":"\/ads_manager\/cpp","icon":"fa-solid fa-chart-line"},{"id":16,"label":"Purchases","section":"Marketing","url":"\/ads_manager\/pancake-subscription-checker","icon":"fa-solid fa-bag-shopping"},{"id":39,"label":"Ads Daily Output","section":"Marketing","url":"\/ads_manager\/daily-output","icon":"fa-solid fa-calendar-day"},{"id":19,"label":"Pancake ID","section":"Chat","url":"\/pancake\/page-id-mapping","icon":"fa-solid fa-id-badge"},{"id":23,"label":"Finance","section":"Money","url":"\/finance","icon":"fa-solid fa-wallet"},{"id":22,"label":"Roles","section":"Settings","url":"\/assign-roles","icon":"fa-solid fa-user-gear"},{"id":25,"label":"Queue","section":"Settings","url":"\/queue-manager","icon":"fa-solid fa-list-check"},{"id":26,"label":"IP","section":"Settings","url":"\/allowed-ips","icon":"fa-solid fa-network-wired"},{"id":35,"label":"JNT Fee Settings","section":"Settings","url":"\/jnt\/fee-settings","icon":"fa-solid fa-coins"},{"id":36,"label":"Supply Excluded","section":"Settings","url":"\/jnt\/supply\/excluded-pages","icon":"fa-solid fa-ban"},{"id":37,"label":"Nav Settings","section":"Settings","url":"\/owner\/nav-settings","icon":"fa-solid fa-bars-staggered"},{"id":38,"label":"Column Settings","section":"Settings","url":"\/owner\/column-settings","icon":"fa-solid fa-table-columns"},{"id":28,"label":"JNT Accounts","section":"More","url":"\/jnt\/accounts","icon":"fa-solid fa-building"},{"id":29,"label":"JNT Acct Mapping","section":"More","url":"\/jnt\/accounts\/mapping","icon":"fa-solid fa-diagram-project"},{"id":30,"label":"JNT Sender","section":"More","url":"\/jnt\/sender-name","icon":"fa-solid fa-signature"},{"id":31,"label":"JNT Item Sender","section":"More","url":"\/jnt\/item-sender-name","icon":"fa-solid fa-tag"},{"id":32,"label":"JNT Item Types","section":"More","url":"\/jnt\/item-types","icon":"fa-solid fa-boxes-packing"},{"id":33,"label":"JNT Orders","section":"More","url":"\/jnt\/orders","icon":"fa-solid fa-truck-fast"},{"id":34,"label":"Waybills Print","section":"More","url":"\/jnt\/waybills\/print","icon":"fa-solid fa-print"}]</script>
+
+<div x-data="likhaPalette()" x-on:keydown.window="hotkey($event)" x-on:likha-palette.window="show($event.detail)">
+  <div class="lk-pal-scrim" x-show="open" x-cloak x-transition.opacity.duration.150ms x-on:click="close()"></div>
+  <div class="lk-pal" role="dialog" aria-modal="true" aria-label="Go to a page" x-show="open" x-cloak
+       x-transition.opacity.duration.150ms x-on:keydown="keys($event)">
+    <div class="lk-pal-search">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="text" x-ref="q" x-model="q" x-on:input="sel = 0"
+             placeholder="Go to a page…" aria-label="Search pages" autocomplete="off" spellcheck="false"
+             role="combobox" aria-expanded="true" aria-controls="lk-pal-list" aria-autocomplete="list"
+             :aria-activedescendant="rows().length ? 'lk-pal-opt-' + sel : null">
+      <kbd class="lk-kbd">Esc</kbd>
+    </div>
+    <ul class="lk-pal-list" id="lk-pal-list" role="listbox" aria-label="Pages" x-ref="list">
+      <template x-for="(r, i) in rows()" :key="r.key">
+        <li role="presentation">
+          <p class="lk-pal-group" x-show="r.group" x-text="r.group" aria-hidden="true"></p>
+          <a :href="r.url" class="lk-pal-opt" role="option" :id="'lk-pal-opt-' + i" :aria-selected="(i === sel).toString()"
+             :class="i === sel && 'is-sel'" x-on:mousemove="sel = i" tabindex="-1">
+            <span class="lk-icon" aria-hidden="true"><i :class="r.icon"></i></span>
+            <span class="lk-pal-label" x-text="r.label"></span>
+            <span class="lk-pal-section" x-text="r.section"></span>
+          </a>
+        </li>
+      </template>
+    </ul>
+    <p class="lk-pal-empty" x-show="!rows().length" x-cloak>
+      <template x-if="q.trim()"><span>No page matches “<span x-text="q.trim()"></span>”.</span></template>
+      <template x-if="!q.trim()"><span>No pages are shared with your role yet.</span></template>
+    </p>
+    <div class="lk-pal-foot" aria-hidden="true">
+      <span><kbd class="lk-kbd">↑</kbd><kbd class="lk-kbd">↓</kbd> to move</span>
+      <span><kbd class="lk-kbd">Enter</kbd> to open</span>
+      <span><kbd class="lk-kbd">Esc</kbd> to close</span>
+    </div>
+  </div>
+</div>
+
+<script>
+  window.likhaPalette = function () {
+    const entries = JSON.parse(document.getElementById('nav-palette-data').textContent || '[]');
+    const KEY = 'likha.nav.recent';
+    const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } };
+    const path = u => '/' + String(u).replace(/^\/+|\/+$/g, '');
+    const here = path(location.pathname);
+    // Remember this page when it is one of the person's links (the last 5, newest first).
+    const current = entries.find(e => path(e.url) === here);
+    if (current) {
+      try { localStorage.setItem(KEY, JSON.stringify([current.url, ...read().filter(u => u !== current.url)].slice(0, 5))); } catch (e) {}
+    }
+    const words = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const hay = e => [e.label, e.section, e.url].join(' ').toLowerCase();
+
+    return {
+      open: false, q: '', sel: 0, opener: null,
+      rows() {
+        const terms = words(this.q);
+        if (terms.length) {
+          // Label starts with a word first, then label contains it, then section or url only.
+          const rank = e => { const l = e.label.toLowerCase(); return terms.some(t => l.startsWith(t)) ? 0 : terms.some(t => l.includes(t)) ? 1 : 2; };
+          return entries.filter(e => terms.every(t => hay(e).includes(t)))
+            .map((e, i) => [rank(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2])
+            .map((e, i) => ({ ...e, key: 'm' + e.id, group: i === 0 ? 'Pages' : '' }));
+        }
+        // The page you are on is not "back": Recent starts with the one before it.
+        const recent = read().filter(u => path(u) !== here).map(u => entries.find(e => e.url === u)).filter(Boolean);
+        const out = recent.map((e, i) => ({ ...e, key: 'r' + e.id, group: i === 0 ? 'Recent' : '' }));
+        let last = null;
+        for (const e of entries) { // already in sidebar order, section by section
+          out.push({ ...e, key: 'a' + e.id, group: e.section !== last ? e.section : '' });
+          last = e.section;
+        }
+        return out;
+      },
+      show(from) {
+        this.opener = from instanceof HTMLElement ? from : document.activeElement;
+        this.q = ''; this.sel = 0; this.open = true;
+        this.$nextTick(() => this.$refs.q.focus());
+      },
+      close() {
+        if (!this.open) return;
+        this.open = false;
+        this.opener?.focus?.();
+      },
+      hotkey(e) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          this.open ? this.close() : this.show();
+        }
+      },
+      keys(e) {
+        const n = this.rows().length;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); }
+        else if (e.key === 'ArrowDown' && n) { e.preventDefault(); this.sel = (this.sel + 1) % n; this.reveal(); }
+        else if (e.key === 'ArrowUp' && n) { e.preventDefault(); this.sel = (this.sel - 1 + n) % n; this.reveal(); }
+        else if (e.key === 'Enter' && n) { e.preventDefault(); location.href = this.rows()[this.sel].url; }
+        else if (e.key === 'Tab') { e.preventDefault(); this.$refs.q.focus(); }
+      },
+      reveal() { this.$nextTick(() => document.getElementById('lk-pal-opt-' + this.sel)?.scrollIntoView({ block: 'nearest' })); },
+    };
+  };
+</script>
+  
+  <script data-chat-unread>
+(() => {
+  const CFG = {"user":501,"poll_ms":15000,"url":"/chat/unread"};
+  const KEY_LAST = `likha.chat.alerted.${CFG.user}`;
+  const KEY_SOUND = `likha.chat.sound.${CFG.user}`;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+  };
+  let timer = null; let busy = false; let stopped = false; let audio = null;
+
+  const plain = () => document.title.replace(/^\(\d+\+?\)\s/, '');
+  // The sidebar's Chat link (spec 295: data-nav-link is its url) and its copy in the Pinned group.
+  const CHAT_URLS = ['/chat', 'chat'];
+  function links() {
+    return [...document.querySelectorAll('a[data-nav-link], .lk-pinned a.lk-link')]
+      .filter((a) => CHAT_URLS.includes(a.dataset.navLink !== undefined ? a.dataset.navLink : a.getAttribute('href')));
+  }
+  // Ang pulang bilang sa Chat link (kapareho ng checklist badge) at ang pulang tuldok sa icon para sa rail.
+  function set(n) {
+    n = Math.max(0, Number(n) || 0);
+    const label = n > 99 ? '99+' : String(n);
+    links().forEach((a) => {
+      let badge = a.querySelector('[data-badge="chat"]');
+      let dot = a.querySelector('[data-chat-dot]');
+      if (!n) { if (badge) badge.remove(); if (dot) dot.remove(); return; }
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'lk-badge is-red';
+        badge.dataset.badge = 'chat';
+        a.append(badge);
+      }
+      badge.textContent = label;
+      badge.dataset.count = String(n);
+      badge.title = `${n} unread message${n === 1 ? '' : 's'}`;
+      const icon = a.querySelector('.lk-icon');
+      if (!dot && icon) {
+        dot = document.createElement('span');
+        dot.className = 'lk-dot is-red';
+        dot.setAttribute('data-chat-dot', '');
+        icon.append(dot);
+      }
+    });
+    document.title = (n ? `(${label}) ` : '') + plain();
+    // Spec 308 (WP-4): the installed app's icon shows the count where the browser supports it; elsewhere nothing.
+    if ('setAppBadge' in navigator) {
+      try { (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch (e) { /* not allowed here */ }
+    }
+  }
+
+  const soundOn = () => store.get(KEY_SOUND) !== '0';
+  // Isang maikli at mahinang dalawang nota (walang audio file).
+  function chime() {
+    if (!soundOn()) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audio = audio || new Ctx();
+      // Chrome starts it suspended until the person has touched the page; resume() works after any gesture.
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+      const t = audio.currentTime;
+      [[660, 0], [990, 0.11]].forEach(([hz, at]) => {
+        const osc = audio.createOscillator(); const gain = audio.createGain();
+        osc.type = 'sine'; osc.frequency.value = hz;
+        gain.gain.setValueAtTime(0.0001, t + at);
+        gain.gain.exponentialRampToValueAtTime(0.08, t + at + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.18);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(t + at); osc.stop(t + at + 0.2);
+      });
+    } catch (e) { /* blocked until the person interacts with the page */ }
+  }
+  function open(a) {
+    window.focus();
+    if (window.LikhaChat && window.LikhaChat.open) window.LikhaChat.open(a.conversation_id);
+    else location.href = a.url;
+  }
+  function alertAbout(list) {
+    // Hindi para sa conversation na bukas at nakikita ngayon sa chat page.
+    const fresh = list.filter((a) => !(window.LikhaChat && window.LikhaChat.isOpen && window.LikhaChat.isOpen(a.conversation_id)));
+    if (!fresh.length) return;
+    chime();
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const seen = new Set();
+    for (const a of fresh) {
+      if (seen.has(a.conversation_id)) continue;   // isa bawat conversation, ang pinakabago
+      seen.add(a.conversation_id);
+      try {
+        const n = new Notification(a.group ? `${a.sender} in ${a.title}` : a.sender, { body: a.text, tag: `likha-chat-${a.conversation_id}` });
+        n.onclick = () => { open(a); n.close(); };
+      } catch (e) {
+        // Android Chrome allows notifications only from a service worker (a later spec): the sound still plays,
+        // and the chat page's Alerts box says so.
+        notifWorks = false;
+        return;
+      }
+    }
+  }
+  let notifWorks = true;
+
+  function schedule(ms = CFG.poll_ms) { clearTimeout(timer); if (!document.hidden && !stopped) timer = setTimeout(poll, ms); }
+  // quiet: right after the tab comes back, the count is refreshed at once but what arrived meanwhile is not chimed
+  // (the person is looking at the page now; a burst of notifications would only repeat the badge).
+  async function poll(quiet = false) {
+    if (busy || stopped || document.hidden) return;
+    busy = true;
+    const last = store.get(KEY_LAST);
+    const qs = 'alerts=1' + (last !== null && /^\d+$/.test(last) ? `&after=${last}` : '');
+    try {
+      const res = await fetch(`${CFG.url}?${qs}`, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
+      if (res.status === 401 || res.status === 403 || res.status === 419) { stopped = true; return; }
+      if (res.ok) {
+        const data = await res.json();
+        set(data.unread);
+        if (!quiet && data.alerts && data.alerts.length) alertAbout(data.alerts);
+        // Ibang tab na mas nauna? Ang mas mataas ang itinatago, para walang dobleng alert.
+        const now = Number(store.get(KEY_LAST) || 0);
+        if (!(now > data.last_id)) store.set(KEY_LAST, String(data.last_id));
+      }
+    } catch (e) { /* offline: try again on the next tick */ } finally {
+      busy = false;
+      schedule();
+    }
+  }
+  // Spec 308: a tap on a push notification focused this tab (public/sw.js); open that chat here.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      const d = e.data || {};
+      const c = Number(d.c);
+      if (d.type !== 'likha-chat-open' || !Number.isInteger(c) || c < 1) return;
+      open({ conversation_id: c, url: `/chat?c=${c}` });
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(timer); else poll(true); });
+
+  window.likhaChatUnread = { set, poll, soundOn, setSound(on) { store.set(KEY_SOUND, on ? '1' : '0'); }, chime, notifWorks: () => notifWorks };
+  poll();
+})();
+</script>
+
+  
+  <header class="lk-topbar">
+    <button type="button" class="lk-iconbtn -ml-2" data-nav-drawer-open aria-controls="likha-sidebar" aria-expanded="false"
+            aria-label="Open menu" onclick="window.likhaDrawer && window.likhaDrawer.open(this)">
+      <i class="fa-solid fa-bars text-base" aria-hidden="true"></i>
+    </button>
+          <h1 class="lk-title">Pancake Retrieve 2 (Missing in Macro Output)</h1>
+    
+    <button type="button" class="lk-search" data-nav-search aria-label="Search pages (Ctrl K)" aria-haspopup="dialog"
+            onclick="window.dispatchEvent(new CustomEvent('likha-palette', { detail: this }))">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <span class="lk-search-text">Search pages</span>
+      <kbd class="lk-kbd">Ctrl K</kbd>
+    </button>
+
+          <div class="relative" x-data="{ open: false }" x-on:click.outside="open = false" x-on:keydown.escape="open && (open = false, $refs.btn.focus())">
+        <button type="button" x-ref="btn" class="flex items-center gap-2 rounded-full p-0.5 hover:bg-gray-100" x-on:click="open = !open"
+                :aria-expanded="open.toString()" aria-controls="lk-account" aria-label="Account menu for Person 501">
+                      <span class="lk-avatar lk-initials" aria-hidden="true">P5</span>
+                            </button>
+        <div class="lk-menu" id="lk-account" x-show="open" x-cloak x-transition.opacity.duration.150ms>
+          <div class="px-2.5 pb-2 pt-1.5">
+            <div class="truncate text-sm font-semibold text-gray-900">Person 501</div>
+            <div class="text-xs text-gray-500">CEO</div>
+          </div>
+
+          
+                      <form method="POST" action="http://localhost/nav/view-as" class="border-t border-gray-100 px-2.5 py-2">
+              <input type="hidden" name="_token" value="TOKEN" autocomplete="off">              <label for="nav-view-as" class="mb-1 flex items-center justify-between text-xs font-medium text-gray-500">
+                <span>View nav as</span>
+                              </label>
+              <select id="nav-view-as" name="role" onchange="this.form.submit()"
+                      class="w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/30">
+                <option value="" selected>CEO (actual)</option>
+                                  <option value="Marketing - OIC" >Marketing - OIC</option>
+                                  <option value="Marketing" >Marketing</option>
+                                  <option value="Data Encoder - OIC" >Data Encoder - OIC</option>
+                                  <option value="Data Encoder" >Data Encoder</option>
+                              </select>
+            </form>
+          
+          <div class="border-t border-gray-100 pt-1">
+            <a href="http://localhost/profile" class="lk-menu-item"><i class="fa-solid fa-user" aria-hidden="true"></i>Profile</a>
+            <form method="POST" action="http://localhost/logout">
+              <input type="hidden" name="_token" value="TOKEN" autocomplete="off">              <button type="submit" class="lk-menu-item"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>Log out</button>
+            </form>
+          </div>
+        </div>
+      </div>
+      </header>
+
+  <div class="lk-main">
+  
+    <div class="lk-top-spacer"></div>
+  
+  
+  <main>
+          <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <div class="max-w-7xl mx-auto mt-6 bg-white shadow-md rounded-lg p-6 space-y-4">
+
+    <div class="text-sm text-gray-600">
+      Shows rows from <b>pancake_conversations</b> that <b>do NOT</b> exist in <b>macro_output</b>,
+      comparing <b>botcake_psid</b> (kung may PSID ang conversation) o <b>(pancake_page_name + full_name)</b> vs <b>(PAGE + fb_name)</b> (kung wala).
+      Matching is <b>trimmed</b> + <b>case-insensitive</b>.
+      <br>
+      Date filter uses <b>Asia/Manila</b> day (created_at is converted from UTC).
+      <br>
+      <b>SHOP DETAILS</b> is the most common value in <b>macro_output → SHOP DETAILS</b> per ts_date + page.
+    </div>
+
+    
+    <div class="flex flex-wrap gap-2 items-center">
+      <a href="http://localhost/pancake/retrieve2?preset=last7"
+         class="inline-flex items-center px-3 py-2 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm font-medium">Last 7 Days</a>
+
+      <a href="http://localhost/pancake/retrieve2?preset=yesterday"
+         class="inline-flex items-center px-3 py-2 rounded-md bg-blue-600 text-white text-sm font-medium">Yesterday</a>
+
+      <a href="http://localhost/pancake/retrieve2?preset=today"
+         class="inline-flex items-center px-3 py-2 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm font-medium">Today</a>
+
+      <a href="http://localhost/pancake/retrieve2?preset=this_month"
+         class="inline-flex items-center px-3 py-2 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm font-medium">Month (Up to Yesterday)</a>
+
+      <div class="ml-auto flex items-center gap-2">
+        <button type="button" id="copyBtn"
+                class="inline-flex items-center px-3 py-2 rounded-md bg-gray-900 hover:bg-black text-white text-sm font-medium">
+          Copy All (Filtered Range)
+        </button>
+        <span id="copyMsg" class="text-sm text-green-700 hidden">Copied!</span>
+        <span id="copyCount" class="text-sm text-gray-600"></span>
+      </div>
+    </div>
+
+    
+    <form method="GET" action="http://localhost/pancake/retrieve2" class="bg-gray-50 border rounded-lg p-4">
+      <div class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
+
+        <div class="md:col-span-1">
+          <label class="block text-xs text-gray-600 mb-1">Date From</label>
+          <input type="date" name="date_from" value="2026-12-04"
+                 class="w-full border border-gray-300 rounded-md px-2 py-2 text-sm">
+        </div>
+
+        <div class="md:col-span-1">
+          <label class="block text-xs text-gray-600 mb-1">Date To</label>
+          <input type="date" name="date_to" value="2026-12-05"
+                 class="w-full border border-gray-300 rounded-md px-2 py-2 text-sm">
+        </div>
+
+        <div class="md:col-span-2">
+          <label class="block text-xs text-gray-600 mb-1">Page contains</label>
+          <input type="text" name="page_contains" value=""
+                 placeholder="e.g. Vivien"
+                 class="w-full border border-gray-300 rounded-md px-2 py-2 text-sm">
+        </div>
+
+        <div class="md:col-span-2">
+          <label class="block text-xs text-gray-600 mb-1">Name contains</label>
+          <input type="text" name="name_contains" value=""
+                 placeholder="e.g. Ronilo"
+                 class="w-full border border-gray-300 rounded-md px-2 py-2 text-sm">
+        </div>
+
+        <div class="md:col-span-6 flex gap-2">
+          <button type="submit"
+                  class="inline-flex items-center px-4 py-2 rounded-md bg-blue-600 text-white text-sm font-medium">
+            Apply
+          </button>
+
+          <a href="http://localhost/pancake/retrieve2"
+             class="inline-flex items-center px-4 py-2 rounded-md bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm font-medium">
+            Clear
+          </a>
+
+          <div class="ml-auto text-sm text-gray-600">
+            Range: <b>2026-12-04</b> to <b>2026-12-05</b> |
+            Showing (this page): <b>3</b> |
+            Total matched: <b>3</b>
+          </div>
+        </div>
+      </div>
+    </form>
+
+    <style>
+      .cell-wrap { white-space: pre-wrap; word-break: break-word; line-height: 1.35; }
+    </style>
+
+    
+    <div class="overflow-x-auto">
+      <table id="resultTable" class="min-w-full text-sm border border-gray-200">
+        <thead class="bg-gray-100">
+          <tr>
+            <th class="text-left px-3 py-2 border-b whitespace-nowrap">Date Created</th>
+            <th class="text-left px-3 py-2 border-b whitespace-nowrap">Page</th>
+            <th class="text-left px-3 py-2 border-b whitespace-nowrap">Full Name</th>
+            <th class="text-left px-3 py-2 border-b whitespace-nowrap">PSID</th>
+            <th class="text-left px-3 py-2 border-b whitespace-nowrap">Phone Number</th>
+            <th class="text-left px-3 py-2 border-b whitespace-nowrap">customers_chat</th>
+<th class="text-left px-3 py-2 border-b whitespace-nowrap">SHOP DETAILS</th>
+
+          </tr>
+        </thead>
+
+        <tbody>
+                      <tr class="hover:bg-gray-50 align-top">
+              <td class="px-3 py-2 border-b whitespace-nowrap">2026-12-05 09:00:00</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap">Shop A</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap">Cara Today</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap font-mono text-xs">—</td>
+
+              <td class="px-3 py-2 border-b whitespace-nowrap">
+                                  —
+                              </td>
+
+              <td class="px-3 py-2 border-b">
+      <div class="cell-wrap">today</div>
+  </td>
+
+<td class="px-3 py-2 border-b">
+      <div class="cell-wrap">Shop A Main Branch</div>
+  </td>
+
+
+            </tr>
+                      <tr class="hover:bg-gray-50 align-top">
+              <td class="px-3 py-2 border-b whitespace-nowrap">2026-12-04 12:30:00</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap">Shop B</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap">Ben Psid</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap font-mono text-xs">PSID-77</td>
+
+              <td class="px-3 py-2 border-b whitespace-nowrap">
+                                  —
+                              </td>
+
+              <td class="px-3 py-2 border-b">
+      <div class="cell-wrap">line one
+line two</div>
+  </td>
+
+<td class="px-3 py-2 border-b">
+      <div class="cell-wrap">Shop B Main Branch</div>
+  </td>
+
+
+            </tr>
+                      <tr class="hover:bg-gray-50 align-top">
+              <td class="px-3 py-2 border-b whitespace-nowrap">2026-12-04 10:00:00</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap">Shop A</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap">Lia Nobody</td>
+              <td class="px-3 py-2 border-b whitespace-nowrap font-mono text-xs">—</td>
+
+              <td class="px-3 py-2 border-b whitespace-nowrap">
+                                  09171234567
+                              </td>
+
+              <td class="px-3 py-2 border-b">
+      <div class="cell-wrap">hi po 0917 123 4567 pa-order</div>
+  </td>
+
+<td class="px-3 py-2 border-b">
+      <div class="cell-wrap">Shop A Main Branch</div>
+  </td>
+
+
+            </tr>
+                  </tbody>
+      </table>
+    </div>
+
+    <div>
+      
+    </div>
+
+  </div>
+
+  
+  <script>
+    (function () {
+
+      function escForFormula(s) {
+        return String(s ?? '').replace(/"/g, '""');
+      }
+
+      function buildMultilineFormula(str) {
+        // Safe for Google Sheets paste: preserve line breaks inside a single cell
+        // without putting actual "\n" into clipboard rows.
+        const raw = String(str ?? '');
+        const normalized = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        const lines = normalized.split('\n');
+
+        if (lines.length === 1) {
+          return '="' + escForFormula(lines[0]) + '"';
+        }
+
+        let formula = '="' + escForFormula(lines[0]) + '"';
+        for (let i = 1; i < lines.length; i++) {
+          formula += '&CHAR(10)&"' + escForFormula(lines[i]) + '"';
+        }
+        return formula;
+      }
+
+      function cleanOneLineCell(str) {
+        // For non-multiline columns: prevent tabs/newlines from breaking paste
+        let t = String(str ?? '');
+        t = t.replace(/\t/g, ' ');
+        t = t.replace(/\r\n/g, ' ').replace(/\r/g, ' ').replace(/\n/g, ' ');
+        t = t.replace(/\s+/g, ' ').trim();
+        return t;
+      }
+
+      async function copyTextToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      }
+
+      function buildTSVFromRows(rows) {
+  const lines = [];
+
+  for (const r of rows) {
+    const manilaToday = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Manila',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+}).format(new Date());
+
+const dateCreated = manilaToday;
+
+    const page        = cleanOneLineCell(r.page);
+    const fullName    = cleanOneLineCell(r.full_name);
+    const phone       = cleanOneLineCell(r.phone_number);
+
+    const chatFormula = buildMultilineFormula(r.customers_chat || '');
+    const shopFormula = buildMultilineFormula(r.shop_details || '');
+
+    lines.push([
+      dateCreated,
+      page,
+      fullName,
+      phone,
+      chatFormula,
+      shopFormula
+    ].join('\t'));
+  }
+
+  return lines.join('\n');
+}
+
+
+
+      const btn = document.getElementById('copyBtn');
+      const msg = document.getElementById('copyMsg');
+      const countEl = document.getElementById('copyCount');
+
+      if (!btn) return;
+
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        if (countEl) countEl.textContent = 'Fetching all rows...';
+
+        try {
+          // Keep current filters/date range (everything in URL query)
+          const qs = window.location.search || '';
+          const url = `http://localhost/pancake/retrieve2/export${qs ? qs : ''}`;
+
+          const res = await fetch(url, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' },
+          });
+
+          if (!res.ok) {
+            throw new Error('Export fetch failed (' + res.status + ')');
+          }
+
+          const json = await res.json();
+          const rows = Array.isArray(json.rows) ? json.rows : [];
+
+          if (!rows.length) {
+            alert('No rows to copy for this filter range.');
+            return;
+          }
+
+          const tsv = buildTSVFromRows(rows);
+          const ok = await copyTextToClipboard(tsv);
+
+          if (!ok) {
+            alert('Copy failed. Try again.');
+            return;
+          }
+
+          if (msg) {
+            msg.classList.remove('hidden');
+            setTimeout(() => msg.classList.add('hidden'), 1200);
+          }
+
+          if (countEl) {
+            countEl.textContent = `Copied ${rows.length} row(s) (ALL matched for the range).`;
+          }
+
+        } catch (e) {
+          alert('Copy failed: ' + (e && e.message ? e.message : e));
+          if (countEl) countEl.textContent = '';
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+    })();
+  </script>
+      </div>
+      </main>
+  </div>
+</div>
+</body>
+</html>

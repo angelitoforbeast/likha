@@ -69,6 +69,10 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['PATCH', 'chart/boxes/{box}', 'site-identity.chart.boxes.update'],
         ['DELETE', 'chart/boxes/{box}', 'site-identity.chart.boxes.destroy'],
         ['POST', 'chart/moves', 'site-identity.chart.moves'],
+        // Spec 392 (also behind bot_sign_on.enabled).
+        ['GET', 'menu', 'site-identity.menu'],
+        ['POST', 'sign-on', 'site-identity.sign-on'],
+        ['POST', 'sign-on/match', 'site-identity.sign-on.match'],
     ];
 
     /** The chart edit bodies agreed with the bot (every write carries `version`, an add carries `add_key`). */
