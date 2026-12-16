@@ -6,9 +6,11 @@ Commits, oldest first:
 - `5c05f55a` docs(specs): the spec;
 - `7769a80a` perf: the code (reports, reads, the warm job, the two later/ index migrations, fixture re-records);
 - `2e61723a` test: the 408 tests and the base copies they compare with;
-- this result file.
+- `ae5d997f` test: the schedule fixture with supply:warm and the 381 route-walk entry (and the first draft of this file);
+- this result file, final.
 
-Code and tests head: `2e61723aa34f88c9efd70ac26391375327d990dc` (this result file is the commit on top of it).
+Code and tests head: `ae5d997fe7a40b092190081288722d4a6f8c01f9`. This result file is one commit on top of it, with
+docs only.
 
 ## How the causes were found
 
@@ -206,7 +208,14 @@ Edge cases where MySQL could differ and the sqlite tests cannot show it (no such
   and newest times of every company only to pick the order to read candidates in, and each candidate is then read
   with the company predicate. The S408 test proves it with mixed-company batches. This is the exception to "every
   statement has the company predicate" that the route walks of 381 and 385 now allow. Review it.
-- Full suite (`likha-prun.sh`): see the run below.
+- Full suite (`likha-prun.sh`, 12 jobs) at `ae5d997f`: 416 units, 11,129 tests. 4 units failed, and every failure is
+  also in the `1ba46439` baseline run (415 units, 11,118 tests, 5 units failed):
+  - SequencePoolThroughputTest BP_2_H, ExampleTest, ItemTableFitScriptTest and AstraReplayCommandTest S_31_3 are the
+    known flaky tests;
+  - MarketingSummaryPerfTest S_395_1 and S_395_3 fail on both runs in this environment;
+  - BigBroadcastTest S_167_1 failed in the baseline run and passed in this one.
+  No new failures. The first run at `2e61723a` failed EveryGetRouteTest (381) and OwnerRouteWalkTest (385) on the AI
+  logs step 1 statement. Fixed in `ae5d997f` with the route-allow entry above, and both folders pass.
 
 ## Open checks after release
 
