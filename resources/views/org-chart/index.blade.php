@@ -49,6 +49,20 @@
       </div></div>
     </template>
 
+    {{-- Spec 411 amendment 3: the company's "Page access follows the org chart" switch, Owner and CEO only. --}}
+    <template x-if="me.top">
+      <div class="oc-card" data-page-access>
+        <div class="oc-head">
+          <div>
+            <div class="oc-title">Page access follows the org chart</div>
+            <div class="oc-sub">When on, only the chart gives access to pages: the CEO, the Owner and people on the top level see every page, a team member sees their team's pages, a Manager sees the teams under them, and anyone not placed in a team sees no pages. When off, people not in a team see every page.</div>
+          </div>
+          <label class="oc-line"><input type="checkbox" :checked="org.page_access_by_chart" :disabled="busy" @change="savePageAccess($event.target)"> <span x-text="org.page_access_by_chart ? 'On' : 'Off'"></span></label>
+        </div>
+        <template x-if="errors.access"><div class="oc-msg err" x-text="errors.access"></div></template>
+      </div>
+    </template>
+
     {{-- Spec 389: the levels and the role map, Owner and CEO only. --}}
     <template x-if="me.top">
       <div class="oc-card" data-levels>
@@ -333,6 +347,27 @@
         },
         saveRoles() {
           this.send('PUT', '/org-chart/roles', { roles: Object.fromEntries(Object.entries(this.rolesForm).map(([r, l]) => [r, l || null])) }, null, 'roles');
+        },
+
+        // Spec 411 amendment 3: the switch is a company setting, not part of the chart (no version).
+        async savePageAccess(box) {
+          this.busy = true; delete this.errors.access;
+          try {
+            const r = await fetch('/org-chart/page-access', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
+              body: JSON.stringify({ on: box.checked }),
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) { box.checked = this.org.page_access_by_chart; this.errors.access = j.message || ('The change was not saved (HTTP ' + r.status + ').'); return; }
+            this.org.page_access_by_chart = j.page_access_by_chart;
+          } catch (e) {
+            box.checked = this.org.page_access_by_chart;
+            this.errors.access = 'The change was not saved. Check the connection and try again.';
+          } finally {
+            this.busy = false;
+          }
         },
 
         newKey() {

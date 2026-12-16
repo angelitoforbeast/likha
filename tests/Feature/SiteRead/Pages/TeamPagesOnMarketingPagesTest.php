@@ -22,11 +22,13 @@ class TeamPagesOnMarketingPagesTest extends MarketingPagesTestCase
     private const STAFF_B = 511; // Marketing in team B
     private const UNPLACED = 512; // Marketing, in no box
     private const OWNER = 513;
+    private const TOP_BOX = 514; // Marketing, in a box on the top level (amendment 3)
+    private const PLACED = 515; // Marketing, in a box under the top with no team (amendment 3)
 
     protected function setUp(): void
     {
         parent::setUp();
-        foreach ([self::MANAGER => 'Marketing - OIC', self::STAFF_B => 'Marketing', self::UNPLACED => 'Marketing', self::OWNER => 'Owner'] as $id => $role) {
+        foreach ([self::MANAGER => 'Marketing - OIC', self::STAFF_B => 'Marketing', self::UNPLACED => 'Marketing', self::OWNER => 'Owner', self::TOP_BOX => 'Marketing', self::PLACED => 'Marketing'] as $id => $role) {
             DB::table('users')->insert(['id' => $id, 'name' => "Person {$id}", 'email' => "p{$id}@example.test", 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
             DB::table('employee_profiles')->insert(['user_id' => $id, 'name' => "Person {$id}", 'role' => $role, 'status' => 'Active']);
         }
@@ -53,6 +55,8 @@ class TeamPagesOnMarketingPagesTest extends MarketingPagesTestCase
                 ['id' => $box(4), 'title' => 'Staff A', 'parent_id' => $box(3), 'user_id' => self::MARKETING],
                 ['id' => $box(5), 'title' => 'Team B', 'parent_id' => $box(1), 'user_id' => null],
                 ['id' => $box(6), 'title' => 'Staff B', 'parent_id' => $box(5), 'user_id' => self::STAFF_B],
+                ['id' => $box(7), 'title' => 'Director', 'parent_id' => null, 'user_id' => self::TOP_BOX],
+                ['id' => $box(8), 'title' => 'Helper', 'parent_id' => $box(1), 'user_id' => self::PLACED],
             ],
             'adds' => [],
             'org' => [
@@ -61,6 +65,7 @@ class TeamPagesOnMarketingPagesTest extends MarketingPagesTestCase
                 'roles' => ['CEO' => 'ceo', 'Marketing - OIC' => 'manager', 'Marketing' => 'staff'],
                 'boxes' => [
                     $box(2) => ['level' => 'manager', 'team' => null],
+                    $box(7) => ['level' => 'ceo', 'team' => null],
                     $box(3) => ['level' => 'team-leader', 'team' => ['name' => 'A', 'pages' => ['Shop A']]],
                     $box(5) => ['level' => 'team-leader', 'team' => ['name' => 'B', 'pages' => ['Shop B']]],
                 ],
@@ -88,6 +93,65 @@ class TeamPagesOnMarketingPagesTest extends MarketingPagesTestCase
         $this->assertNull($sees(self::UNPLACED));
         Auth::forgetUser();
         $this->assertNull(TeamScope::signedIn());
+    }
+
+    /** Amendment 3: the company's "Page access follows the org chart" switch, off (the default) and on, per role. */
+    public function test_S_411_A3_switch_off_and_on_per_role(): void
+    {
+        $co = Company::current();
+        $sees = function (int $id): ?array {
+            Auth::setUser(User::findOrFail($id));
+
+            return TeamScope::signedIn();
+        };
+        $this->assertFalse(\App\Support\OrgChart\TeamPages::byChart($co));
+        $off = [self::CEO => null, self::OWNER => null, self::TOP_BOX => null, self::MARKETING => ['Shop A'], self::MANAGER => ['Shop A'],
+            self::STAFF_B => ['Shop B'], self::UNPLACED => null, self::PLACED => null];
+        foreach ($off as $id => $want) $this->assertSame($want, $sees($id), "off, user {$id}");
+
+        \App\Support\OrgChart\TeamPages::setByChart($co, true);
+        $this->assertTrue(\App\Support\OrgChart\TeamPages::byChart($co));
+        $on = [self::UNPLACED => [], self::PLACED => []] + $off;
+        foreach ($on as $id => $want) $this->assertSame($want, $sees($id), "on, user {$id}");
+
+        // Another company's switch is its own.
+        $this->assertFalse(\App\Support\OrgChart\TeamPages::byChart($co === 'likha' ? 'incepxion' : 'likha'));
+        \App\Support\OrgChart\TeamPages::setByChart($co, false);
+        foreach ($off as $id => $want) $this->assertSame($want, $sees($id), "off again, user {$id}");
+    }
+
+    /** Amendment 3, switch on: a person not placed sees no page on the site's pages and in the bot's reads. */
+    public function test_S_411_A3_switch_on_not_placed_sees_no_pages(): void
+    {
+        \App\Support\OrgChart\TeamPages::setByChart(Company::current(), true);
+
+        // CPP page and timeline: empty lists.
+        $this->assertSame([], $this->web('/ads_manager/cpp?start=2026-12-03&end=2026-12-05', self::UNPLACED)->assertOk()->viewData('matrix'));
+        $this->assertSame([], $this->webJson('/ads_manager/cpp/timeline/hourly?date=2026-12-04', self::PLACED)->assertOk()->json('pages'));
+        $this->assertSame([], $this->webJson('/ads_manager/cpp/timeline/detail?date=2026-12-04&bucket=10AM', self::UNPLACED)->assertOk()->json('rows'));
+        $this->assertSame(['Shop A', 'Shop B'], array_column($this->webJson('/ads_manager/cpp/timeline/hourly?date=2026-12-04', self::TOP_BOX)->assertOk()->json('pages'), 'page'));
+
+        // Bot reads: no pages is 403 actor (the 389 rule); the top-level box reads every page.
+        foreach (['cpp_hourly' => 'date=2026-12-04', 'cpp_hourly_totals' => 'start=2026-12-04&end=2026-12-05', 'cpp_timeline' => 'start=2026-12-03&end=2026-12-05'] as $key => $q) {
+            $this->assertError($this->pageRead($key, $q, self::UNPLACED), 403, 'actor');
+            $this->assertError($this->pageRead($key, $q, self::PLACED), 403, 'actor');
+            $this->okData($this->pageRead($key, $q, self::TOP_BOX));
+        }
+        $this->assertSame(['Shop A', 'Shop B'], array_column($this->okData($this->pageRead('cpp_hourly', 'date=2026-12-04', self::TOP_BOX))['data']['pages'], 'page'));
+        $this->assertSame(['Shop A'], array_column($this->okData($this->pageRead('cpp_hourly', 'date=2026-12-04', self::MARKETING))['data']['pages'], 'page'));
+        $this->assertError($this->read('cpp', 'from=2026-12-03&to=2026-12-05&site_user=' . self::UNPLACED), 403, 'actor');
+
+        // Marketing Summary: empty lists, one page 403, "all" none.
+        $this->standInRead();
+        $this->assertSame([], collect($this->web('/owner/private', self::UNPLACED)->assertOk()->viewData('pages'))->values()->all());
+        $this->assertSame([], $this->webJson('/owner/private/item-summary', self::UNPLACED)->assertOk()->json('rows'));
+        $this->assertSame([], $this->webJson('/owner/private/data?page_name=all', self::UNPLACED)->assertOk()->json('only'));
+        $this->webJson('/owner/private/data?page_name=' . urlencode('Shop A'), self::UNPLACED)->assertForbidden();
+        $this->webJson('/owner/private/breakdown?page_key=' . urlencode('shop a'), self::PLACED)->assertForbidden();
+        $this->assertSame([], $this->web('/owner/private/breakdown', self::UNPLACED)->assertOk()->viewData('pages'));
+        $this->assertSame([], $this->web('/owner/private/edit-logs', self::UNPLACED)->assertOk()->viewData('only'));
+        $this->assertSame(['Shop A', 'Shop B', 'shop  b'], collect($this->web('/owner/private', self::TOP_BOX)->assertOk()->viewData('pages'))->values()->all());
+        $this->assertSame(['Shop A', 'Shop B', 'shop  b'], collect($this->web('/owner/private', self::CEO)->assertOk()->viewData('pages'))->values()->all());
     }
 
     /** /ads_manager/cpp: the matrix (and its TOTAL) holds the team's pages only. */
