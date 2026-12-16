@@ -59,6 +59,11 @@ class ShippingPagePinTest extends JntCompanyTestCase
         $r = $this->get($url)->assertOk();
         $data = $r->original->getData();
         unset($data['__env'], $data['app'], $data['errors'], $data['attributes'], $data['slot'], $data['componentName']);
+        // Spec 408: the supply page also says when its copy of the closed days' item dates was built (not in the base).
+        if (str_starts_with($name, 'supply-')) {
+            $this->assertSame('2026-12-10 12:00', $data['itemDatesBuiltAt']);
+            unset($data['itemDatesBuiltAt']);
+        }
         if ($keys !== null) $data = array_intersect_key($data, array_flip($keys));
         ksort($data);
         $this->check($name, self::plain($data));

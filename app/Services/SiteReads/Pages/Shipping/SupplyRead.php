@@ -97,6 +97,9 @@ class SupplyRead implements PageRead, PageReadLimits, WholeTimeLimit
             'today' => Carbon::now('Asia/Manila')->toDateString(),
             'can_edit' => false,
             'is_ceo' => (bool) $d['isCeo'],
+            // Spec 408: when the copy of the closed days' first and last order dates was built (Manila, Y-m-d H:i; the
+            // days since are read live), as the page shows it.
+            'item_dates_built_at' => $d['itemDatesBuiltAt'],
             'rows' => array_map([self::class, 'row'], array_values($d['items'])),
         ];
     }

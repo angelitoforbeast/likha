@@ -1084,15 +1084,19 @@
                     []
                 ],
                 [
-                    "select `ITEM_NAME` as item_name, MAX(ts_date) as last_date from \"macro_output\" group by `ITEM_NAME`",
-                    []
+                    "select `ITEM_NAME` as item_name, `PAGE` as page, MIN(ts_date) as first_date, MAX(ts_date) as last_date from \"macro_output\" where \"ts_date\" < ? group by `ITEM_NAME`, `PAGE`",
+                    [
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date, MAX(ts_date) as last_date from \"macro_output\" where (\"ts_date\" >= ? or \"ts_date\" is null) group by `ITEM_NAME`",
+                    [
+                        "2026-11-30"
+                    ]
                 ],
                 [
                     "select * from \"supply_item_settings\"",
-                    []
-                ],
-                [
-                    "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date from \"macro_output\" group by `ITEM_NAME`",
                     []
                 ],
                 [
@@ -1128,17 +1132,17 @@
                     ]
                 ],
                 [
-                    "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where DATE(mo.ts_date) BETWEEN ? AND ? and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                    "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) != '' and \"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
                     [
                         "2026-11-02",
-                        "2026-12-01"
+                        "2026-12-02"
                     ]
                 ],
                 [
-                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where \"day\" >= ? and \"day\" < ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
                     [
                         "2026-11-02",
-                        "2026-12-01"
+                        "2026-12-02"
                     ]
                 ],
                 [
@@ -1192,7 +1196,9 @@
                     ]
                 ]
             ],
-            "cache": []
+            "cache": [
+                "jnt_supply:item_dates:v1:localhost"
+            ]
         },
         "flows_index": {
             "sql": [
@@ -2565,15 +2571,19 @@
                     []
                 ],
                 [
-                    "select `ITEM_NAME` as item_name, MAX(ts_date) as last_date from \"macro_output\" group by `ITEM_NAME`",
-                    []
+                    "select `ITEM_NAME` as item_name, `PAGE` as page, MIN(ts_date) as first_date, MAX(ts_date) as last_date from \"macro_output\" where \"ts_date\" < ? group by `ITEM_NAME`, `PAGE`",
+                    [
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date, MAX(ts_date) as last_date from \"macro_output\" where (\"ts_date\" >= ? or \"ts_date\" is null) group by `ITEM_NAME`",
+                    [
+                        "2026-11-30"
+                    ]
                 ],
                 [
                     "select * from \"supply_item_settings\"",
-                    []
-                ],
-                [
-                    "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date from \"macro_output\" group by `ITEM_NAME`",
                     []
                 ],
                 [
@@ -2609,17 +2619,17 @@
                     ]
                 ],
                 [
-                    "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where DATE(mo.ts_date) BETWEEN ? AND ? and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                    "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) != '' and \"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
                     [
                         "2026-11-02",
-                        "2026-12-01"
+                        "2026-12-02"
                     ]
                 ],
                 [
-                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where \"day\" >= ? and \"day\" < ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
                     [
                         "2026-11-02",
-                        "2026-12-01"
+                        "2026-12-02"
                     ]
                 ],
                 [
@@ -2673,7 +2683,9 @@
                     ]
                 ]
             ],
-            "cache": []
+            "cache": [
+                "jnt_supply:item_dates:v1:localhost"
+            ]
         },
         "flows_index": {
             "sql": [

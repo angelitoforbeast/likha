@@ -105,11 +105,19 @@ class HoldReport
             ->where('mo.ts_date', '>=', Carbon::parse($from)->toDateString())
             ->where('mo.ts_date', '<', Carbon::parse($to)->addDay()->toDateString());
 
+        // Spec 408: every statement reads the company's orders through OrderPages::rollup (scopeParts, as spec 404 did for
+        // the other hold readers): each part has its company test at the top level (a join to macro_output_pages, or an
+        // anti-join and the page-name rule), where scope() ran two subqueries per order inside an OR. The parts' groups are
+        // added up by the same column (each order is in one part). One company: one part, each statement as before.
+        $orders = fn () => \App\Services\SiteReads\Pages\TeamFilter::sql(DB::table($mo), 'mo.PAGE', $this->teamPages);
+        $roll = fn ($q, callable $inner, callable $outer) => \App\Services\OrderEncode\OrderPages::rollup($q, 'mo.PAGE', $inner, $outer);
+
         // -----------------------------------------------
         // 1) HOLD base query (rows considered "hold")
         // -----------------------------------------------
-        // Spec 368b: only the orders of the user's company's pages (one company: no clause).
-        $base = \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), 'mo.PAGE', $this->teamPages)
+        // Spec 368b: only the orders of the user's company's pages (one company: no clause). Spec 408: the company test is
+        // added per statement by $roll.
+        $base = $orders()
             ->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL);
 
@@ -127,15 +135,15 @@ class HoldReport
             });
         }
 
-        // Overall holds count (unchanged)
-        $holdsCount = (clone $base)->count('mo.' . self::MO_WAYBILL_COL);
+        // Overall holds count: spec 408, the sum of COUNT(mo.waybill) over the groups of step 3 (the same rows, grouped),
+        // not a statement of its own.
 
         // -----------------------------------------------
         // 2) LABEL UNIVERSE (para isama pati zero-hold rows)
         // -----------------------------------------------
         $universe = collect(); // labels (page | item_name | item base)
         if ($group === 'page') {
-            $uv = \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), 'mo.PAGE', $this->teamPages)->selectRaw("$moPageRef as label");
+            $uv = $orders();
             if ($startAt && $endAt) $tsRange($uv, $startAt, $endAt);
             if ($q !== '') {
                 $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
@@ -144,13 +152,14 @@ class HoldReport
                       ->orWhereRaw("$moPageRef $likeOp ?", ["%{$q}%"]);
                 });
             }
-            $universe = $uv->groupByRaw($moPageRef)
+            $universe = $roll($uv, fn ($p) => $p->selectRaw("$moPageRef as label")->groupByRaw($moPageRef),
+                               fn ($o) => $o->select('label')->groupBy('label'))->get()
                            ->pluck('label')
                            ->map(fn($v) => (string) $v)
                            ->filter(fn($v) => $v !== '')
                            ->unique()->sort()->values();
         } else {
-            $uv = \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), 'mo.PAGE', $this->teamPages)->selectRaw("$moItemRef as label");
+            $uv = $orders();
             if ($startAt && $endAt) $tsRange($uv, $startAt, $endAt);
             if ($q !== '') {
                 $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
@@ -159,7 +168,8 @@ class HoldReport
                       ->orWhereRaw("$moPageRef $likeOp ?", ["%{$q}%"]);
                 });
             }
-            $rawNames = $uv->groupByRaw($moItemRef)
+            $rawNames = $roll($uv, fn ($p) => $p->selectRaw("$moItemRef as label")->groupByRaw($moItemRef),
+                               fn ($o) => $o->select('label')->groupBy('label'))->get()
                            ->pluck('label')
                            ->map(fn($v) => (string) $v);
 
@@ -181,17 +191,14 @@ class HoldReport
         // -----------------------------------------------
         // 3) HOLD aggregations (existing)
         // -----------------------------------------------
-        $byItemName = (clone $base)->select([
-                DB::raw("$moItemRef as item_name"),
-                DB::raw('COUNT(*) as hold_count'),
-            ])
-            ->groupBy(DB::raw($moItemRef))
-            ->get();
-
-        $byPage = (clone $base)
-            ->selectRaw("$moPageRef as page, COUNT(*) as hold_count")
-            ->groupByRaw($moPageRef)
-            ->get();
+        // Spec 408: only the grouping the view uses (by page for the page view, else by item name; the other was read and
+        // thrown away), with COUNT(mo.waybill) for the holds count above.
+        $holdGroups = fn (string $col, string $as) => $roll(clone $base,
+            fn ($p) => $p->selectRaw("$col as $as, COUNT(*) as hold_count, COUNT($moWaybillRef) as waybills")->groupByRaw($col),
+            fn ($o) => $o->select($as)->selectRaw('SUM(hold_count) as hold_count, SUM(waybills) as waybills')->groupBy($as))->get();
+        $byItemName = $group === 'page' ? collect() : $holdGroups($moItemRef, 'item_name');
+        $byPage = $group === 'page' ? $holdGroups($moPageRef, 'page') : collect();
+        $holdsCount = (int) ($group === 'page' ? $byPage : $byItemName)->sum(fn ($r) => (int) $r->waybills);
 
         // Maps for quick lookup
         $holdMapByItemName = [];
@@ -241,7 +248,10 @@ class HoldReport
         $recentMap   = [];  // label => count (or units for 'item')
         $recentGrand = 0;
 
-        $recentBase = $tsRange(\App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), 'mo.PAGE', $this->teamPages), $withinStart->toDateString(), $withinEnd->toDateString());
+        $recentBase = $tsRange($orders(), $withinStart->toDateString(), $withinEnd->toDateString());
+        $recentRows = fn (string $col, string $as) => $roll(clone $recentBase,
+            fn ($p) => $p->selectRaw("$col as $as, COUNT(*) as c")->groupByRaw($col),
+            fn ($o) => $o->select($as)->selectRaw('SUM(c) as c')->groupBy($as))->get();
 
         if ($q !== '') {
             $recentBase->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
@@ -252,23 +262,17 @@ class HoldReport
         }
 
         if ($group === 'page') {
-            $rows = (clone $recentBase)
-                ->selectRaw("$moPageRef as label, COUNT(*) as c")
-                ->groupByRaw($moPageRef)->get();
+            $rows = $recentRows($moPageRef, 'label');
             foreach ($rows as $r) {
                 $recentMap[(string)($r->label ?? '')] = (int)$r->c;
             }
         } elseif ($group === 'item_name') {
-            $rows = (clone $recentBase)
-                ->selectRaw("$moItemRef as label, COUNT(*) as c")
-                ->groupByRaw($moItemRef)->get();
+            $rows = $recentRows($moItemRef, 'label');
             foreach ($rows as $r) {
                 $recentMap[(string)($r->label ?? '')] = (int)$r->c;
             }
         } else { // 'item' (units)
-            $rows = (clone $recentBase)
-                ->selectRaw("$moItemRef as item_name, COUNT(*) as c")
-                ->groupByRaw($moItemRef)->get();
+            $rows = $recentRows($moItemRef, 'item_name');
             $agg = [];
             foreach ($rows as $r) {
                 $name = trim((string)($r->item_name ?? ''));
@@ -335,10 +339,12 @@ class HoldReport
                 while ($cur->lte($end)) { $dateKeys[] = $cur->toDateString(); $cur->addDay(); }
             }
 
+            // Spec 408: per part, added up by (label, day).
+            $dayRows = fn (string $col, string $as) => $roll(clone $base,
+                fn ($p) => $p->selectRaw("$col as $as, $dateExpr as d, COUNT(*) as c")->groupByRaw("$col, $dateExpr"),
+                fn ($o) => $o->select($as, 'd')->selectRaw('SUM(c) as c')->groupBy($as, 'd'))->get();
             if ($group === 'page') {
-                $rows = (clone $base)
-                    ->selectRaw("$moPageRef as label, $dateExpr as d, COUNT(*) as c")
-                    ->groupByRaw("$moPageRef, $dateExpr")->get();
+                $rows = $dayRows($moPageRef, 'label');
                 if (!$dateKeys) {
                     $dateKeys = $rows->pluck('d')->map(fn($d)=>Carbon::parse($d)->toDateString())->unique()->sort()->values()->all();
                 }
@@ -372,9 +378,7 @@ class HoldReport
                 });
                 $pivotRows = collect($pivot);
             } else {
-                $rows = (clone $base)
-                    ->selectRaw("$moItemRef as item_name, $dateExpr as d, COUNT(*) as c")
-                    ->groupByRaw("$moItemRef, $dateExpr")->get();
+                $rows = $dayRows($moItemRef, 'item_name');
 
                 if (!$dateKeys) {
                     $dateKeys = $rows->pluck('d')->map(fn($d)=>Carbon::parse($d)->toDateString())->unique()->sort()->values()->all();

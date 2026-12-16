@@ -72,7 +72,7 @@ final class EncodingTimetableReport
         if ($teamPages !== null) $waybill = self::teamWaybills($waybill, $teamPages);
         $excel = self::excel($from, $to, $teamPages);
         // Spec 381 L23: the oldest event of the viewer's company's staff (index user_id, created_at). One company: as before.
-        $oldest = Schema::hasTable('staff_events') ? \App\Support\UserCompanies::scope(DB::table('staff_events'), 'user_id')->min('created_at') : null;
+        $oldest = Schema::hasTable('staff_events') ? self::oldestEvent() : null;
         $oldestDay = $oldest ? Carbon::parse($oldest)->toDateString() : null;
 
         $rows = [];
@@ -101,6 +101,21 @@ final class EncodingTimetableReport
     }
 
     /**
+     * The oldest created_at of the current company's staff events. One company: MIN(created_at) of the table (MySQL reads
+     * it from the end of the created_at index). More: spec 408, each user's oldest, `GROUP BY user_id`, which MySQL reads
+     * with a loose scan of the (user_id, created_at) index (one dive per person), and the least of them in PHP; a plain
+     * MIN with the company's user filter read every entry of that index (every event of every person).
+     */
+    private static function oldestEvent(): ?string
+    {
+        if (Company::single()) return DB::table('staff_events')->min('created_at');
+        $mins = \App\Support\UserCompanies::scope(DB::table('staff_events'), 'user_id')
+            ->groupBy('user_id')->selectRaw('MIN(created_at) AS m')->pluck('m')->filter(fn ($m) => $m !== null)->map(fn ($m) => (string) $m)->all();
+
+        return $mins === [] ? null : min($mins);
+    }
+
+    /**
      * Encoding = Checker 1 actions (validate, edit, status) sa staff_events, isinama sa order (macro_output) para sa
      * order date at page. Isang query na naka-group per order date at page, at isang maliit na query para sa nakatapos.
      *
@@ -113,7 +128,9 @@ final class EncodingTimetableReport
         }
 
         // Spec 368b: the orders of the user's company's pages. Spec 368c-5: an order with a macro_output_pages row by its company.
-        $base = fn () => TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table('staff_events as se'), 'mo.PAGE')
+        // Spec 408: the company through OrderPages::scopeParts (rollup / parts below), not scope(): scope() puts the
+        // macro_output_pages tests in an OR, two subqueries per event's order. With one company: one part, the SQL as before.
+        $events = fn () => TeamFilter::sql(DB::table('staff_events as se')
             ->join('macro_output as mo', 'mo.id', '=', DB::raw('CAST(se.ref AS '.self::intType().')'))
             ->whereIn('se.kind', self::CHECKER_KINDS)
             ->where('se.source', 'checker_1')
@@ -123,12 +140,16 @@ final class EncodingTimetableReport
         $eventsFrom = $from->copy()->subDay()->toDateTimeString();
         $eventsTo = $to->copy()->addDays(4)->toDateTimeString();
 
-        $groups = $base()
+        // Every event's order is in exactly one part (its ref is one order id), so the distinct refs of a (date, page) are
+        // the sum of each part's, and the first and last times the least and greatest of the parts'.
+        $groups = \App\Services\OrderEncode\OrderPages::rollup($events()
             ->where('se.created_at', '>=', $eventsFrom)
-            ->where('se.created_at', '<', $eventsTo)
-            ->groupBy('mo.ts_date', 'mo.PAGE')
-            // MySQL 8 hint (comment lang sa ibang DB): staff_events muna (created_at range), saka macro_output sa PRIMARY.
-            ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, mo.PAGE AS page, MIN(se.created_at) AS started, MAX(se.created_at) AS finished, COUNT(DISTINCT se.ref) AS orders')
+            ->where('se.created_at', '<', $eventsTo), 'mo.PAGE',
+            fn ($q) => $q->groupBy('mo.ts_date', 'mo.PAGE')
+                // MySQL 8 hint (comment lang sa ibang DB): staff_events muna (created_at range), saka macro_output sa PRIMARY.
+                ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, mo.PAGE AS page, MIN(se.created_at) AS started, MAX(se.created_at) AS finished, COUNT(DISTINCT se.ref) AS orders'),
+            fn ($o) => $o->groupBy('d', 'page')->select('d', 'page')
+                ->selectRaw('MIN(started) AS started, MAX(finished) AS finished, SUM(orders) AS orders'))
             ->get();
 
         $out = [];
@@ -144,12 +165,20 @@ final class EncodingTimetableReport
 
         if ($out) {
             // Sino ang huling nag-encode: ang event sa mismong finish time ng bawat araw (created_at IN, gamit ang index).
-            $last = $base()
-                ->leftJoin('users as u', 'u.id', '=', 'se.user_id')
-                ->whereIn('se.created_at', array_values(array_unique(array_column($out, 'finish'))))
-                ->orderByDesc('se.id')
-                ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, se.created_at, u.name')
-                ->get();
+            $finishes = array_values(array_unique(array_column($out, 'finish')));
+            $parts = \App\Services\OrderEncode\OrderPages::scopeParts($events()->leftJoin('users as u', 'u.id', '=', 'se.user_id')
+                ->whereIn('se.created_at', $finishes), 'mo.PAGE');
+            if (count($parts) === 1) {
+                $last = $parts[0]
+                    ->orderByDesc('se.id')
+                    ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, se.created_at, u.name')
+                    ->get();
+            } else {
+                // Spec 408: the parts' events (each event in one part), newest event id first over all of them.
+                $union = array_shift($parts)->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, se.created_at, u.name, se.id AS se_id');
+                foreach ($parts as $p) $union->unionAll($p->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, se.created_at, u.name, se.id AS se_id'));
+                $last = DB::query()->fromSub($union, 'parts')->orderByDesc('se_id')->get();
+            }
             foreach ($last as $l) {
                 $date = substr((string) $l->d, 0, 10);
                 if (isset($out[$date]) && $out[$date]['finisher'] === null && $l->created_at === $out[$date]['finish']) {

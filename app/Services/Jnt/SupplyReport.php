@@ -13,6 +13,7 @@ use App\Models\SupplySetting;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -44,15 +45,34 @@ class SupplyReport
         return $this;
     }
 
-    private function orders($query, string $pageColumn = 'PAGE')
+    /**
+     * Spec 408: a grouped statement over the current company's orders in $query (macro_output, with the caller's filters),
+     * through OrderPages::rollup (spec 404): each part has its company test at the top level (a join to macro_output_pages,
+     * or an anti-join and the page-name rule) instead of OrderPages::scope()'s two subqueries per order inside an OR (the
+     * orders() helper of before); $outer adds the parts' groups up by the same columns. One company: one part, the
+     * statement as before. The bot reader's team filter (389) is on $query, in every part.
+     *
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    private function grouped($query, string $pageColumn, callable $inner, callable $outer)
     {
-        return \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope($query, $pageColumn), $pageColumn, $this->teamPages);
+        $query = \App\Services\SiteReads\Pages\TeamFilter::sql($query, $pageColumn, $this->teamPages);
+
+        return \App\Services\OrderEncode\OrderPages::rollup($query, $pageColumn, $inner, $outer)->get();
+    }
+
+    /** Spec 408: grouped() for `<item> as item_name, COUNT(*) as <count>` per item, added up per item_name. */
+    private function countByItem($query, string $pageColumn, string $itemCol, string $count)
+    {
+        return $this->grouped($query, $pageColumn,
+            fn ($p) => $p->selectRaw("$itemCol as item_name, COUNT(*) as $count")->groupByRaw($itemCol),
+            fn ($o) => $o->select('item_name')->selectRaw("SUM($count) as $count")->groupBy('item_name'));
     }
 
     /**
      * Ads per (day, page_key) — mirrors /owner/private: DATE(day) so DATETIME columns don't fragment groups by
      * timestamp, and the money cast strips ₱ / , / spaces from amount_spent_php before SUM. Spec 380 (A2): the current
-     * company's ad rows only (host_scope; NULL = the server's default company), as its orders (orders()).
+     * company's ad rows only (host_scope; NULL = the server's default company), as its orders (grouped()).
      *
      * @return array<string, array<string, float>> day => page key => spend
      */
@@ -65,7 +85,10 @@ class SupplyReport
             : "CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
         $adsPageKeyExpr = "LOWER($trimFn(COALESCE(page_name,'')))";
         $adsRows = \App\Support\CompanyView::ads(DB::table('ads_manager_reports'), \App\Support\Company::current())
-            ->whereRaw('DATE(day) BETWEEN ? AND ?', [$from, $to])
+            // Spec 408: the days as a range on `day` (a DATE; the first column of the table's unique index), not
+            // DATE(day) BETWEEN, which read every ad row of the company. DATE() stays in SELECT / GROUP BY.
+            ->where('day', '>=', $from)
+            ->where('day', '<', Carbon::parse($to)->addDay()->toDateString())
             ->selectRaw("
                 DATE(day) AS d,
                 $adsPageKeyExpr AS pg,
@@ -278,7 +301,7 @@ class SupplyReport
             ->subMonth()
             ->toDateString();
 
-        $holdBase = $this->orders(DB::table('macro_output as mo'), 'mo.PAGE')
+        $holdBase = DB::table('macro_output as mo') // spec 408: the company per part (countByItem)
             ->leftJoin('from_jnts as fj', 'fj.waybill_number', '=', 'mo.waybill')
             ->whereNull('fj.waybill_number')
             ->whereRaw("NULLIF(TRIM($moWaybill), '') IS NOT NULL")
@@ -291,10 +314,7 @@ class SupplyReport
             });
         }
 
-        $holdRows = (clone $holdBase)
-            ->selectRaw("$moItem as item_name, COUNT(*) as hold_count")
-            ->groupByRaw($moItem)
-            ->get();
+        $holdRows = $this->countByItem($holdBase, 'mo.PAGE', $moItem, 'hold_count');
 
         $holdUnitsMap = [];
         foreach ($holdRows as $r) {
@@ -303,10 +323,8 @@ class SupplyReport
         }
 
         // -- 2. Velocity ----------------------------------------------------
-        $velQuery = $this->orders(DB::table('macro_output'))
-            ->whereBetween('ts_date', [$velocityFrom, $asOfDate])
-            ->selectRaw("$itemCol as item_name, COUNT(*) as order_count")
-            ->groupByRaw($itemCol);
+        $velQuery = DB::table('macro_output')
+            ->whereBetween('ts_date', [$velocityFrom, $asOfDate]);
 
         if ($q !== '') {
             // Spec 404: $itemCol is already quoted for the driver, so it goes in raw SQL; where() quoted it again
@@ -314,7 +332,7 @@ class SupplyReport
             $velQuery->whereRaw("$itemCol $likeOp ?", ["%{$q}%"]);
         }
 
-        $velRows = $velQuery->get();
+        $velRows = $this->countByItem($velQuery, 'PAGE', $itemCol, 'order_count');
 
         $velUnitsMap = [];
         foreach ($velRows as $r) {
@@ -355,10 +373,11 @@ class SupplyReport
         // -- 3c. LAST ORDER DATE per base item (uses macro_output).
         //        Grouped by the same item_name column used for velocity, then
         //        parseItem-reduced to base so qty-variants collapse together.
-        $lastDateRows = $this->orders(DB::table('macro_output'))
-            ->selectRaw("$itemCol as item_name, MAX(ts_date) as last_date")
-            ->groupByRaw($itemCol)
-            ->get();
+        // Spec 408: the last and the first order date come from itemDates() (one read; the closed days from the copy the
+        // supply:warm job keeps, the days since from the orders now).
+        $itemDates = $this->itemDates();
+        $itemDatesBuiltAt = $itemDates['built_at'];
+        $lastDateRows = $itemDates['rows'];
         $lastDateMap = [];
         foreach ($lastDateRows as $r) {
             [, $base] = $this->parseItem((string)($r->item_name ?? ''));
@@ -373,10 +392,7 @@ class SupplyReport
         $supplySettings = SupplyItemSetting::all()->keyBy('item_name');
 
         // -- 5. First order date (for lifecycle) ----------------------------
-        $firstDateRows = $this->orders(DB::table('macro_output'))
-            ->selectRaw("$itemCol as item_name, MIN(ts_date) as first_date")
-            ->groupByRaw($itemCol)
-            ->get();
+        $firstDateRows = $itemDates['rows']; // spec 408: see 3c
 
         $firstDateMap = [];
         foreach ($firstDateRows as $r) {
@@ -388,11 +404,7 @@ class SupplyReport
         }
 
         // -- 6. Recent window velocity --------------------------------------
-        $recentVelRows = $this->orders(DB::table('macro_output'))
-            ->whereBetween('ts_date', [$recentFrom, $asOfDate])
-            ->selectRaw("$itemCol as item_name, COUNT(*) as cnt")
-            ->groupByRaw($itemCol)
-            ->get();
+        $recentVelRows = $this->countByItem(DB::table('macro_output')->whereBetween('ts_date', [$recentFrom, $asOfDate]), 'PAGE', $itemCol, 'cnt');
 
         $recentUnitsMap = [];
         foreach ($recentVelRows as $r) {
@@ -401,11 +413,7 @@ class SupplyReport
         }
 
         // -- 7. Previous window velocity ------------------------------------
-        $prevVelRows = $this->orders(DB::table('macro_output'))
-            ->whereBetween('ts_date', [$prevFrom, $prevTo])
-            ->selectRaw("$itemCol as item_name, COUNT(*) as cnt")
-            ->groupByRaw($itemCol)
-            ->get();
+        $prevVelRows = $this->countByItem(DB::table('macro_output')->whereBetween('ts_date', [$prevFrom, $prevTo]), 'PAGE', $itemCol, 'cnt');
 
         $prevUnitsMap = [];
         foreach ($prevVelRows as $r) {
@@ -426,11 +434,9 @@ class SupplyReport
             ->subDays($maxClassWindow - 1)
             ->toDateString();
 
-        $classRows = $this->orders(DB::table('macro_output'))
-            ->whereBetween('ts_date', [$classFromDate, $asOfDate])
-            ->selectRaw("$itemCol as item_name, ts_date, COUNT(*) as cnt")
-            ->groupByRaw("$itemCol, ts_date")
-            ->get();
+        $classRows = $this->grouped(DB::table('macro_output')->whereBetween('ts_date', [$classFromDate, $asOfDate]), 'PAGE',
+            fn ($p) => $p->selectRaw("$itemCol as item_name, ts_date, COUNT(*) as cnt")->groupByRaw("$itemCol, ts_date"),
+            fn ($o) => $o->select('item_name', 'ts_date')->selectRaw('SUM(cnt) as cnt')->groupBy('item_name', 'ts_date'));
 
         // daily[base][yyyy-mm-dd] = units that day
         $daily = [];
@@ -490,7 +496,7 @@ class SupplyReport
         foreach ($primaryRowsProfit as $r) {
             $pgKey = (string) $r->page_key;
             if ($pgKey === '' || isset($excludedSet[$pgKey])) continue;
-            // Spec 397: a bot reader's team keeps its own pages' slices, as its orders (orders()); their ad spend is
+            // Spec 397: a bot reader's team keeps its own pages' slices, as its orders (grouped()); their ad spend is
             // attributed through these slices only, so the profit is the team's pages' own.
             if ($this->teamPages !== null && !\App\Services\SiteReads\Pages\TeamFilter::keeps($this->teamPages, $pgKey)) continue;
 
@@ -551,18 +557,26 @@ class SupplyReport
 
         // Pull raw (date, page_key, raw item name, proceed_count) — strip qty prefix in PHP
         // so the item_key matches $baseKey = $normItem(parseItem(...)[1]) used upstream.
-        $proceedRows = $this->orders(DB::table('macro_output as mo'), 'mo.' . $moPageCol)
-            ->whereRaw("$po_dateExpr BETWEEN ? AND ?", [$profitFrom, $asOfDate])
-            ->whereRaw("$po_pageTrim != ''")
-            ->selectRaw("
+        // Spec 408: with ts_date, the days as a range on the column (its index), not DATE(ts_date) BETWEEN, which read
+        // every order; ts_date is a DATE, so the same orders (DATE() stays in SELECT / GROUP BY). The company per part.
+        $proceedQuery = DB::table('macro_output as mo')->whereRaw("$po_pageTrim != ''");
+        if ($po_dateExpr === 'DATE(mo.ts_date)') {
+            $proceedQuery->where('mo.ts_date', '>=', $profitFrom)
+                ->where('mo.ts_date', '<', Carbon::parse($asOfDate)->addDay()->toDateString());
+        } else {
+            $proceedQuery->whereRaw("$po_dateExpr BETWEEN ? AND ?", [$profitFrom, $asOfDate]);
+        }
+        $proceedRows = $this->grouped($proceedQuery, 'mo.' . $moPageCol,
+            fn ($p) => $p->selectRaw("
                 $po_dateExpr   AS d,
                 $po_pageKey    AS page_key,
                 $po_itemTrim   AS item_raw,
                 COUNT(*)       AS orders_live,
                 SUM(CASE WHEN $po_statusNorm = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders
-            ")
-            ->groupByRaw("$po_dateExpr, $po_pageKey, $po_itemTrim")
-            ->get();
+            ")->groupByRaw("$po_dateExpr, $po_pageKey, $po_itemTrim"),
+            fn ($o) => $o->select('d', 'page_key', 'item_raw')
+                ->selectRaw('SUM(orders_live) AS orders_live, SUM(proceed_orders) AS proceed_orders')
+                ->groupBy('d', 'page_key', 'item_raw'));
 
         // $proceedMap[base_key][date][page_key] = proceed_orders (summed across qty variants)
         // $ordersLiveMap: same shape — lahat ng rows (any status), binilang sa parehong query
@@ -1053,7 +1067,138 @@ class SupplyReport
             'isCeo',
             'supplySettingsAll',
             'dloColorRules',
+            'itemDatesBuiltAt',
         );
+    }
+
+    /** Spec 408: the cache key of the closed days' item dates of the current company. */
+    public static function itemDatesKey(): string
+    {
+        return 'jnt_supply:item_dates:v1:' . \App\Support\Company::host();
+    }
+
+    /** Spec 408: how long the copy is kept (supply:warm rebuilds it every 2 hours). */
+    public const ITEM_DATES_TTL = 2 * 86400;
+
+    /**
+     * Spec 408: each item name's first and last order date (MIN and MAX of ts_date) over the current company's orders (the
+     * bot reader's team's pages only, when set), as the page's two old full reads (GROUP BY ITEM_NAME over every order)
+     * gave them, in one read of the recent days:
+     * - the closed days (ts_date before the copy's cutoff, yesterday when it was built) come from a copy the supply:warm job
+     *   keeps (closedItemDates()), one row per item name and page;
+     * - the orders since the cutoff, and those without a ts_date, are read now (rollup, the ts_date index).
+     * An order is in exactly one of the two, so the least and greatest dates are those of one read of every order. What the
+     * copy does not follow until its next build (at most about 2 hours): an older order deleted, or its item, page or date
+     * changed. `built_at` is when the copy was built (shown on the page).
+     * Item names are joined as MySQL's GROUP BY does with the tables' case-insensitive collation: case and trailing
+     * spaces ignored (other drivers: as written).
+     *
+     * @return array{rows: list<object{item_name: ?string, first_date: ?string, last_date: ?string}>, built_at: ?string}
+     */
+    public function itemDates(): array
+    {
+        $closed = $this->closedItemDates();
+        $teamPages = $this->teamPages;
+        $itemCol = DB::getDriverName() === 'pgsql' ? '"ITEM_NAME"' : '`ITEM_NAME`';
+        $live = $this->grouped(DB::table('macro_output')->where(fn ($w) => $w->where('ts_date', '>=', $closed['cutoff'])->orWhereNull('ts_date')), 'PAGE',
+            fn ($p) => $p->selectRaw("$itemCol as item_name, MIN(ts_date) as first_date, MAX(ts_date) as last_date")->groupByRaw($itemCol),
+            fn ($o) => $o->select('item_name')->selectRaw('MIN(first_date) as first_date, MAX(last_date) as last_date')->groupBy('item_name'));
+
+        $fold = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)
+            ? fn (?string $s) => $s === null ? "\0" : mb_strtolower(rtrim($s, ' '), 'UTF-8')
+            : fn (?string $s) => $s === null ? "\0" : "=$s";
+        $out = [];
+        $add = function (?string $name, ?string $first, ?string $last) use (&$out, $fold) {
+            $k = $fold($name);
+            $out[$k] ??= (object) ['item_name' => $name, 'first_date' => null, 'last_date' => null];
+            if ($first !== null && ($out[$k]->first_date === null || $first < $out[$k]->first_date)) $out[$k]->first_date = $first;
+            if ($last !== null && ($out[$k]->last_date === null || $last > $out[$k]->last_date)) $out[$k]->last_date = $last;
+        };
+        foreach ($closed['rows'] as [$name, $page, $first, $last]) {
+            if ($teamPages !== null && !\App\Services\SiteReads\Pages\TeamFilter::keeps($teamPages, $page)) continue;
+            $add($name, $first, $last);
+        }
+        foreach ($live as $r) {
+            $add($r->item_name === null ? null : (string) $r->item_name, $r->first_date === null ? null : (string) $r->first_date,
+                $r->last_date === null ? null : (string) $r->last_date);
+        }
+
+        return ['rows' => array_values($out), 'built_at' => $closed['built_at']];
+    }
+
+    /**
+     * Spec 408: the copy of the closed days' item dates of the current company: [item name, page, first, last] per item and
+     * page, of the orders with ts_date before `cutoff`. From the cache; when there is none, it is read (the company's
+     * orders, rollup) and kept ITEM_DATES_TTL. One build at a time (the lock warmItemDates() takes too): a page that finds a
+     * build running waits for it up to 20 s, then reads without keeping.
+     *
+     * @return array{cutoff: string, built_at: string, rows: list<array{0: ?string, 1: ?string, 2: ?string, 3: ?string}>}
+     */
+    private function closedItemDates(): array
+    {
+        $key = self::itemDatesKey();
+        if (is_array($hit = Cache::get($key))) return $hit;
+        $lock = Cache::lock($key . ':lock', 900);
+        $deadline = microtime(true) + 20;
+        while (!$lock->get()) {
+            usleep(200000);
+            if (is_array($hit = Cache::get($key))) return $hit;
+            if (microtime(true) >= $deadline) return $this->readClosedItemDates();
+        }
+        try {
+            if (is_array($hit = Cache::get($key))) return $hit;
+            $value = $this->readClosedItemDates();
+            Cache::put($key, $value, self::ITEM_DATES_TTL);
+
+            return $value;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Spec 408 (supply:warm): builds the copy of closedItemDates() again for the current company and keeps it, whether or
+     * not one is there. When a build is running already (the lock is taken), nothing is read: `busy`. When the read fails,
+     * the copy there stays.
+     *
+     * @return array{ok: bool, busy: bool, rows: int, cutoff: ?string, ms: int, error: ?string}
+     */
+    public function warmItemDates(): array
+    {
+        $t = microtime(true);
+        $ms = fn () => (int) round((microtime(true) - $t) * 1000);
+        $key = self::itemDatesKey();
+        $lock = Cache::lock($key . ':lock', 900);
+        if (!$lock->get()) return ['ok' => true, 'busy' => true, 'rows' => 0, 'cutoff' => null, 'ms' => $ms(), 'error' => null];
+        try {
+            $value = $this->readClosedItemDates();
+            Cache::put($key, $value, self::ITEM_DATES_TTL);
+
+            return ['ok' => true, 'busy' => false, 'rows' => count($value['rows']), 'cutoff' => $value['cutoff'], 'ms' => $ms(), 'error' => null];
+        } catch (\Throwable $e) {
+            report($e);
+
+            return ['ok' => false, 'busy' => false, 'rows' => 0, 'cutoff' => null, 'ms' => $ms(), 'error' => class_basename($e)];
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** Spec 408: the read behind closedItemDates() (the whole company: no team filter; a team's rows are kept in PHP). */
+    private function readClosedItemDates(): array
+    {
+        $cutoff = Carbon::now('Asia/Manila')->subDay()->toDateString();
+        $builtAt = Carbon::now('Asia/Manila')->format('Y-m-d H:i');
+        $q = DB::getDriverName() === 'pgsql' ? fn (string $c) => '"' . $c . '"' : fn (string $c) => '`' . $c . '`';
+        [$item, $page] = [$q('ITEM_NAME'), $q('PAGE')];
+        $rows = \App\Services\OrderEncode\OrderPages::rollup(DB::table('macro_output')->where('ts_date', '<', $cutoff), 'PAGE',
+            fn ($p) => $p->selectRaw("$item as item_name, $page as page, MIN(ts_date) as first_date, MAX(ts_date) as last_date")->groupByRaw("$item, $page"),
+            fn ($o) => $o->select('item_name', 'page')->selectRaw('MIN(first_date) as first_date, MAX(last_date) as last_date')->groupBy('item_name', 'page'))
+            ->get();
+        $s = fn ($v) => $v === null ? null : (string) $v;
+
+        return ['cutoff' => $cutoff, 'built_at' => $builtAt,
+            'rows' => $rows->map(fn ($r) => [$s($r->item_name), $s($r->page), $s($r->first_date), $s($r->last_date)])->all()];
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Checker1\AiCheckerLogs;
 use App\Services\SiteReads\Pages\PageQuery;
 use App\Services\SiteReads\Pages\PageRead;
+use App\Services\SiteReads\Pages\PageReadLimits;
 use App\Services\SiteReads\Pages\PageRefused;
 use App\Services\SiteReads\Pages\SiteUser;
 use App\Support\AiCheckerAccess;
@@ -17,10 +18,22 @@ use Illuminate\Support\Facades\Schema;
  * Only for whom the page opens (AiCheckerAccess: the AI Checker roles and the extra allow list), else 403 `actor`. A read
  * never prunes; it leaves out what the page's prune deletes (older than 90 days). The night run block stays on the site.
  */
-final class Checker1AiLogsRead implements PageRead
+final class Checker1AiLogsRead implements PageRead, PageReadLimits
 {
     /** The page keeps 90 days (MacroCheckerController::pruneAllCompaniesLogs). */
     public const KEEP_DAYS = 90;
+
+    /** The default row cap (SitePageReadController::MAX_ROWS). */
+    public function maxRows(): int
+    {
+        return \App\Http\Controllers\SitePageReadController::MAX_ROWS;
+    }
+
+    /** Spec 408: 8 s (the bot waits 10 s). */
+    public function limitMs(): int
+    {
+        return 8000;
+    }
 
     public function key(): string
     {
@@ -50,7 +63,8 @@ final class Checker1AiLogsRead implements PageRead
 
         // What the page shows right after its prune: only the last KEEP_DAYS days (nothing is deleted here).
         $since = now()->subDays(self::KEEP_DAYS);
-        $batches = PageQuery::get(AiCheckerLogs::batchesQuery()->where('created_at', '>=', $since));
+        // Spec 408: the newest batches through the (batch_id, created_at) index, not a GROUP BY of every row.
+        $batches = AiCheckerLogs::latestBatches($since, fn ($q) => PageQuery::get($q))->all();
         $pagesQuery = AiCheckerLogs::pagesQuery(array_values(array_filter(array_map(fn ($b) => $b->batch_id, $batches))));
         AiCheckerLogs::attachPages($batches, $pagesQuery ? PageQuery::get($pagesQuery->where('created_at', '>=', $since)) : []);
         $singles = PageQuery::get(AiCheckerLogs::singlesQuery()->where('created_at', '>=', $since)

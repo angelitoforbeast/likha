@@ -172,6 +172,10 @@
 
     </form>
 
+    {{-- Spec 408: the first and last order dates up to the day before yesterday come from a copy, rebuilt every 2 hours. --}}
+    @if(!empty($itemDatesBuiltAt))
+      <p class="text-xs text-gray-400 mb-2">First and last order dates: older orders as of {{ $itemDatesBuiltAt }}, recent orders live.</p>
+    @endif
 
     {{-- ================================================================== --}}
     {{-- Summary cards                                                       --}}

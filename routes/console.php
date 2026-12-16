@@ -413,6 +413,13 @@ Schedule::command('stock:warm --closed-days=7')
     ->dailyAt('02:55')
     ->withoutOverlapping(30)
     ->runInBackground();
+// Spec 408: /jnt/supply's first and last order dates per item, the orders up to the day before yesterday, rebuilt every
+// 2 hours (00:25, 02:25, ...) so the page and the bot's read never group every order. Away from :05/:15 (stock:warm).
+Schedule::command('supply:warm')
+    ->timezone('Asia/Manila')
+    ->cron('25 */2 * * *')
+    ->withoutOverlapping(30)
+    ->runInBackground();
 
 // Spec 368 (S-368.G), spec 368c D7: the background work whose result belongs to one company runs once more for every
 // other ACTIVE company on this server, as that company (--company: its own settings, credentials, item rows and stock
@@ -479,6 +486,7 @@ Schedule::command('stock:warm --closed-days=7')
     $each('nexus:sync-stock --days=7', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('02:40')->withoutOverlapping(60));
     $each('stock:warm', fn ($e) => $e->timezone('Asia/Manila')->cron('5-59/10 * * * *')->withoutOverlapping(30)->runInBackground()); // spec 404: as the base entry
     $each('stock:warm --closed-days=7', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('02:55')->withoutOverlapping(30)->runInBackground());
+    $each('supply:warm', fn ($e) => $e->timezone('Asia/Manila')->cron('25 */2 * * *')->withoutOverlapping(30)->runInBackground()); // spec 408: as the base entry
 
     // ---- PER-COMPANY COMMANDS: #13 and the ones slices 3 and 4 list (keep each on its base entry's schedule) ----
     $each('jnt:track-sync-auto', fn ($e) => $e->timezone('Asia/Manila')->cron('20 2,4-23 * * *')->withoutOverlapping(60)->runInBackground());

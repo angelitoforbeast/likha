@@ -40,9 +40,10 @@ final class EncodingTimetableRead implements PageRead, PageReadLimits
         return TT::MAX_DAYS;
     }
 
+    /** Spec 408: 12 s (the bot waits 12 s). */
     public function limitMs(): int
     {
-        return 4000;
+        return 12000;
     }
 
     public function read(array $params, User $siteUser): array

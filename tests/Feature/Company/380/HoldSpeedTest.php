@@ -69,7 +69,9 @@ class HoldSpeedTest extends JntCompanyTestCase
         DB::enableQueryLog();
         $this->get(self::URL)->assertOk();
         $reads = array_values(array_filter(DB::getQueryLog(), fn ($q) => preg_match('/from "macro_output" as "mo"/', $q['query'])));
-        $this->assertGreaterThanOrEqual(5, count($reads));
+        // Spec 408: four (label universe, by item name with the holds count, within N days, per date); the separate count
+        // and the by-page read the item view threw away are gone.
+        $this->assertGreaterThanOrEqual(4, count($reads));
         foreach ($reads as $q) {
             $plan = implode(' | ', array_map(fn ($r) => $r->detail, DB::select('EXPLAIN QUERY PLAN ' . $q['query'], $q['bindings'])));
             $this->assertMatchesRegularExpression('/SEARCH mo USING (?:COVERING )?INDEX \w*ts_date\w*/', $plan, $q['query']);

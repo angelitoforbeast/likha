@@ -313,7 +313,7 @@ class MacroCheckerController extends Controller
 
             // Per-batch summary, the pages of each batch, and the recent single AI Fix entries (spec 394:
             // AiCheckerLogs, the same queries the signed page read runs).
-            $batches = \App\Services\Checker1\AiCheckerLogs::batchesQuery()->get();
+            $batches = \App\Services\Checker1\AiCheckerLogs::latestBatches(); // spec 408: batchesQuery()'s rows through the index
             $batchIds = $batches->pluck('batch_id')->filter()->all();
             $pagesQuery = \App\Services\Checker1\AiCheckerLogs::pagesQuery($batchIds);
             \App\Services\Checker1\AiCheckerLogs::attachPages($batches, $pagesQuery ? $pagesQuery->get() : []);
