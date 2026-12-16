@@ -420,6 +420,13 @@ Schedule::command('supply:warm')
     ->cron('25 */2 * * *')
     ->withoutOverlapping(30)
     ->runInBackground();
+// Spec 409: the bot's checker1-idle-summary read, its default range (the last 7 days) of the whole company, built every
+// 10 minutes (:02, :12, ...; away from stock:warm's :05/:15 and supply:warm's :25) and served from that copy.
+Schedule::command('checker1:idle-warm')
+    ->timezone('Asia/Manila')
+    ->cron('2-59/10 * * * *')
+    ->withoutOverlapping(15)
+    ->runInBackground();
 
 // Spec 368 (S-368.G), spec 368c D7: the background work whose result belongs to one company runs once more for every
 // other ACTIVE company on this server, as that company (--company: its own settings, credentials, item rows and stock
@@ -487,6 +494,7 @@ Schedule::command('supply:warm')
     $each('stock:warm', fn ($e) => $e->timezone('Asia/Manila')->cron('5-59/10 * * * *')->withoutOverlapping(30)->runInBackground()); // spec 404: as the base entry
     $each('stock:warm --closed-days=7', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('02:55')->withoutOverlapping(30)->runInBackground());
     $each('supply:warm', fn ($e) => $e->timezone('Asia/Manila')->cron('25 */2 * * *')->withoutOverlapping(30)->runInBackground()); // spec 408: as the base entry
+    $each('checker1:idle-warm', fn ($e) => $e->timezone('Asia/Manila')->cron('2-59/10 * * * *')->withoutOverlapping(15)->runInBackground()); // spec 409: as the base entry
 
     // ---- PER-COMPANY COMMANDS: #13 and the ones slices 3 and 4 list (keep each on its base entry's schedule) ----
     $each('jnt:track-sync-auto', fn ($e) => $e->timezone('Asia/Manila')->cron('20 2,4-23 * * *')->withoutOverlapping(60)->runInBackground());

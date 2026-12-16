@@ -238,6 +238,8 @@ class SupplyReport
         $defaultLeadTime   = max(1, (int) $request->input('default_lead_time', 7));
         $defaultSafetyDays = max(0, (int) $request->input('default_safety_days', 3));
         $asOfDate          = $request->input('as_of_date', $yesterday);
+        // Spec 409: the as-of day as the database reads it in a date comparison (the pass's windows are cut in PHP).
+        $asOfNorm          = Carbon::parse($asOfDate)->toDateString();
         // Debug instrumentation: ?debug_item=<base> dumps per-(page,date) slices for that item
         // as JSON so we can compare column-by-column with /owner/private. Off by default.
         $debugItem = strtolower(trim((string) $request->input('debug_item', '')));
@@ -301,11 +303,15 @@ class SupplyReport
             ->subMonth()
             ->toDateString();
 
+        // Spec 409: an upper bound too, the newest ts_date of the table (MAX of its index: one dive), so the range is closed
+        // for the planner's estimate; it keeps every order the open range kept (none has a later ts_date).
+        $holdToDate = DB::table('macro_output')->max('ts_date');
         $holdBase = DB::table('macro_output as mo') // spec 408: the company per part (countByItem)
             ->leftJoin('from_jnts as fj', 'fj.waybill_number', '=', 'mo.waybill')
             ->whereNull('fj.waybill_number')
             ->whereRaw("NULLIF(TRIM($moWaybill), '') IS NOT NULL")
-            ->where('mo.ts_date', '>=', $holdFromDate);
+            ->where('mo.ts_date', '>=', $holdFromDate)
+            ->when($holdToDate !== null, fn ($b) => $b->where('mo.ts_date', '<=', $holdToDate));
 
         if ($q !== '') {
             $holdBase->where(function ($w) use ($q, $likeOp, $moItem, $moWaybill) {
@@ -322,17 +328,62 @@ class SupplyReport
             $holdUnitsMap[$base] = ($holdUnitsMap[$base] ?? 0) + $qty * (int)$r->hold_count;
         }
 
-        // -- 2. Velocity ----------------------------------------------------
-        $velQuery = DB::table('macro_output')
-            ->whereBetween('ts_date', [$velocityFrom, $asOfDate]);
-
-        if ($q !== '') {
-            // Spec 404: $itemCol is already quoted for the driver, so it goes in raw SQL; where() quoted it again
-            // (`ITEM_NAME` became ```ITEM_NAME```) and the search failed with "Unknown column".
-            $velQuery->whereRaw("$itemCol $likeOp ?", ["%{$q}%"]);
+        // -- Spec 409: ONE pass for the order counts by day --------------------
+        // Velocity (2), the recent and previous windows (6, 7), the class window (7b) and the proceed counts (7c) were five
+        // statements over the same orders, each its own read of the company's orders in its window. Here one statement
+        // reads the widest of those windows once, grouped by (ts_date, page key, item name), with each group's orders, its
+        // proceed orders, and (with a search) its orders whose item name matches the search as the velocity's LIKE did
+        // (the database compares). Each count of before is the sum of the groups of its window (velocity, recent, previous,
+        // class by item name, or by item name and day; proceed by day, page key and trimmed item name): every order is in
+        // one group. Item names are added up under the key the database groups them by (OrderPages::groupKey).
+        $maxClassWindow = 1;
+        foreach ($classRules as $r) {
+            if ($r->rule_type === ItemClassRule::TYPE_VELOCITY_TIER) {
+                $maxClassWindow = max($maxClassWindow, (int)($r->window_days ?? 0), (int)($r->alive_window ?? 0));
+            }
         }
+        $classFromDate  = Carbon::parse($asOfDate, 'Asia/Manila')
+            ->subDays($maxClassWindow - 1)
+            ->toDateString();
+        $maxProfitWindow = $maxClassWindow;
+        foreach ($classRules as $r) {
+            $maxProfitWindow = max($maxProfitWindow, (int) ($r->window_days ?? 0));
+        }
+        $maxProfitWindow = max(1, $maxProfitWindow);
+        $profitFrom = Carbon::parse($asOfDate, 'Asia/Manila')
+            ->subDays($maxProfitWindow - 1)
+            ->toDateString();
 
-        $velRows = $this->countByItem($velQuery, 'PAGE', $itemCol, 'order_count');
+        $statusExpr = $driver === 'pgsql' ? 'mo."STATUS"' : 'mo.`STATUS`';
+        $pageExpr   = $driver === 'pgsql' ? 'mo."PAGE"' : 'mo.`PAGE`';
+        $trimSql    = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
+        $passKey    = "LOWER($trimSql(COALESCE($pageExpr,'')))";
+        $passFrom   = min($velocityFrom, $recentFrom, $prevFrom, $classFromDate, $profitFrom);
+        $passRows = $this->grouped(DB::table('macro_output as mo')->whereBetween('mo.ts_date', [$passFrom, $asOfDate]), 'mo.PAGE',
+            fn ($p) => $p->selectRaw("mo.ts_date as ts, DATE(mo.ts_date) as d, $passKey as page_key, $moItem as item_name, COUNT(*) as cnt,
+                SUM(CASE WHEN LOWER(REPLACE(REPLACE($trimSql($statusExpr),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) as proceed_orders"
+                . ($q !== '' ? ", SUM(CASE WHEN $moItem $likeOp ? THEN 1 ELSE 0 END) as q_cnt" : ''), $q !== '' ? ["%{$q}%"] : [])
+                ->groupByRaw("mo.ts_date, $passKey, $moItem"),
+            fn ($o) => $o);
+
+        // The item-name groups of a window: [{item_name, n}] with n > 0, as GROUP BY item name over that window gave them.
+        $byItemIn = function (string $from, string $to, string $count) use ($passRows) {
+            $out = [];
+            foreach ($passRows as $r) {
+                $ts = (string) $r->ts;
+                if ($ts < $from || $ts > $to) continue;
+                $name = $r->item_name === null ? null : (string) $r->item_name;
+                $k = \App\Services\OrderEncode\OrderPages::groupKey($name);
+                $out[$k] ??= (object) ['item_name' => $name, $count => 0];
+                $out[$k]->{$count} += (int) ($count === 'order_count' && property_exists($r, 'q_cnt') ? $r->q_cnt : $r->cnt);
+            }
+
+            return array_values(array_filter($out, fn ($g) => $g->{$count} > 0));
+        };
+
+        // -- 2. Velocity ----------------------------------------------------
+        // Spec 409: from the pass (with a search: its matching orders, as the velocity's LIKE of before).
+        $velRows = $byItemIn($velocityFrom, $asOfNorm, 'order_count');
 
         $velUnitsMap = [];
         foreach ($velRows as $r) {
@@ -404,7 +455,7 @@ class SupplyReport
         }
 
         // -- 6. Recent window velocity --------------------------------------
-        $recentVelRows = $this->countByItem(DB::table('macro_output')->whereBetween('ts_date', [$recentFrom, $asOfDate]), 'PAGE', $itemCol, 'cnt');
+        $recentVelRows = $byItemIn($recentFrom, $asOfNorm, 'cnt'); // spec 409: from the pass
 
         $recentUnitsMap = [];
         foreach ($recentVelRows as $r) {
@@ -413,7 +464,7 @@ class SupplyReport
         }
 
         // -- 7. Previous window velocity ------------------------------------
-        $prevVelRows = $this->countByItem(DB::table('macro_output')->whereBetween('ts_date', [$prevFrom, $prevTo]), 'PAGE', $itemCol, 'cnt');
+        $prevVelRows = $byItemIn($prevFrom, $prevTo, 'cnt'); // spec 409: from the pass
 
         $prevUnitsMap = [];
         foreach ($prevVelRows as $r) {
@@ -424,19 +475,17 @@ class SupplyReport
         // -- 7b. Class-window aggregates: per-item-per-date orders within
         //       the largest window required by any active rule. Sub-windows
         //       computed in PHP via $windowSum closure.
-        $maxClassWindow = 1;
-        foreach ($classRules as $r) {
-            if ($r->rule_type === ItemClassRule::TYPE_VELOCITY_TIER) {
-                $maxClassWindow = max($maxClassWindow, (int)($r->window_days ?? 0), (int)($r->alive_window ?? 0));
-            }
+        // Spec 409: the window ($classFromDate, $maxClassWindow) is set above the pass; the (item name, day) groups are the
+        // pass's, added up per item name key and day.
+        $classRows = [];
+        foreach ($passRows as $r) {
+            $ts = (string) $r->ts;
+            if ($ts < $classFromDate || $ts > $asOfNorm) continue;
+            $name = $r->item_name === null ? null : (string) $r->item_name;
+            $k = \App\Services\OrderEncode\OrderPages::groupKey($name) . "\0" . $ts;
+            $classRows[$k] ??= (object) ['item_name' => $name, 'ts_date' => $r->ts, 'cnt' => 0];
+            $classRows[$k]->cnt += (int) $r->cnt;
         }
-        $classFromDate  = Carbon::parse($asOfDate, 'Asia/Manila')
-            ->subDays($maxClassWindow - 1)
-            ->toDateString();
-
-        $classRows = $this->grouped(DB::table('macro_output')->whereBetween('ts_date', [$classFromDate, $asOfDate]), 'PAGE',
-            fn ($p) => $p->selectRaw("$itemCol as item_name, ts_date, COUNT(*) as cnt")->groupByRaw("$itemCol, ts_date"),
-            fn ($o) => $o->select('item_name', 'ts_date')->selectRaw('SUM(cnt) as cnt')->groupBy('item_name', 'ts_date'));
 
         // daily[base][yyyy-mm-dd] = units that day
         $daily = [];
@@ -459,15 +508,7 @@ class SupplyReport
         };
 
         // -- 7c. PROFIT% compute data -------------------------------------
-        // Window = max class.window_days (includes Y/X defaults from migration).
-        $maxProfitWindow = $maxClassWindow;
-        foreach ($classRules as $r) {
-            $maxProfitWindow = max($maxProfitWindow, (int) ($r->window_days ?? 0));
-        }
-        $maxProfitWindow = max(1, $maxProfitWindow);
-        $profitFrom = Carbon::parse($asOfDate, 'Asia/Manila')
-            ->subDays($maxProfitWindow - 1)
-            ->toDateString();
+        // Window = max class.window_days (includes Y/X defaults from migration). Spec 409: $profitFrom is set above the pass.
 
         // Excluded pages (affects profit% only)
         $excludedSet = array_flip(SupplyExcludedPage::excludedSet());
@@ -521,62 +562,17 @@ class SupplyReport
         // where proceed_orders = COUNT(rows with status='proceed') grouped by
         // (DATE(ts_date), page_key, item_norm). Normalization must match $normItem
         // (lower + strip spaces/dashes/underscores).
-        $quoteCol   = fn(string $col) => $driver === 'pgsql' ? '"'.$col.'"' : '`'.$col.'`';
-        $trimFn     = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
-        $pickCol    = function (string $table, array $candidates) {
-            foreach ($candidates as $c) {
-                if (Schema::hasColumn($table, $c)) return $c;
-            }
-            return null;
-        };
-        $moPageCol   = $pickCol('macro_output', ['PAGE','page','page_name','Page']) ?? 'PAGE';
-        $moItemCol   = $pickCol('macro_output', ['ITEM_NAME','item_name','ITEM','item']) ?? 'ITEM_NAME';
-        $moStatusCol = $pickCol('macro_output', ['STATUS','status','Status']) ?? 'STATUS';
-        $moPageExpr   = 'mo.'.$quoteCol($moPageCol);
-        $moItemExpr   = 'mo.'.$quoteCol($moItemCol);
-        $moStatusExpr = 'mo.'.$quoteCol($moStatusCol);
-
-        $po_statusNorm = "LOWER(REPLACE(REPLACE($trimFn($moStatusExpr),' ',''),'_',''))";
-        $po_pageTrim   = "$trimFn(COALESCE($moPageExpr,''))";
-        $po_pageKey    = "LOWER($po_pageTrim)";
-        $po_itemTrim   = "$trimFn(COALESCE($moItemExpr,''))";
-        // NOTE: itemTrim keeps the raw name (with possible qty prefix like "2 x ...").
-        // We strip qty + normalize in PHP below (must match parseItem + $normItem).
-
-        if (Schema::hasColumn('macro_output', 'ts_date')) {
-            $po_dateExpr = 'DATE(mo.ts_date)';
-        } else {
-            $tsCol = $pickCol('macro_output', ['TIMESTAMP','timestamp']) ?? 'created_at';
-            $tsRef = 'mo.'.$quoteCol($tsCol);
-            if ($driver === 'mysql') {
-                $po_dateExpr = "COALESCE(DATE(STR_TO_DATE($tsRef,'%H:%i %d-%m-%Y')),DATE(STR_TO_DATE($tsRef,'%H:%i %m-%d-%Y')),DATE(mo.`created_at`))";
-            } else {
-                $po_dateExpr = "DATE(COALESCE(TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI DD-MM-YYYY'),TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI MM-DD-YYYY'),mo.\"created_at\"))";
-            }
+        // Spec 409: the pass's groups of the profit window ($profitFrom .. as of), each with its day (DATE(ts_date)), page
+        // key (LOWER(TRIM(PAGE))), item name, orders and proceed orders: the statement of before grouped by the trimmed item
+        // name (TRIM(COALESCE(ITEM_NAME,''))) and kept non-blank pages only; here the item name is trimmed in PHP (SQL TRIM:
+        // spaces only) and a blank page key is skipped below, as it was. Every count is added up per key below, as before.
+        $proceedRows = [];
+        foreach ($passRows as $r) {
+            $ts = (string) $r->ts;
+            if ($ts < $profitFrom || $ts > $asOfNorm) continue;
+            $proceedRows[] = (object) ['d' => $r->d, 'page_key' => $r->page_key, 'item_raw' => trim((string) ($r->item_name ?? ''), ' '),
+                'orders_live' => (int) $r->cnt, 'proceed_orders' => (int) $r->proceed_orders];
         }
-
-        // Pull raw (date, page_key, raw item name, proceed_count) — strip qty prefix in PHP
-        // so the item_key matches $baseKey = $normItem(parseItem(...)[1]) used upstream.
-        // Spec 408: with ts_date, the days as a range on the column (its index), not DATE(ts_date) BETWEEN, which read
-        // every order; ts_date is a DATE, so the same orders (DATE() stays in SELECT / GROUP BY). The company per part.
-        $proceedQuery = DB::table('macro_output as mo')->whereRaw("$po_pageTrim != ''");
-        if ($po_dateExpr === 'DATE(mo.ts_date)') {
-            $proceedQuery->where('mo.ts_date', '>=', $profitFrom)
-                ->where('mo.ts_date', '<', Carbon::parse($asOfDate)->addDay()->toDateString());
-        } else {
-            $proceedQuery->whereRaw("$po_dateExpr BETWEEN ? AND ?", [$profitFrom, $asOfDate]);
-        }
-        $proceedRows = $this->grouped($proceedQuery, 'mo.' . $moPageCol,
-            fn ($p) => $p->selectRaw("
-                $po_dateExpr   AS d,
-                $po_pageKey    AS page_key,
-                $po_itemTrim   AS item_raw,
-                COUNT(*)       AS orders_live,
-                SUM(CASE WHEN $po_statusNorm = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders
-            ")->groupByRaw("$po_dateExpr, $po_pageKey, $po_itemTrim"),
-            fn ($o) => $o->select('d', 'page_key', 'item_raw')
-                ->selectRaw('SUM(orders_live) AS orders_live, SUM(proceed_orders) AS proceed_orders')
-                ->groupBy('d', 'page_key', 'item_raw'));
 
         // $proceedMap[base_key][date][page_key] = proceed_orders (summed across qty variants)
         // $ordersLiveMap: same shape — lahat ng rows (any status), binilang sa parehong query
@@ -1126,11 +1122,23 @@ class SupplyReport
         return ['rows' => array_values($out), 'built_at' => $closed['built_at']];
     }
 
+    /** Spec 409: the lock every build of the copy takes, of every company on the server (one build at a time). */
+    public const ITEM_DATES_BUILD_LOCK = 'jnt_supply:item_dates:build';
+
+    /** Spec 409: how long a page waits for a build that runs (its copy), and the warm job for another company's build. */
+    public const ITEM_DATES_WAIT = 90;
+    public const ITEM_DATES_WARM_WAIT = 600;
+
     /**
      * Spec 408: the copy of the closed days' item dates of the current company: [item name, page, first, last] per item and
      * page, of the orders with ts_date before `cutoff`. From the cache; when there is none, it is read (the company's
-     * orders, rollup) and kept ITEM_DATES_TTL. One build at a time (the lock warmItemDates() takes too): a page that finds a
-     * build running waits for it up to 20 s, then reads without keeping.
+     * orders, rollup) and kept ITEM_DATES_TTL.
+     * Spec 409: one build at a time on the server: a build takes the company's lock and the server-wide build lock
+     * (ITEM_DATES_BUILD_LOCK, every company's builds, the warm job's and the pages'). A page that finds its company's copy
+     * being built, or another company's build running, waits for it (up to ITEM_DATES_WAIT s, reading the copy as soon as
+     * it is there) instead of reading every order beside it: 408's page read without keeping after 20 s, which with the
+     * two warm entries made three builds at once on production (12:22-12:25Z). Only past that wait (a build stuck for
+     * 90 s) does a page read without keeping, as 408 did.
      *
      * @return array{cutoff: string, built_at: string, rows: list<array{0: ?string, 1: ?string, 2: ?string, 3: ?string}>}
      */
@@ -1138,49 +1146,73 @@ class SupplyReport
     {
         $key = self::itemDatesKey();
         if (is_array($hit = Cache::get($key))) return $hit;
-        $lock = Cache::lock($key . ':lock', 900);
-        $deadline = microtime(true) + 20;
-        while (!$lock->get()) {
-            usleep(200000);
+        $deadline = microtime(true) + self::ITEM_DATES_WAIT;
+        $built = $this->buildLocked($deadline, true);
+        if ($built === null) return $this->readClosedItemDates(); // waited ITEM_DATES_WAIT s: a build is stuck
+
+        return $built;
+    }
+
+    /**
+     * Spec 409: builds and keeps the copy under the company's lock and the server-wide build lock, waiting for the build
+     * lock until $deadline (another company's build). $page: a page's call (the company's build running elsewhere: wait for
+     * its copy and return it; a copy there once the locks are held: return it, no build); the warm job's (the company's build
+     * running elsewhere: null at once, `busy`). Null: no copy by $deadline.
+     */
+    private function buildLocked(float $deadline, bool $page): ?array
+    {
+        $key = self::itemDatesKey();
+        $own = Cache::lock($key . ':lock', 1800); // spec 409: the wait for the build lock (up to 600 s) and the build
+        while (!$own->get()) {
+            if (!$page) return null;
             if (is_array($hit = Cache::get($key))) return $hit;
-            if (microtime(true) >= $deadline) return $this->readClosedItemDates();
+            if (microtime(true) >= $deadline) return null;
+            usleep(200000);
         }
         try {
-            if (is_array($hit = Cache::get($key))) return $hit;
-            $value = $this->readClosedItemDates();
-            Cache::put($key, $value, self::ITEM_DATES_TTL);
+            $all = Cache::lock(self::ITEM_DATES_BUILD_LOCK, 900);
+            while (!$all->get()) {
+                if ($page && is_array($hit = Cache::get($key))) return $hit;
+                if (microtime(true) >= $deadline) return null;
+                usleep(200000);
+            }
+            try {
+                if ($page && is_array($hit = Cache::get($key))) return $hit;
+                $value = $this->readClosedItemDates();
+                Cache::put($key, $value, self::ITEM_DATES_TTL);
 
-            return $value;
+                return $value;
+            } finally {
+                $all->release();
+            }
         } finally {
-            $lock->release();
+            $own->release();
         }
     }
 
     /**
      * Spec 408 (supply:warm): builds the copy of closedItemDates() again for the current company and keeps it, whether or
-     * not one is there. When a build is running already (the lock is taken), nothing is read: `busy`. When the read fails,
-     * the copy there stays.
+     * not one is there. When a build of this company is running already (its lock is taken), nothing is read: `busy`. When
+     * the read fails, the copy there stays.
+     * Spec 409: a build of another company (the server-wide build lock) is waited for, up to ITEM_DATES_WARM_WAIT s, so
+     * the schedule's entries of each company (the same minute) build one after another, never at once; still held after
+     * that: `busy`. $waitSeconds: that wait (null: ITEM_DATES_WARM_WAIT).
      *
      * @return array{ok: bool, busy: bool, rows: int, cutoff: ?string, ms: int, error: ?string}
      */
-    public function warmItemDates(): array
+    public function warmItemDates(?float $waitSeconds = null): array
     {
         $t = microtime(true);
         $ms = fn () => (int) round((microtime(true) - $t) * 1000);
-        $key = self::itemDatesKey();
-        $lock = Cache::lock($key . ':lock', 900);
-        if (!$lock->get()) return ['ok' => true, 'busy' => true, 'rows' => 0, 'cutoff' => null, 'ms' => $ms(), 'error' => null];
         try {
-            $value = $this->readClosedItemDates();
-            Cache::put($key, $value, self::ITEM_DATES_TTL);
+            $value = $this->buildLocked(microtime(true) + ($waitSeconds ?? self::ITEM_DATES_WARM_WAIT), false);
+            if ($value === null) return ['ok' => true, 'busy' => true, 'rows' => 0, 'cutoff' => null, 'ms' => $ms(), 'error' => null];
 
             return ['ok' => true, 'busy' => false, 'rows' => count($value['rows']), 'cutoff' => $value['cutoff'], 'ms' => $ms(), 'error' => null];
         } catch (\Throwable $e) {
             report($e);
 
             return ['ok' => false, 'busy' => false, 'rows' => 0, 'cutoff' => null, 'ms' => $ms(), 'error' => class_basename($e)];
-        } finally {
-            $lock->release();
         }
     }
 

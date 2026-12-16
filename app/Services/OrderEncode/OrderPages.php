@@ -145,23 +145,56 @@ final class OrderPages
     }
 
     /**
-     * Spec 404: a grouped statement over the company's orders, its parts (scopeParts()) read one by one and added up.
-     * $inner($part) gives each part's statement (its filters, columns, GROUP BY); with more than one part they are joined
-     * by UNION ALL in the derived table `parts` and $outer($query on parts) adds them up by the same column names. Every
-     * order is in exactly one part, so the sum of the parts' counts (or the least of their minimums) is the count over
-     * the company's orders, and the outer GROUP BY on a column of macro_output keeps its collation (the same groups as
-     * one statement). One part (one company, or no side table): $inner on it, the statement as before.
+     * Spec 409: scope() as one LEFT JOIN of macro_output_pages by its primary key (at most one row per order), with the
+     * company test on the joined row at the top level of the statement:
+     *   (mop.macro_output_id IS NOT NULL AND <mop.host_scope is $co's>) OR (mop.macro_output_id IS NULL AND <page-name rule>)
+     * The same orders as scope() and as the union of scopeParts(), in one pass over the caller's range: no subquery per
+     * order (scope()'s EXISTS inside an OR), and macro_output is read once, not once per part. A LEFT JOIN keeps
+     * macro_output first in the join order, so MySQL reads the orders by the caller's index (the ts_date range) and looks
+     * each one's row up by primary key; it cannot start from a full scan of macro_output_pages (production EXPLAIN, spec
+     * 409: part 1 of rollup did, 3.46M rows). One company, or no side table: scope() itself (the SQL as before). The join
+     * uses the alias `mop`; $query is changed and returned.
+     */
+    public static function scopeJoin($query, string $pageColumn = 'PAGE', ?string $co = null)
+    {
+        if (Company::single() || !self::hasTable()) return self::scope($query, $pageColumn, $co);
+        $co ??= Company::current();
+        $idColumn = self::idColumn($query, $pageColumn);
+        $query->leftJoin(self::TABLE . ' as mop', 'mop.macro_output_id', '=', $idColumn);
+
+        return $query->where(fn ($w) => $w
+            ->where(fn ($r) => Company::scopeHost($r->whereNotNull('mop.macro_output_id'), 'mop.host_scope', $co))
+            ->orWhere(fn ($n) => Company::scope($n->whereNull('mop.macro_output_id'), $pageColumn, $co)));
+    }
+
+    /**
+     * Spec 404: a grouped statement over the company's orders. $inner($query) gives the statement (its filters, columns,
+     * GROUP BY). Spec 409: one statement on scopeJoin() (each order once, its company by its joined row), where 404 read
+     * the scopeParts() one by one and added them up in an outer statement ($outer, over UNION ALL): every order was read
+     * once per part and part 1 could start from a full scan of macro_output_pages. The groups are those of one statement
+     * over the company's orders, as before. $outer is no longer called (kept so the callers stay as they are). One company,
+     * or no side table: $inner on scope(), the statement as before.
      *
      * @return \Illuminate\Database\Query\Builder
      */
     public static function rollup($query, string $pageColumn, callable $inner, callable $outer, ?string $co = null)
     {
-        $parts = array_map(fn ($p) => $inner($p instanceof EloquentBuilder ? $p->toBase() : $p), self::scopeParts($query, $pageColumn, $co));
-        if (count($parts) === 1) return $parts[0];
-        $union = array_shift($parts);
-        foreach ($parts as $p) $union->unionAll($p);
+        $q = Company::single() || !self::hasTable() ? self::scope($query, $pageColumn, $co) : self::scopeJoin(clone $query, $pageColumn, $co);
 
-        return $outer(DB::query()->fromSub($union, 'parts'));
+        return $inner($q instanceof EloquentBuilder ? $q->toBase() : $q);
+    }
+
+    /**
+     * Spec 409: the key under which the database's GROUP BY puts a text value, for a report that adds finer groups up in
+     * PHP (by item and day, added up by item): MySQL / MariaDB with the tables' case-insensitive, trailing-space-padded
+     * collation: case and trailing spaces ignored (as distinctValues() and SupplyReport::itemDates() fold them); other
+     * drivers (sqlite, the tests): the value as written. NULL is a group of its own.
+     */
+    public static function groupKey(?string $value): string
+    {
+        if ($value === null) return "\0";
+
+        return in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) ? mb_strtolower(rtrim($value, ' '), 'UTF-8') : '=' . $value;
     }
 
     /**

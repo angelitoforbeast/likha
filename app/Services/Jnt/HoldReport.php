@@ -105,73 +105,78 @@ class HoldReport
             ->where('mo.ts_date', '>=', Carbon::parse($from)->toDateString())
             ->where('mo.ts_date', '<', Carbon::parse($to)->addDay()->toDateString());
 
-        // Spec 408: every statement reads the company's orders through OrderPages::rollup (scopeParts, as spec 404 did for
-        // the other hold readers): each part has its company test at the top level (a join to macro_output_pages, or an
-        // anti-join and the page-name rule), where scope() ran two subqueries per order inside an OR. The parts' groups are
-        // added up by the same column (each order is in one part). One company: one part, each statement as before.
+        // Spec 408: every statement reads the company's orders through OrderPages::rollup. Spec 409: rollup is one statement
+        // (OrderPages::scopeJoin: each order once, its company by its macro_output_pages row joined by primary key, or the
+        // page-name rule when it has none). One company: the statement as before (scope()).
         $orders = fn () => \App\Services\SiteReads\Pages\TeamFilter::sql(DB::table($mo), 'mo.PAGE', $this->teamPages);
-        $roll = fn ($q, callable $inner, callable $outer) => \App\Services\OrderEncode\OrderPages::rollup($q, 'mo.PAGE', $inner, $outer);
+        $roll = fn ($q, callable $inner) => \App\Services\OrderEncode\OrderPages::rollup($q, 'mo.PAGE', $inner, fn ($o) => $o);
+        $search = function ($b) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
+            if ($q !== '') {
+                $b->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
+                    $w->whereRaw("$moItemRef $likeOp ?", ["%{$q}%"])
+                      ->orWhereRaw("$moWaybillRef $likeOp ?", ["%{$q}%"])
+                      ->orWhereRaw("$moPageRef $likeOp ?", ["%{$q}%"]);
+                });
+            }
+
+            return $b;
+        };
 
         // -----------------------------------------------
-        // 1) HOLD base query (rows considered "hold")
+        // Spec 409: ONE pass for steps 1-4 (and the per-date pivot of step 6), where 408 sent four statements over the
+        // same orders (the label universe, the holds by label, the "within N days" counts, the holds by label and day).
+        // The orders of the range (and the search) are grouped by the view's label (page, or item name) and, per date, by
+        // day; each group carries:
+        //   - its orders (the label universe of before: every label with an order in the range, holds or not);
+        //   - hold_count / waybills: the hold rows of before (no from_jnts row by waybill; a non-blank waybill unless
+        //     include_blank) as a CASE, so COUNT(*) and COUNT(mo.waybill) of before are SUMs of it here. The LEFT JOIN to
+        //     from_jnts was there before; a hold row has no from_jnts row, so it is counted once;
+        //   - recent_c: the "within N days" orders (no waybill rule), when those days are inside the range (the default
+        //     view: as of today, the last 3 days); COUNT(DISTINCT order id), so a waybill with two from_jnts rows still
+        //     counts its order once. Else that step is its own statement, as before.
+        // The groups by label (and the holds count) are the sums of the label's day groups: the day groups of one label
+        // are added up under the key the database groups that label by (OrderPages::groupKey). The per-date pivot uses
+        // the day groups with holds, as the statement by label and day did.
         // -----------------------------------------------
-        // Spec 368b: only the orders of the user's company's pages (one company: no clause). Spec 408: the company test is
-        // added per statement by $roll.
-        $base = $orders()
-            ->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
-            ->whereNull('fj.' . self::FJ_WAYBILL_COL);
+        $labelCol = $group === 'page' ? $moPageRef : $moItemRef;
+        $holdCond = 'fj.' . self::FJ_WAYBILL_COL . ' IS NULL' . ($includeBlank ? '' : " AND NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL");
+        $recentFrom = $withinStart->toDateString();
+        $recentTo = $withinEnd->toDateString();
+        $recentInside = !($startAt && $endAt)
+            || ($recentFrom >= Carbon::parse($startAt)->toDateString() && $recentTo <= Carbon::parse($endAt)->toDateString());
 
-        if (!$includeBlank) {
-            $base->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL");
-        }
-        if ($startAt && $endAt) {
-            $tsRange($base, $startAt, $endAt);
-        }
-        if ($q !== '') {
-            $base->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
-                $w->whereRaw("$moItemRef $likeOp ?", ["%{$q}%"])
-                  ->orWhereRaw("$moWaybillRef $likeOp ?", ["%{$q}%"])
-                  ->orWhereRaw("$moPageRef $likeOp ?", ["%{$q}%"]);
-            });
-        }
+        $main = $orders()->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL);
+        if ($startAt && $endAt) $tsRange($main, $startAt, $endAt);
+        $search($main);
+        $passRows = $roll($main, function ($p) use ($labelCol, $perDate, $dateExpr, $holdCond, $moWaybillRef, $recentInside, $recentFrom, $recentTo) {
+            $p->selectRaw("$labelCol as label" . ($perDate ? ", $dateExpr as d" : '')
+                . ", SUM(CASE WHEN $holdCond THEN 1 ELSE 0 END) as hold_count"
+                . ", SUM(CASE WHEN $holdCond AND $moWaybillRef IS NOT NULL THEN 1 ELSE 0 END) as waybills"
+                . ($recentInside ? ', COUNT(DISTINCT CASE WHEN mo.ts_date >= ? AND mo.ts_date < ? THEN mo.id END) as recent_c' : ''),
+                $recentInside ? [$recentFrom, Carbon::parse($recentTo)->addDay()->toDateString()] : []);
 
-        // Overall holds count: spec 408, the sum of COUNT(mo.waybill) over the groups of step 3 (the same rows, grouped),
-        // not a statement of its own.
+            return $p->groupByRaw($labelCol . ($perDate ? ", $dateExpr" : ''));
+        })->get();
+
+        $byLabel = []; // the database's group key => {label, hold, waybills, recent}
+        foreach ($passRows as $r) {
+            $label = $r->label === null ? null : (string) $r->label;
+            $k = \App\Services\OrderEncode\OrderPages::groupKey($label);
+            $byLabel[$k] ??= ['label' => $label, 'hold' => 0, 'waybills' => 0, 'recent' => 0];
+            $byLabel[$k]['hold'] += (int) $r->hold_count;
+            $byLabel[$k]['waybills'] += (int) $r->waybills;
+            if ($recentInside) $byLabel[$k]['recent'] += (int) $r->recent_c;
+        }
 
         // -----------------------------------------------
         // 2) LABEL UNIVERSE (para isama pati zero-hold rows)
         // -----------------------------------------------
         $universe = collect(); // labels (page | item_name | item base)
+        $labels = collect(array_column($byLabel, 'label'))->map(fn ($v) => (string) $v);
         if ($group === 'page') {
-            $uv = $orders();
-            if ($startAt && $endAt) $tsRange($uv, $startAt, $endAt);
-            if ($q !== '') {
-                $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
-                    $w->whereRaw("$moItemRef $likeOp ?", ["%{$q}%"])
-                      ->orWhereRaw("$moWaybillRef $likeOp ?", ["%{$q}%"])
-                      ->orWhereRaw("$moPageRef $likeOp ?", ["%{$q}%"]);
-                });
-            }
-            $universe = $roll($uv, fn ($p) => $p->selectRaw("$moPageRef as label")->groupByRaw($moPageRef),
-                               fn ($o) => $o->select('label')->groupBy('label'))->get()
-                           ->pluck('label')
-                           ->map(fn($v) => (string) $v)
-                           ->filter(fn($v) => $v !== '')
-                           ->unique()->sort()->values();
+            $universe = $labels->filter(fn($v) => $v !== '')->unique()->sort()->values();
         } else {
-            $uv = $orders();
-            if ($startAt && $endAt) $tsRange($uv, $startAt, $endAt);
-            if ($q !== '') {
-                $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
-                    $w->whereRaw("$moItemRef $likeOp ?", ["%{$q}%"])
-                      ->orWhereRaw("$moWaybillRef $likeOp ?", ["%{$q}%"])
-                      ->orWhereRaw("$moPageRef $likeOp ?", ["%{$q}%"]);
-                });
-            }
-            $rawNames = $roll($uv, fn ($p) => $p->selectRaw("$moItemRef as label")->groupByRaw($moItemRef),
-                               fn ($o) => $o->select('label')->groupBy('label'))->get()
-                           ->pluck('label')
-                           ->map(fn($v) => (string) $v);
+            $rawNames = $labels;
 
             if ($group === 'item_name') {
                 $universe = $rawNames->filter(fn($v) => $v !== '')->unique()->sort()->values();
@@ -191,14 +196,13 @@ class HoldReport
         // -----------------------------------------------
         // 3) HOLD aggregations (existing)
         // -----------------------------------------------
-        // Spec 408: only the grouping the view uses (by page for the page view, else by item name; the other was read and
-        // thrown away), with COUNT(mo.waybill) for the holds count above.
-        $holdGroups = fn (string $col, string $as) => $roll(clone $base,
-            fn ($p) => $p->selectRaw("$col as $as, COUNT(*) as hold_count, COUNT($moWaybillRef) as waybills")->groupByRaw($col),
-            fn ($o) => $o->select($as)->selectRaw('SUM(hold_count) as hold_count, SUM(waybills) as waybills')->groupBy($as))->get();
-        $byItemName = $group === 'page' ? collect() : $holdGroups($moItemRef, 'item_name');
-        $byPage = $group === 'page' ? $holdGroups($moPageRef, 'page') : collect();
-        $holdsCount = (int) ($group === 'page' ? $byPage : $byItemName)->sum(fn ($r) => (int) $r->waybills);
+        // Spec 408: only the grouping the view uses (by page for the page view, else by item name), with COUNT(mo.waybill)
+        // for the holds count. Spec 409: the labels with holds of the pass above.
+        $holdGroups = collect(array_values(array_filter($byLabel, fn ($g) => $g['hold'] > 0)))
+            ->map(fn ($g) => (object) [$group === 'page' ? 'page' : 'item_name' => $g['label'], 'hold_count' => $g['hold'], 'waybills' => $g['waybills']]);
+        $byItemName = $group === 'page' ? collect() : $holdGroups;
+        $byPage = $group === 'page' ? $holdGroups : collect();
+        $holdsCount = (int) $holdGroups->sum(fn ($r) => (int) $r->waybills);
 
         // Maps for quick lookup
         $holdMapByItemName = [];
@@ -248,31 +252,20 @@ class HoldReport
         $recentMap   = [];  // label => count (or units for 'item')
         $recentGrand = 0;
 
-        $recentBase = $tsRange($orders(), $withinStart->toDateString(), $withinEnd->toDateString());
-        $recentRows = fn (string $col, string $as) => $roll(clone $recentBase,
-            fn ($p) => $p->selectRaw("$col as $as, COUNT(*) as c")->groupByRaw($col),
-            fn ($o) => $o->select($as)->selectRaw('SUM(c) as c')->groupBy($as))->get();
-
-        if ($q !== '') {
-            $recentBase->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
-                $w->whereRaw("$moItemRef $likeOp ?", ["%{$q}%"])
-                  ->orWhereRaw("$moWaybillRef $likeOp ?", ["%{$q}%"])
-                  ->orWhereRaw("$moPageRef $likeOp ?", ["%{$q}%"]);
-            });
+        if ($recentInside) {
+            // Spec 409: the pass above counted them (the labels with orders in those days).
+            $rows = collect(array_values(array_filter($byLabel, fn ($g) => $g['recent'] > 0)))
+                ->map(fn ($g) => (object) [$group === 'item' ? 'item_name' : 'label' => $g['label'], 'c' => $g['recent']]);
+        } else {
+            $recentBase = $search($tsRange($orders(), $recentFrom, $recentTo));
+            $rows = $roll($recentBase, fn ($p) => $p->selectRaw("$labelCol as " . ($group === 'item' ? 'item_name' : 'label') . ', COUNT(*) as c')->groupByRaw($labelCol))->get();
         }
 
-        if ($group === 'page') {
-            $rows = $recentRows($moPageRef, 'label');
-            foreach ($rows as $r) {
-                $recentMap[(string)($r->label ?? '')] = (int)$r->c;
-            }
-        } elseif ($group === 'item_name') {
-            $rows = $recentRows($moItemRef, 'label');
+        if ($group === 'page' || $group === 'item_name') {
             foreach ($rows as $r) {
                 $recentMap[(string)($r->label ?? '')] = (int)$r->c;
             }
         } else { // 'item' (units)
-            $rows = $recentRows($moItemRef, 'item_name');
             $agg = [];
             foreach ($rows as $r) {
                 $name = trim((string)($r->item_name ?? ''));
@@ -339,12 +332,11 @@ class HoldReport
                 while ($cur->lte($end)) { $dateKeys[] = $cur->toDateString(); $cur->addDay(); }
             }
 
-            // Spec 408: per part, added up by (label, day).
-            $dayRows = fn (string $col, string $as) => $roll(clone $base,
-                fn ($p) => $p->selectRaw("$col as $as, $dateExpr as d, COUNT(*) as c")->groupByRaw("$col, $dateExpr"),
-                fn ($o) => $o->select($as, 'd')->selectRaw('SUM(c) as c')->groupBy($as, 'd'))->get();
+            // Spec 409: the (label, day) groups with holds of the one pass above (the statement by label and day of before).
+            $dayRows = fn (string $as) => $passRows->filter(fn ($r) => (int) $r->hold_count > 0)
+                ->map(fn ($r) => (object) [$as => $r->label, 'd' => $r->d, 'c' => (int) $r->hold_count])->values();
             if ($group === 'page') {
-                $rows = $dayRows($moPageRef, 'label');
+                $rows = $dayRows('label');
                 if (!$dateKeys) {
                     $dateKeys = $rows->pluck('d')->map(fn($d)=>Carbon::parse($d)->toDateString())->unique()->sort()->values()->all();
                 }
@@ -378,7 +370,7 @@ class HoldReport
                 });
                 $pivotRows = collect($pivot);
             } else {
-                $rows = $dayRows($moItemRef, 'item_name');
+                $rows = $dayRows('item_name');
 
                 if (!$dateKeys) {
                     $dateKeys = $rows->pluck('d')->map(fn($d)=>Carbon::parse($d)->toDateString())->unique()->sort()->values()->all();

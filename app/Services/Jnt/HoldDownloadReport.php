@@ -44,8 +44,11 @@ class HoldDownloadReport
         $mo = self::MO_TABLE . ' as mo';
         $fj = self::FJ_TABLE . ' as fj';
 
-        // Spec 368b: only the orders of $co's pages (one company: no clause).
-        return \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE', $co), 'mo.PAGE', $this->teamPages)
+        // Spec 368b: only the orders of $co's pages (one company: no clause). Spec 409: with more than one company through
+        // OrderPages::scopeJoin (macro_output_pages joined by primary key, the company test at the top level), not scope()'s
+        // two subqueries per order inside an OR (production: MySQL then took the STATUS index over ts_date). One company:
+        // scope(), the SQL as before.
+        return \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scopeJoin(DB::table($mo), 'mo.PAGE', $co), 'mo.PAGE', $this->teamPages)
             ->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL)
             ->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL")
@@ -182,20 +185,22 @@ class HoldDownloadReport
 
         [$rangeSta, $rangeEnd, $q, $page] = $this->applyFilters($query, $request, $driver);
 
-        // Total hold count
-        $totalHolds = (clone $query)->count();
-
-        // Pages dropdown — use a SEPARATE query with only date+search filters
-        // (no page filter) so all pages always appear in the dropdown
+        // Spec 409: the total and the pages dropdown from ONE statement grouped by page (date and search filters only, as
+        // the dropdown always was, so every page stays in it), where 397 sent a count, a DISTINCT of the pages and the
+        // paginator's own count. Per page: its hold orders (c); whether the page is listed (not NULL, not '': the dropdown's
+        // filter, compared by the database); with a page filter, its orders on that page (on_page: `mo.PAGE = ?`, the list's
+        // own filter, compared by the database). The total: SUM(on_page) with a page filter, else SUM(c), the count of before.
+        $pageRef = $driver === 'pgsql' ? 'mo."PAGE"' : 'mo.`PAGE`';
         $pagesQuery = $this->holdBaseQuery($driver, \App\Support\Company::current());
         $this->applyDateAndSearchOnly($pagesQuery, $request, $driver);
-        $pages = $pagesQuery
-            ->select('mo.PAGE')
-            ->whereNotNull('mo.PAGE')
-            ->where('mo.PAGE', '!=', '')
-            ->distinct()
+        $groups = $pagesQuery
+            ->selectRaw("$pageRef as page, COUNT(*) as c, MAX(CASE WHEN $pageRef != '' THEN 1 ELSE 0 END) as listed"
+                . ($page !== '' ? ", SUM(CASE WHEN $pageRef = ? THEN 1 ELSE 0 END) as on_page" : ''), $page !== '' ? [$page] : [])
+            ->groupBy('mo.PAGE')
             ->orderBy('mo.PAGE')
-            ->pluck('PAGE');
+            ->get();
+        $totalHolds = (int) $groups->sum(fn ($g) => (int) ($page !== '' ? $g->on_page : $g->c));
+        $pages = $groups->filter(fn ($g) => (int) $g->listed === 1)->pluck('page')->values();
 
         // Select columns for display
         $moFullRef  = $driver === 'pgsql' ? 'mo."FULL NAME"' : 'mo.`FULL NAME`';
@@ -218,7 +223,8 @@ class HoldDownloadReport
                 'mo.waybill as waybill',
             ])
             ->orderByDesc('mo.id')
-            ->paginate(100, ['*'], 'page', $pageNo)
+            // Spec 409: the total above is the paginator's count (the same filters), so it does not count again.
+            ->paginate(100, ['*'], 'page', $pageNo, $totalHolds)
             ->withQueryString();
 
         return compact(

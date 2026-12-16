@@ -443,12 +443,13 @@ class OrderScopeSpeedTest extends SliceCTestCase
         DB::enableQueryLog();
         $r = $this->get('/jnt/supply?q=Soap&as_of_date=' . self::DAY);
         $this->assertSame(200, $r->status(), mb_substr((string) $r->getContent(), 0, 1500));
-        $vel = collect(DB::getQueryLog())->first(fn ($q) => str_contains($q['query'], 'order_count'));
+        // Spec 409: the velocity's search is the `q_cnt` of the one pass by date.
+        $vel = collect(DB::getQueryLog())->first(fn ($q) => str_contains($q['query'], 'q_cnt'));
         $this->assertNotNull($vel);
         $this->assertStringContainsString('`ITEM_NAME` LIKE ?', $vel['query']);
         $this->assertStringNotContainsString('```', $vel['query']);
         $this->assertContains('%Soap%', $vel['bindings']);
-        $this->assertGreaterThan(0, (int) collect(DB::select($vel['query'], $vel['bindings']))->sum('order_count'), 'the search finds the orders');
+        $this->assertGreaterThan(0, (int) collect(DB::select($vel['query'], $vel['bindings']))->sum('q_cnt'), 'the search finds the orders');
     }
 
     // ---- one company: the statement as before -------------------------------------------------------------------------

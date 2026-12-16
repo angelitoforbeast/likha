@@ -58,7 +58,6 @@ class RtsReport
     $buckets = $this->rtsBucketSums();
     $cover   = Schema::hasIndex('from_jnts', 'idx_from_jnts_rts_cover');
     $co      = Company::current();
-    $range   = fn () => $this->rtsRange($fromDt, $toDt, $cover, $co);
 
     // helper for date range display
     $fmtDate = function ($v) {
@@ -73,26 +72,12 @@ class RtsReport
      * - compute min/max submission_time for date range string
      *
      * NOTE: This assumes submission_time is DATETIME now (after migration).
+     *
+     * Spec 409: the page's ONE statement. The donut's totals (full) and the item dropdown were two more reads of the same
+     * range; both come from these groups below (every row of the range is in one group). With two companies and spec
+     * 409's idx_from_jnts_rts_host, the company's rows are read from that index (groupedByHost), not looked up row by row.
      */
-    $rows = $range()
-        ->selectRaw("
-            COALESCE(sender,'')      as sender,
-            COALESCE(item_name,'')   as item_name,
-            COALESCE(cod,'')         as cod,
-            COUNT(*)                 as quantity,
-            MIN(submission_time)     as min_sub,
-            MAX(submission_time)     as max_sub,
-
-            {$buckets['rts']} as rts_count,
-
-            {$buckets['delivered']} as delivered_count,
-
-            {$buckets['problematic']} as problematic_count,
-
-            {$buckets['detained']} as detained_count
-        ")
-        ->groupBy('sender', 'item_name', 'cod')
-        ->get();
+    $rows = $this->grouped($fromDt, $toDt, $cover, $co, $buckets);
 
     $results = collect($rows)->map(function ($r) use ($fmtDate) {
         $total = max(1, (int)$r->quantity);
@@ -135,13 +120,11 @@ class RtsReport
     });
 
     // ── RTS donut charts: full range + projection (earliest >= 300 shipments cohort) ──
-    $full       = $this->rtsBreakdown($range(), $buckets);
+    $full       = $this->rtsBreakdown($rows);
     $projection = $this->cohortProjection($results);
 
     // Distinct items para sa searchable dropdown (datalist)
-    $itemOptions = $range()
-        ->whereNotNull('item_name')->where('item_name', '<>', '')
-        ->distinct()->orderBy('item_name')->pluck('item_name')->all();
+    $itemOptions = $this->itemOptions($rows);
 
 
     return [
@@ -150,6 +133,107 @@ class RtsReport
         'projection'  => $projection,
         'itemOptions' => $itemOptions,
     ];
+}
+
+/**
+ * Spec 409: the page's grouped rows (sender, item_name, cod as COALESCE(...,''), quantity, min_sub, max_sub and the four
+ * bucket counts), each group also with its raw item_name as `g_item` (NULL kept) for the dropdown.
+ *
+ * - One company, or idx_from_jnts_rts_host not built yet: 397's statement through rtsRange(), as before.
+ * - Two companies with the index: groupedByHost().
+ *
+ * @return list<object>
+ */
+private function grouped(Carbon $fromDt, Carbon $toDt, bool $cover, string $co, array $buckets): array
+{
+    $sums = "COUNT(*) as quantity, MIN(submission_time) as min_sub, MAX(submission_time) as max_sub,
+            {$buckets['rts']} as rts_count, {$buckets['delivered']} as delivered_count,
+            {$buckets['problematic']} as problematic_count, {$buckets['detained']} as detained_count";
+    if (Company::single() || !Schema::hasIndex('from_jnts', self::HOST_INDEX)) {
+        return $this->rtsRange($fromDt, $toDt, $cover, $co)
+            ->selectRaw("COALESCE(sender,'') as sender, COALESCE(item_name,'') as item_name, COALESCE(cod,'') as cod, item_name as g_item, $sums")
+            ->groupBy('sender', 'item_name', 'cod')
+            ->get()->all();
+    }
+
+    return $this->groupedByHost($fromDt, $toDt, $co, $sums);
+}
+
+/** Spec 409: the index of the later migration 2026_12_16_409000 (host_default, submission_time, sender, item_name, cod, rts_flags). */
+public const HOST_INDEX = 'idx_from_jnts_rts_host';
+
+/**
+ * Spec 409: the grouped rows of $co's range through idx_from_jnts_rts_host. The company scope's test of before is
+ * Company::scopeHost(host_scope): for the server's own company `host_scope IN (co, '') OR host_scope IS NULL`, for
+ * another `host_scope = co`. host_default is that '' / NULL part (the database's own comparison), so:
+ *
+ * - another company: `host_default = 0 AND host_scope = co` (host_default = 0 holds for every such row): one range of the
+ *   index, each row looked up for host_scope;
+ * - the server's own company: part 1 `host_default = 1` (read from the index alone) UNION ALL part 2
+ *   `host_default = 0 AND host_scope = co` (looked up), grouped per part, the parts grouped again outside by the raw
+ *   values (NULL apart from '', as GROUP BY of before kept them): each row is in exactly one part, so every group's
+ *   count, bucket sums and MIN / MAX are those of before.
+ *
+ * @return list<object>
+ */
+private function groupedByHost(Carbon $fromDt, Carbon $toDt, string $co, string $sums): array
+{
+    $part = fn (bool $default) => $this->team(DB::table('from_jnts')->forceIndex(self::HOST_INDEX)
+        ->where('host_default', $default ? 1 : 0)
+        ->when(!$default, fn ($q) => $q->where('host_scope', $co))
+        ->whereBetween('submission_time', [$fromDt, $toDt]), $co);
+    if (!Company::isDefault($co)) {
+        return $part(false)
+            ->selectRaw("COALESCE(sender,'') as sender, COALESCE(item_name,'') as item_name, COALESCE(cod,'') as cod, item_name as g_item, $sums")
+            ->groupBy('sender', 'item_name', 'cod')
+            ->get()->all();
+    }
+
+    $inner = fn (bool $default) => $part($default)
+        ->selectRaw("sender as g_sender, item_name as g_item, cod as g_cod, $sums")
+        ->groupBy('sender', 'item_name', 'cod');
+
+    return DB::query()->fromSub($inner(true)->unionAll($inner(false)), 'p')
+        ->selectRaw("COALESCE(g_sender,'') as sender, COALESCE(g_item,'') as item_name, COALESCE(g_cod,'') as cod, g_item,
+            SUM(quantity) as quantity, MIN(min_sub) as min_sub, MAX(max_sub) as max_sub,
+            SUM(rts_count) as rts_count, SUM(delivered_count) as delivered_count,
+            SUM(problematic_count) as problematic_count, SUM(detained_count) as detained_count")
+        ->groupBy('g_sender', 'g_item', 'g_cod')
+        ->get()->all();
+}
+
+/**
+ * Spec 409: the dropdown's items from the groups, as 397's `DISTINCT item_name ... WHERE item_name IS NOT NULL AND
+ * item_name <> '' ORDER BY item_name` gave them: the raw names, one per name the database tells apart (OrderPages::groupKey:
+ * on MySQL case and trailing spaces folded, as its collation compares; elsewhere exact), blank ones left out by the same
+ * key, sorted as the database sorts (SQLite: binary; MySQL: the Unicode collation, case- and accent-blind, by intl's
+ * Collator when it is loaded, else case-blind).
+ *
+ * @param list<object> $rows
+ * @return list<string>
+ */
+private function itemOptions(array $rows): array
+{
+    $blank = \App\Services\OrderEncode\OrderPages::groupKey('');
+    $names = [];
+    foreach ($rows as $r) {
+        if ($r->g_item === null) continue;
+        $k = \App\Services\OrderEncode\OrderPages::groupKey((string) $r->g_item);
+        if ($k === $blank || isset($names[$k])) continue;
+        $names[$k] = (string) $r->g_item;
+    }
+    $names = array_values($names);
+    if (!in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
+        sort($names, SORT_STRING);
+    } elseif (class_exists(\Collator::class)) {
+        $c = new \Collator('root');
+        $c->setStrength(\Collator::PRIMARY);
+        usort($names, fn ($a, $b) => $c->compare($a, $b) ?: strcmp($a, $b));
+    } else {
+        sort($names, SORT_STRING | SORT_FLAG_CASE);
+    }
+
+    return $names;
 }
 /**
  * The SUM per status bucket of /jnt_rts. With from_jnts.rts_flags (spec 357's migration) each bucket is one bit of
@@ -203,9 +287,14 @@ private function rtsRange(Carbon $fromDt, Carbon $toDt, bool $cover, string $co)
 {
     // Spec 368c amendment 1: only $co's rows (host_scope); with one company no clause is added. With two companies the
     // cover index still bounds the range, and each row of it is looked up for its host_scope.
-    $q = \App\Services\Jnt\JntRows::scope(DB::table('from_jnts')
+    return $this->team(\App\Services\Jnt\JntRows::scope(DB::table('from_jnts')
         ->when($cover, fn ($q) => $q->forceIndex('idx_from_jnts_rts_cover'))
-        ->whereBetween('submission_time', [$fromDt, $toDt]), '', $co);
+        ->whereBetween('submission_time', [$fromDt, $toDt]), '', $co), $co);
+}
+
+/** Spec 397 (spec 409: its own function, for both reads): a bot reader's team keeps the senders mapped to its pages. */
+private function team(\Illuminate\Database\Query\Builder $q, string $co): \Illuminate\Database\Query\Builder
+{
     if ($this->teamPages === null) return $q;
 
     // Spec 397: a bot reader's team (389) keeps the senders mapped to its pages, compared as the company scope does.
@@ -257,18 +346,15 @@ private function cohortProjection($results): array
  * Ginagamit ng dalawang donut (full range + projection).
  * SAME classification sa rtsFiltered table (consistent ang %).
  */
-private function rtsBreakdown(\Illuminate\Database\Query\Builder $rows, array $buckets): array
+private function rtsBreakdown(array $rows): array
 {
-    $row = $rows
-        ->selectRaw("
-            COUNT(*) as quantity,
-            {$buckets['rts']} as rts,
-            {$buckets['delivered']} as delivered
-        ")->first();
-
-    $qty     = (int) ($row->quantity ?? 0);
-    $rts     = (int) ($row->rts ?? 0);
-    $del     = (int) ($row->delivered ?? 0);
+    // Spec 409: the sums of the page's groups (every row of the range is in one group), not a second read of the range.
+    $qty = 0; $rts = 0; $del = 0;
+    foreach ($rows as $r) {
+        $qty += (int) $r->quantity;
+        $rts += (int) $r->rts_count;
+        $del += (int) $r->delivered_count;
+    }
     $transit = max(0, $qty - $rts - $del);
     $base    = max(1, $qty);
 

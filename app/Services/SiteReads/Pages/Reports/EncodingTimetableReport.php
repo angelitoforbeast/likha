@@ -130,26 +130,31 @@ final class EncodingTimetableReport
         // Spec 368b: the orders of the user's company's pages. Spec 368c-5: an order with a macro_output_pages row by its company.
         // Spec 408: the company through OrderPages::scopeParts (rollup / parts below), not scope(): scope() puts the
         // macro_output_pages tests in an OR, two subqueries per event's order. With one company: one part, the SQL as before.
-        $events = fn () => TeamFilter::sql(DB::table('staff_events as se')
+        // Spec 409: the events grouped by order first (ref: its first and last time), read from the Checker 1 events index
+        // (source, kind, created_at, ref) alone, and each ORDER joined to macro_output once (408 joined every event: an order
+        // has several), with the company test of both parts in that one join (OrderPages::scopeJoin). Each group's counts
+        // are those of before: an order (ref) of a (date, page) is one row here, so COUNT(*) is 408's COUNT(DISTINCT se.ref),
+        // and its first and last times are the least and greatest of its events'.
+        $checker = fn () => DB::table('staff_events')
+            ->whereIn('kind', self::CHECKER_KINDS)
+            ->where('source', 'checker_1');
+        $orders = fn ($events) => TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scopeJoin(DB::query()->fromSub($events, 'se')
             ->join('macro_output as mo', 'mo.id', '=', DB::raw('CAST(se.ref AS '.self::intType().')'))
-            ->whereIn('se.kind', self::CHECKER_KINDS)
-            ->where('se.source', 'checker_1')
-            ->whereBetween('mo.ts_date', [$from->toDateString(), $to->toDateString()]), 'mo.PAGE', $teamPages);
+            ->whereBetween('mo.ts_date', [$from->toDateString(), $to->toDateString()]), 'mo.PAGE'), 'mo.PAGE', $teamPages);
 
         // Ang trabaho para sa order date D ay nasa D+1 (minsan mas huli): created_at mula D-1 hanggang D+3 ng range.
         $eventsFrom = $from->copy()->subDay()->toDateTimeString();
         $eventsTo = $to->copy()->addDays(4)->toDateTimeString();
 
-        // Every event's order is in exactly one part (its ref is one order id), so the distinct refs of a (date, page) are
-        // the sum of each part's, and the first and last times the least and greatest of the parts'.
-        $groups = \App\Services\OrderEncode\OrderPages::rollup($events()
-            ->where('se.created_at', '>=', $eventsFrom)
-            ->where('se.created_at', '<', $eventsTo), 'mo.PAGE',
-            fn ($q) => $q->groupBy('mo.ts_date', 'mo.PAGE')
-                // MySQL 8 hint (comment lang sa ibang DB): staff_events muna (created_at range), saka macro_output sa PRIMARY.
-                ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, mo.PAGE AS page, MIN(se.created_at) AS started, MAX(se.created_at) AS finished, COUNT(DISTINCT se.ref) AS orders'),
-            fn ($o) => $o->groupBy('d', 'page')->select('d', 'page')
-                ->selectRaw('MIN(started) AS started, MAX(finished) AS finished, SUM(orders) AS orders'))
+        $byRef = $checker()
+            ->where('created_at', '>=', $eventsFrom)
+            ->where('created_at', '<', $eventsTo)
+            ->groupBy('ref')
+            ->selectRaw('ref, MIN(created_at) AS started, MAX(created_at) AS finished');
+        $groups = $orders($byRef)
+            ->groupBy('mo.ts_date', 'mo.PAGE')
+            // MySQL 8 hint (comment lang sa ibang DB): ang mga order mula sa staff_events muna, saka macro_output sa PRIMARY.
+            ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, mo.PAGE AS page, MIN(se.started) AS started, MAX(se.finished) AS finished, COUNT(*) AS orders')
             ->get();
 
         $out = [];
@@ -165,20 +170,14 @@ final class EncodingTimetableReport
 
         if ($out) {
             // Sino ang huling nag-encode: ang event sa mismong finish time ng bawat araw (created_at IN, gamit ang index).
+            // Spec 409: the events at those times (from the index), each joined to its order with both company parts in
+            // one join (408: a statement per part in a UNION ALL); newest event id first, as before.
             $finishes = array_values(array_unique(array_column($out, 'finish')));
-            $parts = \App\Services\OrderEncode\OrderPages::scopeParts($events()->leftJoin('users as u', 'u.id', '=', 'se.user_id')
-                ->whereIn('se.created_at', $finishes), 'mo.PAGE');
-            if (count($parts) === 1) {
-                $last = $parts[0]
-                    ->orderByDesc('se.id')
-                    ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, se.created_at, u.name')
-                    ->get();
-            } else {
-                // Spec 408: the parts' events (each event in one part), newest event id first over all of them.
-                $union = array_shift($parts)->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, se.created_at, u.name, se.id AS se_id');
-                foreach ($parts as $p) $union->unionAll($p->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, se.created_at, u.name, se.id AS se_id'));
-                $last = DB::query()->fromSub($union, 'parts')->orderByDesc('se_id')->get();
-            }
+            $atFinish = $checker()->whereIn('created_at', $finishes)->select('id', 'ref', 'created_at', 'user_id');
+            $last = $orders($atFinish)->leftJoin('users as u', 'u.id', '=', 'se.user_id')
+                ->orderByDesc('se.id')
+                ->selectRaw('/*+ JOIN_ORDER(se, mo) */ mo.ts_date AS d, se.created_at, u.name')
+                ->get();
             foreach ($last as $l) {
                 $date = substr((string) $l->d, 0, 10);
                 if (isset($out[$date]) && $out[$date]['finisher'] === null && $l->created_at === $out[$date]['finish']) {

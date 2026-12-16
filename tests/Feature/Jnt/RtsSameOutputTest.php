@@ -139,13 +139,13 @@ class RtsSameOutputTest extends RtsTestCase
             fn ($q) => str_contains($q, 'from_jnts') && !str_contains($q, 'sqlite_master') && !str_contains($q, 'pragma')
         ));
 
-        $this->assertCount(3, $sql, implode("\n", $sql));
+        // Spec 409: one statement (397: the groups, the donut's totals, the item list; the last two now from the groups).
+        $this->assertCount(1, $sql, implode("\n", $sql));
         foreach ($sql as $q) {
             $this->assertStringNotContainsString('status', $q);
             $this->assertStringNotContainsString('rts_reason', $q);
         }
         $this->assertStringContainsString('rts_flags', $sql[0]);
-        $this->assertStringContainsString('rts_flags', $sql[1]);
         foreach ($sql as $q) $this->assertStringContainsString('indexed by idx_from_jnts_rts_cover', $q, 'each read goes through the covering index');
     }
 

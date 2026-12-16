@@ -63,12 +63,13 @@ class EncoderTimetablePerformanceTest extends EncoderTimetableTestCase
         $this->seedSmall();
 
         $queries = $this->timetableQueries(self::URL . '?date_from=2026-10-29&date_to=2026-11-11');
-        $grouped = collect($queries)->first(fn ($q) => str_contains($q['sql'], '"staff_events" as "se"') && str_contains($q['sql'], 'group by'));
+        // Spec 409: the events grouped by order (ref) in a derived table "se", each order joined to macro_output once.
+        $grouped = collect($queries)->first(fn ($q) => str_contains($q['sql'], 'from "staff_events"') && str_contains($q['sql'], 'group by "ref") as "se"'));
         $this->assertNotNull($grouped);
 
         // created_at from the day before the first order date to 3 days after the last one; order dates on ts_date.
-        $this->assertStringContainsString('"se"."created_at" >= ?', $grouped['sql']);
-        $this->assertStringContainsString('"se"."created_at" < ?', $grouped['sql']);
+        $this->assertStringContainsString('"created_at" >= ?', $grouped['sql']);
+        $this->assertStringContainsString('"created_at" < ?', $grouped['sql']);
         $this->assertContains('2026-10-28 00:00:00', $grouped['bindings']);
         $this->assertContains('2026-11-15 00:00:00', $grouped['bindings']);
         $this->assertContains('2026-10-29', $grouped['bindings']);
@@ -78,9 +79,9 @@ class EncoderTimetablePerformanceTest extends EncoderTimetableTestCase
 
         // The plan: a range search on the created_at index, then one primary-key lookup per event; no full scan.
         $plan = collect(DB::select('EXPLAIN QUERY PLAN ' . $grouped['sql'], $grouped['bindings']))->pluck('detail')->implode("\n");
-        $this->assertMatchesRegularExpression('/SEARCH se USING INDEX staff_events_created_at_index \(created_at>\? AND created_at<\?\)/', $plan, $plan);
+        $this->assertMatchesRegularExpression('/SEARCH staff_events USING (?:COVERING )?INDEX staff_events_created_at_index \(created_at>\? AND created_at<\?\)/', $plan, $plan);
         $this->assertMatchesRegularExpression('/SEARCH mo USING INTEGER PRIMARY KEY \(rowid=\?\)/', $plan, $plan);
-        $this->assertStringNotContainsString('SCAN se', $plan);
+        $this->assertStringNotContainsString('SCAN staff_events', $plan);
         fwrite(STDERR, "\n[265 S3.1] EXPLAIN QUERY PLAN (sqlite):\n" . $plan . "\n");
     }
 

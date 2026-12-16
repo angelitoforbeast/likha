@@ -294,8 +294,9 @@ class SiteReadSpeedTest extends SliceCTestCase
         $req = Request::create('/jnt/hold', 'GET', ['q' => '', 'date_range' => '2026-11-01 to 2026-12-10', 'group' => 'item_name', 'per_date' => '1', 'lookback_days' => '3', 'as_of_date' => '2026-12-10']);
         $hold = $this->statements(fn () => Company::as('incepxion', fn () => (new HoldReport())->build($req)));
         $this->assertIndexedForm($hold, 'macro_output');
-        $this->assertCount(4, array_filter(array_column($hold, 'query'), fn ($q) => str_contains($q, '"macro_output"')),
-            'universe, by item name (with the holds count), within N days, per date');
+        // Spec 409: one pass (408: universe, by item name with the holds count, within N days, per date).
+        $this->assertCount(1, array_filter(array_column($hold, 'query'), fn ($q) => str_contains($q, '"macro_output"')),
+            'one pass: labels, days, holds and the within N days counts');
 
         $supply = $this->statements(fn () => Company::as('incepxion', fn () => (new SupplyReport())->build(Request::create('/jnt/supply'), $viewer)));
         // Not 408's: the profit's own roster (OwnRoster / SummaryDays, shared with /owner/private, CPP and the ads output)
@@ -303,7 +304,8 @@ class SiteReadSpeedTest extends SliceCTestCase
         $supply = array_values(array_filter($supply, fn ($l) => !str_contains($l['query'], 'AS page_label')));
         $this->assertIndexedForm($supply, 'macro_output');
         $this->assertIndexedForm($supply, 'ads_manager_reports');
-        foreach (array_filter(array_column($supply, 'query'), fn ($q) => str_contains($q, '"macro_output"')) as $q) {
+        // Spec 409: the holds' upper bound (MAX of the ts_date index, one dive) reads no order.
+        foreach (array_filter(array_column($supply, 'query'), fn ($q) => str_contains($q, '"macro_output"') && !str_starts_with($q, 'select max("ts_date")')) as $q) {
             $this->assertStringContainsString('ts_date', preg_replace('/^.*? from /s', '', $q), 'with the copy, every order read is bounded by ts_date: ' . $q);
         }
 

@@ -117,6 +117,16 @@ class ReviewFixesCompanyTest extends SliceCTestCase
         return $out;
     }
 
+    /** $rows' $value added up per $key, keys sorted (spec 409: the supply pass has a row per day, page key and item). */
+    private function sums(array $rows, string $key, string $value): array
+    {
+        $out = [];
+        foreach ($rows as $r) $out[(string) $r[$key]] = ($out[(string) $r[$key]] ?? 0) + (int) $r[$value];
+        ksort($out);
+
+        return $out;
+    }
+
     /** The statements $work sends. */
     private function statements(callable $work): array
     {
@@ -272,12 +282,13 @@ class ReviewFixesCompanyTest extends SliceCTestCase
 
         $this->actAs('incepxion');
         $this->assertSame(['Item TI' => 1], $this->pairs($this->readRows(fn () => $this->get($q), 'hold_count'), 'item_name', 'hold_count'));
-        $this->assertSame(['Item I' => 1, 'Item TI' => 1], $this->pairs($this->readRows(fn () => $this->get($q), 'order_count'), 'item_name', 'order_count'));
+        // Spec 409: velocity and the proceed counts come from one pass by (day, page key, item name): its `cnt` per group.
+        $this->assertSame(['Item I' => 1, 'Item TI' => 1], $this->sums($this->readRows(fn () => $this->get($q), 'proceed_orders'), 'item_name', 'cnt'));
         $this->assertSame(['Item I', 'Item TI'], array_keys($this->pairs($this->readRows(fn () => $this->get($q), 'last_date'), 'item_name', 'last_date')));
         $this->assertSame(['Item I', 'Item TI'], array_keys($this->pairs($this->readRows(fn () => $this->get($q), 'first_date'), 'item_name', 'first_date')));
-        $this->assertSame(['shop i' => 1, 'tele 1' => 1], $this->pairs($this->readRows(fn () => $this->get($q), 'orders_live'), 'page_key', 'orders_live'));
+        $this->assertSame(['shop i' => 1, 'tele 1' => 1], $this->sums($this->readRows(fn () => $this->get($q), 'proceed_orders'), 'page_key', 'cnt'));
         $this->actAs('likha');
-        $this->assertSame(['Item L' => 1, 'Item TL' => 1], $this->pairs($this->readRows(fn () => $this->get($q), 'order_count'), 'item_name', 'order_count'));
+        $this->assertSame(['Item L' => 1, 'Item TL' => 1], $this->sums($this->readRows(fn () => $this->get($q), 'proceed_orders'), 'item_name', 'cnt'));
     }
 
     // ---- 4: NavBadgeService ----

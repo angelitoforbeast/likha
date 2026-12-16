@@ -58,7 +58,14 @@ class ItemStockService
     /** @return array<string,mixed> */
     public function build(string $start, string $end, bool $withCeoValue): array
     {
-        $hold   = $this->holdByBase($start, $end);
+        // Spec 409: warming (stock:warm, every 10 minutes) skips the hold read: its result is thrown away, and production's
+        // slow log showed it there every ~10 min (8-26 s; the statement of /jnt/supply's holds: by item name, no J&T row,
+        // last month's 1st to today). Its item keys only joined the names matched to Nexus ($likhaKeys below), and a hold's
+        // item is an item of the orders anyway (firstDates: every order up to today; demand: the last 14 days' orders not
+        // cancelled, which a hold is not). A key only a hold would give (a name like "2 x 3 x Soap", keyed from its base by
+        // the hold read and from the whole name by the others) can only change which moves key is warmed, never a number:
+        // a page call reads everything with its own keys.
+        $hold   = $this->warming !== null ? [] : $this->holdByBase($start, $end);
         $demand = $this->demandByBase($end);
 
         $stockStart = $this->stockStart();

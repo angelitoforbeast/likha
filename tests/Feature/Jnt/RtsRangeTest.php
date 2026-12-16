@@ -90,7 +90,8 @@ class RtsRangeTest extends RtsTestCase
         $res = $this->get('/jnt_rts?from=2026-01-01&to=2026-04-03')->assertOk();
         $this->assertSame(['Shop'], collect($res->viewData('results'))->pluck('sender')->all());
         $res->assertDontSee('Pick at most');
-        $this->assertCount(3, $this->fromJntQueries('/jnt_rts?from=2026-01-01&to=2026-04-03'));
+        // Spec 409: one statement (the totals and the item list come from its groups).
+        $this->assertCount(1, $this->fromJntQueries('/jnt_rts?from=2026-01-01&to=2026-04-03'));
     }
 
     public function test_a_reversed_range_is_unchanged_an_empty_table(): void
