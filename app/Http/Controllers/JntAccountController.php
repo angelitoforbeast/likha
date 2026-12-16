@@ -96,11 +96,22 @@ class JntAccountController extends Controller
             'mappings.*' => 'nullable|integer|exists:jnt_accounts,id',
         ]);
 
-        foreach ($data['mappings'] ?? [] as $page => $accountId) {
-            // Spec 368b/368d-C1: the page (or one of the company's order channels) and the account must be the user's
-            // company's (another company's: 404). The mapping row is the company's own (saved with its host_scope).
-            \App\Services\OrderEncode\OrderPages::ensurePageName((string) $page);
-            if ($accountId && !\App\Support\Company::single() && !JntAccount::whereKey((int) $accountId)->exists()) abort(404);
+        $mappings = $data['mappings'] ?? [];
+
+        // Spec 368b/368d-C1: an account must be the user's company's (another company's: 404, before anything is saved).
+        $accountIds = array_values(array_unique(array_map('intval', array_filter($mappings))));
+        if ($accountIds !== [] && !\App\Support\Company::single()
+            && JntAccount::whereKey($accountIds)->count() !== count($accountIds)) abort(404);
+
+        $skipped = 0;
+        foreach ($mappings as $page => $accountId) {
+            // Spec 400: a page the company may not map (another company's page, a name with no orders of the company) is
+            // skipped and the rest saves. The mapping row is the company's own (saved with its host_scope, 368d-C1).
+            $page = (string) $page; // PHP makes a digit-only name an integer key
+            if (!$this->mayMapPage($page)) {
+                $skipped++;
+                continue;
+            }
             if ($accountId) {
                 PageJntMapping::updateOrCreate(
                     ['page' => $page],
@@ -112,6 +123,22 @@ class JntAccountController extends Controller
         }
         \App\Services\NavBadgeService::forgetMappings(); // spec 380: the company's badge counts
 
-        return back()->with('success', 'Page mappings saved.');
+        $note = $skipped === 0 ? '' : ' ' . $skipped . ' ' . ($skipped === 1 ? 'page was' : 'pages were')
+            . ' skipped (not this company\'s).';
+
+        return back()->with('success', 'Page mappings saved.' . $note);
+    }
+
+    /**
+     * Spec 400: the company may map $page when it is its page by name or one of its order channels (368d-C1, no SQL), or
+     * when it has orders with that exact page name (the pages mapping() lists by their order rows: one indexed lookup).
+     */
+    private function mayMapPage(string $page): bool
+    {
+        if (\App\Services\OrderEncode\OrderPages::isOwnPageName($page)) return true;
+
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
+            ->where('PAGE', $page)
+            ->exists();
     }
 }
