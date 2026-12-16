@@ -3,8 +3,10 @@
 namespace App\Services\Chatbot;
 
 use App\Support\Company;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 
 /**
  * Ang executed actions ng bot (chatbot_events): isinusulat nang sabay pagkatapos ng bawat takbo (isang insert), at ang
@@ -13,6 +15,9 @@ use Illuminate\Support\Facades\Schema;
 class ChatbotEvents
 {
     public const KEEP_DAYS = 30;
+    /** Spec 401: the index the prune reads by, and the cache key (+ company) of where the last run stopped. */
+    public const CREATED_INDEX = 'chatbot_events_created_at_index';
+    public const PRUNE_CURSOR = 'chatbot-events:prune-from:';
 
     /** Isang insert; ang wala pang table (hindi pa na-migrate) ay hindi pumipigil sa takbo. */
     private static function insert(array $rows): void
@@ -50,23 +55,108 @@ class ChatbotEvents
             'type' => $type, 'detail' => json_encode($detail + ['run' => bin2hex(random_bytes(4))], JSON_UNESCAPED_UNICODE), 'created_at' => now()]);
     }
 
-    public static function prune(): int
+    /**
+     * Spec 401: the 30-day clean-up walks the table by date, not by id (ids are not in time order: moved-in rows sit above
+     * 1e9, so ORDER BY id read ~160M rows per batch). Each batch reads one created_at window through the created_at index
+     * (FORCE INDEX): created_at >= $from AND created_at < min($from + window, cutoff), type <> 'order', the company's
+     * scope, ORDER BY created_at, id, LIMIT PRUNE_BATCH. A full batch continues the same window from its last created_at
+     * (keyset), a short one moves to the next window; empty windows grow (amendment 401-1, see prunePass). So a batch
+     * never reads more than one window's rows, a pass reads each row about once, and no statement leaves out the
+     * company filter.
+     *
+     * Same rows as before: created_at < now - KEEP_DAYS, every type but 'order', one pass per served company with
+     * Company::scope (no clause with one company), so one company's pass never touches another company's rows.
+     *
+     * $budget (seconds, default chatbot.events_prune.budget_seconds) stops the run; the companies share it (each gets
+     * the time left divided by the companies left). Where a pass stopped is kept per company (PRUNE_CURSOR, the Manila
+     * day): the next run the same day goes on from there, and the first run of a day starts again from the start date
+     * with the same scoped walk, so a row that becomes the company's later (a page moved, rows moved in) is still deleted within a day, as the
+     * daily prune did. $pauseMs between batches lets the app's own queries through.
+     */
+    public static function prune(?int $budget = null, ?int $pauseMs = null): int
     {
         if (!Schema::hasTable('chatbot_events')) return 0;
+        $budget ??= (int) config('chatbot.events_prune.budget_seconds', 600);
+        $pauseMs ??= (int) config('chatbot.events_prune.pause_ms', 500);
+        $index = Schema::hasIndex('chatbot_events', self::CREATED_INDEX) ? self::CREATED_INDEX : null;
+        $deadline = now()->addSeconds(max(0, $budget));
+        $companies = Company::served();
         $deleted = 0;
-        // Spec 368b: once per company, each over its own pages (one pass and today's SQL with one company).
-        foreach (Company::served() as $co) {
-            Company::as($co, function () use (&$deleted) {
-                do {
-                    // Ang order ay itinatago (kaunti lang; ang Results ay bumabalik nang lampas 30 araw).
-                    $ids = Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('created_at', '<', now()->subDays(self::KEEP_DAYS))
-                        ->where('type', '<>', 'order')->orderBy('id')->limit(5000)->pluck('id');
-                    if ($ids->isNotEmpty()) $deleted += DB::table('chatbot_events')->whereIn('id', $ids)->delete();
-                } while ($ids->count() === 5000);
+        // Spec 368b: once per company, each over its own pages (one pass and today's filter with one company).
+        foreach (array_values($companies) as $i => $co) {
+            $left = max(0, $deadline->getTimestamp() - now()->getTimestamp());
+            $until = now()->addSeconds(intdiv($left, count($companies) - $i));
+            Company::as($co, function () use (&$deleted, $co, $until, $pauseMs, $index) {
+                $deleted += self::prunePass($co, $until, $pauseMs, $index);
             });
         }
 
         return $deleted;
+    }
+
+    /**
+     * One company's pass (inside Company::as), until $until; the rows it deleted.
+     *
+     * Amendment 401-1: every statement on chatbot_events carries the company filter (no unscoped lookup). The walk starts
+     * at the company's saved position of today, else at chatbot.events_prune.start (default 2025-01-01: the table was
+     * created by spec 074 in October 2026 and created_at is always the time of the write, so no row is older). A window
+     * with no row of the company, read fast (under grow_below_ms), doubles the next window up to max_window_minutes (60:
+     * about an hour of created_at, ~210k rows at most), so the empty months before the first row cost one probe an hour;
+     * a window with rows, or a slow one (many rows
+     * of another company or kept rows), sets it back to window_minutes. So a batch reads at most one window of created_at,
+     * and only a window after a fast empty one is twice as wide.
+     */
+    private static function prunePass(string $co, \Carbon\CarbonInterface $until, int $pauseMs, ?string $index): int
+    {
+        $batch = max(1, (int) config('chatbot.events_prune.batch', 5000));
+        $base = max(1, (int) config('chatbot.events_prune.window_minutes', 10));
+        $max = max($base, (int) config('chatbot.events_prune.max_window_minutes', 60));
+        $fastMs = max(0, (int) config('chatbot.events_prune.grow_below_ms', 250));
+        $cutoff = now()->subDays(self::KEEP_DAYS)->format('Y-m-d H:i:s');
+        $day = now('Asia/Manila')->toDateString();
+        $key = self::PRUNE_CURSOR . $co;
+        $saved = Cache::get($key);
+        $from = is_array($saved) && ($saved['day'] ?? null) === $day ? (string) $saved['at'] : self::start();
+        $window = $base;
+        $deleted = 0;
+
+        while ($from < $cutoff) {
+            if (now()->gte($until)) {
+                Cache::put($key, ['day' => $day, 'at' => $from], now()->addDays(2));
+
+                return $deleted;
+            }
+            $to = min(\Carbon\Carbon::parse($from)->addMinutes($window)->format('Y-m-d H:i:s'), $cutoff);
+            $started = hrtime(true);
+            // Ang order ay itinatago (kaunti lang; ang Results ay bumabalik nang lampas 30 araw).
+            $rows = Company::scope(DB::table('chatbot_events')->when($index !== null, fn ($q) => $q->forceIndex($index)), 'page_id', null, 'id')
+                ->where('created_at', '>=', $from)->where('created_at', '<', $to)->where('type', '<>', 'order')
+                ->orderBy('created_at')->orderBy('id')->limit($batch)->get(['id', 'created_at']);
+            $fast = (hrtime(true) - $started) / 1e6 < $fastMs;
+            if ($rows->isNotEmpty()) $deleted += DB::table('chatbot_events')->whereIn('id', $rows->pluck('id')->all())->delete();
+            if ($rows->count() === $batch) {
+                $from = self::at($rows->last()->created_at); // keyset: the same window goes on
+            } else {
+                $from = $to;
+            }
+            $window = $rows->isEmpty() && $fast ? min($window * 2, $max) : $base;
+            // The pause follows a delete or a slow read; an empty fast probe goes straight on.
+            if ($pauseMs > 0 && ($rows->isNotEmpty() || !$fast) && $from < $cutoff) Sleep::for($pauseMs)->milliseconds();
+        }
+        Cache::put($key, ['day' => $day, 'at' => $cutoff], now()->addDays(2));
+
+        return $deleted;
+    }
+
+    /** Amendment 401-1: where a walk with no saved position starts (chatbot.events_prune.start); no row is older. */
+    private static function start(): string
+    {
+        return self::at((string) config('chatbot.events_prune.start', '2025-01-01 00:00:00'));
+    }
+
+    private static function at(mixed $value): string
+    {
+        return $value instanceof \DateTimeInterface ? $value->format('Y-m-d H:i:s') : substr((string) $value, 0, 19);
     }
 
     private static function sequenceText(array $d): string

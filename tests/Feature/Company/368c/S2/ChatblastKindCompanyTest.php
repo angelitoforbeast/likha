@@ -175,7 +175,8 @@ class ChatblastKindCompanyTest extends ChatblastTestCase
 
         $this->assertContains('update "botcake_messages" set "status" = ?, "reason" = ?, "dedupe_key" = ?, "updated_at" = ? where "kind" = ? and "status" = ?', $sql);
         $this->assertContains('select exists(select * from "botcake_messages" where "kind" = ?) as "exists"', $sql);
-        $this->assertContains('select "id", "waybill", "page_name", "status", "macro_output_id", "created_at" from "botcake_messages" where "kind" = ? and "is_test" = ? and "status" in (?, ?, ?, ?, ?) and "id" is not null order by "id" asc limit 500', $sql);
+        // Spec 402: skipStale reads one status at a time, kind and status first (the (kind, status, is_test) index).
+        $this->assertContains('select "id", "waybill", "page_name", "status", "macro_output_id", "created_at" from "botcake_messages" where "kind" = ? and "status" = ? and "is_test" = ? and "id" is not null order by "id" asc limit 500', $sql);
         $this->assertContains('select * from "botcake_messages" where "kind" = ? and "is_test" = ? and "status" in (?, ?) and "id" is not null order by "id" asc limit 500', $sql);
         $byKind = array_filter($sql, fn ($q) => str_contains($q, 'from "botcake_messages" where "kind"') || str_starts_with($q, 'update "botcake_messages"'));
         $this->assertNotEmpty($byKind);

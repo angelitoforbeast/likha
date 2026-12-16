@@ -21,7 +21,7 @@
         "  10      5      * * *    php artisan botcake:accounts-check ................................................................................................................................. Next Due: 20 hours from now",
         "  20      5      * * *    php artisan botcake:image-flow-check --all ......................................................................................................................... Next Due: 20 hours from now",
         "  30      4      * * *    php artisan jnt:prune-labels ....................................................................................................................................... Next Due: 19 hours from now",
-        "  25      4      * * *    php artisan botcake:prune-chats .................................................................................................................................... Next Due: 19 hours from now",
+        "  35      *      * * *    php artisan botcake:prune-chats .................................................................................................................................. Next Due: 35 minutes from now",
         "  0       1      * * 1-6  php artisan botcake:sync-customers ................................................................................................................................. Next Due: 16 hours from now",
         "  0       1      * * 0    php artisan botcake:sync-customers --full ............................................................................................................................. Next Due: 1 day from now",
         "  */5     *      * * *    php artisan chatblast:auto ........................................................................................................................................ Next Due: 5 minutes from now",
@@ -261,12 +261,12 @@
         },
         {
             "command": "botcake:prune-chats",
-            "expression": "25 4 * * *",
+            "expression": "35 * * * *",
             "timezone": "Asia/Manila",
-            "mutex": "framework\\schedule-b7bcd25cc0d90ed1a78df799110935382c0beff4",
+            "mutex": "framework\\schedule-15a4b2b63f2c1f25a1bf5a0facb0eb8ceeea4f89",
             "overlap": true,
-            "expires": 1440,
-            "background": false,
+            "expires": 60,
+            "background": true,
             "one_server": false
         },
         {
@@ -505,7 +505,7 @@
             "timezone": "Asia/Manila",
             "mutex": "framework\\schedule-fd5e96929c699316ca3ff4a451607601a1ab2281",
             "overlap": true,
-            "expires": 10,
+            "expires": 30,
             "background": true,
             "one_server": false
         },

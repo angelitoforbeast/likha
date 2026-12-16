@@ -145,6 +145,41 @@ final class OrderPages
     }
 
     /**
+     * Spec 404: a grouped statement over the company's orders, its parts (scopeParts()) read one by one and added up.
+     * $inner($part) gives each part's statement (its filters, columns, GROUP BY); with more than one part they are joined
+     * by UNION ALL in the derived table `parts` and $outer($query on parts) adds them up by the same column names. Every
+     * order is in exactly one part, so the sum of the parts' counts (or the least of their minimums) is the count over
+     * the company's orders, and the outer GROUP BY on a column of macro_output keeps its collation (the same groups as
+     * one statement). One part (one company, or no side table): $inner on it, the statement as before.
+     *
+     * @return \Illuminate\Database\Query\Builder
+     */
+    public static function rollup($query, string $pageColumn, callable $inner, callable $outer, ?string $co = null)
+    {
+        $parts = array_map(fn ($p) => $inner($p instanceof EloquentBuilder ? $p->toBase() : $p), self::scopeParts($query, $pageColumn, $co));
+        if (count($parts) === 1) return $parts[0];
+        $union = array_shift($parts);
+        foreach ($parts as $p) $union->unionAll($p);
+
+        return $outer(DB::query()->fromSub($union, 'parts'));
+    }
+
+    /**
+     * Spec 404: the rows of $each($part) over the company's orders, the parts (scopeParts()) joined by UNION (no
+     * duplicate rows, as DISTINCT). One part: $each on it. Order the result with orderBy() on a selected column name.
+     *
+     * @return \Illuminate\Database\Query\Builder
+     */
+    public static function union($query, string $pageColumn, callable $each, ?string $co = null)
+    {
+        $parts = array_map(fn ($p) => $each($p instanceof EloquentBuilder ? $p->toBase() : $p), self::scopeParts($query, $pageColumn, $co));
+        $union = array_shift($parts);
+        foreach ($parts as $p) $union->union($p);
+
+        return $union;
+    }
+
+    /**
      * Spec 380: the distinct values of $valueColumn over the company's orders in $query (macro_output, with the caller's
      * filters), for the lists that read every order (the unmapped item names and pages). Any per-order lookup of
      * macro_output_pages costs more than the whole old statement, so:

@@ -90,12 +90,21 @@ class ReviewFixesCompanyTest extends SliceCTestCase
         } finally {
             DB::disableQueryLog();
         }
+        // Spec 404: a screen may read the company's orders as OrderPages::scopeParts parts, one statement per part (each
+        // order in exactly one): the rows of every such statement (each distinct statement once).
+        $rows = null;
+        $seen = [];
         foreach (DB::getQueryLog() as $l) {
             if (str_contains($l['query'], $marker) && str_contains($l['query'], 'macro_output')) {
-                return array_map(fn ($r) => (array) $r, DB::select($l['query'], $l['bindings']));
+                $key = serialize([$l['query'], $l['bindings']]);
+                if (isset($seen[$key])) continue;
+                $seen[$key] = true;
+                $rows = array_merge($rows ?? [], array_map(fn ($r) => (array) $r, DB::select($l['query'], $l['bindings'])));
             }
         }
-        $this->fail("No statement with {$marker}");
+        if ($rows === null) $this->fail("No statement with {$marker}");
+
+        return $rows;
     }
 
     /** $rows as key column => value column, keys sorted. */

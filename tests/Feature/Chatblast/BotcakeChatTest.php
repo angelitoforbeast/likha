@@ -4,6 +4,7 @@ namespace Tests\Feature\Chatblast;
 
 use App\Models\BotcakeChat;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -355,7 +356,8 @@ class BotcakeChatTest extends ChatblastTestCase
         $this->assertSame(0, BotcakeChat::count());
     }
 
-    public function test_S_059_12_the_prune_deletes_chats_older_than_90_days_from_its_command_and_from_chatblast_auto(): void
+    /** Spec 401 (S-401.4): the prune runs from its command only, once a day for botcake_chats; chatblast:auto runs none. */
+    public function test_S_059_12_the_prune_deletes_chats_older_than_90_days_from_its_command_once_a_day(): void
     {
         $this->travelTo('2026-10-18 03:00:00');
         $this->stored(['message' => 'old'], now()->subDays(91));
@@ -364,12 +366,31 @@ class BotcakeChatTest extends ChatblastTestCase
         Artisan::call('botcake:prune-chats');
         $this->assertSame(['kept'], BotcakeChat::pluck('message')->all());
 
-        $this->stored(['message' => 'old again'], now()->subDays(95));
-        Artisan::call('chatblast:auto');
-        $this->assertSame(['kept'], BotcakeChat::pluck('message')->all());
-
         $this->stored(['message' => 'same day'], now()->subDays(95));
+        Artisan::call('botcake:prune-chats');
+        $this->assertSame(2, BotcakeChat::count(), 'isang prune lang ng botcake_chats kada araw (ang command ay kada oras)');
+
+        $this->travel(1)->days();
+        Artisan::call('botcake:prune-chats');
+        $this->assertSame(['kept'], BotcakeChat::pluck('message')->all());
+    }
+
+    public function test_S_401_4_chatblast_auto_runs_no_prune(): void
+    {
+        $this->travelTo('2026-10-18 03:00:00');
+        Artisan::call('migrate', ['--path' => ['database/migrations/2026_10_23_100000_create_chatbot_tables.php',
+            'database/migrations/2026_10_24_100100_create_chatbot_events_and_reply_user.php']]);
+        $this->stored(['message' => 'old'], now()->subDays(95));
+        DB::table('chatbot_events')->insert(['page_id' => 1001, 'psid' => 7001, 'type' => 'run_started', 'detail' => '{}', 'created_at' => now()->subDays(40)]);
+        DB::enableQueryLog();
+
         Artisan::call('chatblast:auto');
-        $this->assertSame(2, BotcakeChat::count(), 'isang prune lang kada araw mula sa chatblast:auto');
+
+        $this->assertSame(['old'], BotcakeChat::pluck('message')->all());
+        $this->assertSame(1, DB::table('chatbot_events')->count());
+        $sql = implode("\n", array_column(DB::getQueryLog(), 'query'));
+        $this->assertStringNotContainsString('delete from "botcake_chats"', $sql);
+        $this->assertStringNotContainsString('delete from "chatbot_events"', $sql);
+        $this->assertFalse(Cache::has('botcake-chats:pruned:' . now('Asia/Manila')->toDateString()));
     }
 }

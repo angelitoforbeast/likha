@@ -73,6 +73,9 @@ class ChatbotPageCheckCompanyTest extends ChatblastTestCase
         $this->assertContains(ChatbotVars::norm('likha_only_field'), $known);
         $this->assertContains(ChatbotVars::norm('incepxion_only_field'), $known);
         $this->assertNotNull(Cache::get('chatbot:page-check:customer-keys'));
-        $this->assertStringNotContainsString('page_id', implode("\n", array_column(DB::getQueryLog(), 'query')));
+        // Spec 405: the read selects page_id (for its index) but filters nothing: no where clause on the table.
+        $reads = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => str_contains($q, 'from "chatbot_customer_values"')));
+        $this->assertNotEmpty($reads);
+        foreach ($reads as $q) $this->assertStringNotContainsString(' where ', strtolower($q));
     }
 }

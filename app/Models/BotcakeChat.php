@@ -118,12 +118,12 @@ class BotcakeChat extends Model
         return $deleted;
     }
 
-    /** Ang prune nang isang beses kada araw (Manila), para sa server na chatblast:auto lang ang tumatakbo sa cron. */
-    public static function pruneDaily(): void
+    /**
+     * Ang prune ng botcake_chats nang isang beses kada araw (Manila); null kapag nabura na ngayong araw. Spec 401: mula sa
+     * botcake:prune-chats lang (kada oras), hindi na sa chatblast:auto; ang chatbot_events ay sa ChatbotEvents::prune.
+     */
+    public static function pruneDaily(): ?int
     {
-        if (Cache::add('botcake-chats:pruned:' . now('Asia/Manila')->toDateString(), true, now()->addDays(2))) {
-            static::prune();
-            \App\Services\Chatbot\ChatbotEvents::prune(); // ang executed actions: 30 araw
-        }
+        return Cache::add('botcake-chats:pruned:' . now('Asia/Manila')->toDateString(), true, now()->addDays(2)) ? static::prune() : null;
     }
 }

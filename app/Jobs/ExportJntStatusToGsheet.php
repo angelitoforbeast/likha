@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Jobs\Concerns\RestoresMissingDefaults;
 use App\Models\JntChatblastGsheetSetting;
+use App\Services\Jnt\JntPsids;
 use Carbon\Carbon;
 use Google\Client as GoogleClient;
 use Google\Service\Sheets;
@@ -60,34 +61,48 @@ class ExportJntStatusToGsheet implements ShouldQueue
         $written = 0;
 
         foreach ($q->cursor() as $r) {
-            $chunk[] = [
-                (string)($r->submission_time ?? ''),
-                (string)($r->waybill_number ?? ''),
-                (string)($r->receiver ?? ''),
-                (string)($r->sender ?? ''),
-                (string)($r->page ?? ''),
-                (string)($r->cod ?? ''),
-                (string)($r->status ?? ''),
-                (string)($r->rts_reason ?? ''),
-                (string)($r->signingtime ?? ''),
-                (string)($r->item_name ?? ''),
-                (string)($r->botcake_psid ?? ''),
-            ];
+            $chunk[] = $r;
 
             if (count($chunk) >= $chunkSize) {
-                $written += $this->appendChunk($service, $spreadsheetId, $range, $chunk);
+                $written += $this->appendChunk($service, $spreadsheetId, $range, $this->sheetRows($chunk));
                 $chunk = [];
             }
         }
 
         if (!empty($chunk)) {
-            $written += $this->appendChunk($service, $spreadsheetId, $range, $chunk);
+            $written += $this->appendChunk($service, $spreadsheetId, $range, $this->sheetRows($chunk));
         }
 
         Log::info("ExportJntStatusToGsheet: done. rows={$written}");
     }
 
-    /** The rows the export writes (status and date filters), sorted newest first. */
+    /**
+     * Spec 405: the sheet cells of a chunk of rowsQuery() rows, with each row's botcake_psid (MAX per waybill in
+     * macro_output) looked up for this chunk's waybills only.
+     *
+     * @param array<int, object> $rows
+     * @return array<int, array<int, string>>
+     */
+    public function sheetRows(array $rows): array
+    {
+        JntPsids::attach($rows);
+
+        return array_map(fn ($r) => [
+            (string)($r->submission_time ?? ''),
+            (string)($r->waybill_number ?? ''),
+            (string)($r->receiver ?? ''),
+            (string)($r->sender ?? ''),
+            (string)($r->page ?? ''),
+            (string)($r->cod ?? ''),
+            (string)($r->status ?? ''),
+            (string)($r->rts_reason ?? ''),
+            (string)($r->signingtime ?? ''),
+            (string)($r->item_name ?? ''),
+            (string)($r->botcake_psid ?? ''),
+        ], $rows);
+    }
+
+    /** The rows the export writes (status and date filters), sorted newest first; botcake_psid comes from sheetRows(). */
     public function rowsQuery(): \Illuminate\Database\Query\Builder
     {
         // ===== filters (same logic as your controller) =====
@@ -112,15 +127,8 @@ class ExportJntStatusToGsheet implements ShouldQueue
                 'j.rts_reason',
                 'j.signingtime',
                 'j.item_name',
-                'mo.botcake_psid as botcake_psid',
                 'psm.page as page',
             ]);
-
-        $q->leftJoin(DB::raw("
-            (SELECT waybill, MAX(botcake_psid) AS botcake_psid
-             FROM macro_output
-             GROUP BY waybill) mo
-        "), 'mo.waybill', '=', 'j.waybill_number');
 
         // Spec 381 L12: the exporting company's sender mappings only (host_scope; one company: no clause), so a sender both
         // companies map prints this company's page.

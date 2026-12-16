@@ -49,8 +49,13 @@ class Checker1SummaryController extends Controller
         $allUsersHist = [];
 
         // ---------- Query candidates + chunk for speed ----------
-        $base = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
-            ->select(['id', 'status_logs'])
+        // Spec 404: the company's orders as OrderPages::scopeParts (each order in exactly one part, planned as a join
+        // instead of scope()'s two subqueries per order), each part read by id; the counts below add up over the parts.
+        // The LIKE over the two log columns still reads every order of the company: no indexed column is proven to
+        // change with every write of them (see docs/specs/404-order-scope-speed.result.md).
+        $parts = \App\Services\OrderEncode\OrderPages::scopeParts(DB::table('macro_output'), 'PAGE'); // spec 368b: the user's company's orders
+        $rowsOf = fn ($base) => $base
+            ->select(['id', 'status_logs']) // "id": macro_output_pages (the join of one part) has none
             ->selectRaw($histIdent . ' as historical_logs')
             ->where(function ($q) use ($histIdent, $likeOp, $dateLikePatterns) {
                 // status_logs contains any date in range
@@ -74,11 +79,10 @@ class Checker1SummaryController extends Controller
                           }
                       });
                 });
-            })
-            ->orderBy('id');
+            });
 
         // chunkById to avoid loading all rows into memory
-        $base->chunkById(2000, function ($rows) use (
+        $count = function ($rows) use (
             $tz, $startDate, $endDate,
             &$statusUserDateCounts, &$allUsersStatus,
             &$histUserDateCounts, &$allUsersHist
@@ -112,7 +116,8 @@ class Checker1SummaryController extends Controller
                     }
                 }
             }
-        }, 'id', 'id');
+        };
+        foreach ($parts as $base) $rowsOf($base)->chunkById(2000, $count, 'id', 'id');
 
         // ---------- Build matrices ----------
         $usersStatus = array_keys($allUsersStatus);

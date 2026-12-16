@@ -704,4 +704,46 @@ class StaffFeedApiTest extends StaffActivityTestCase
         $this->assertSame(['Gabi na'], array_column($past->json('staff.0.checklist_late_today'), 'title'));
         $this->assertSame([], $future->json('staff.0.checklist_late_today'));
     }
+
+    /** Spec 405 change 3: each person's last_event is the row with their highest id (as "id IN (SELECT MAX(id) ...)" gave). */
+    public function test_S_405_1_last_event_is_each_persons_newest_event_by_id(): void
+    {
+        $a = $this->staff();
+        $b = $this->staff();
+        $c = $this->staff(); // no events
+        $this->event($a->id, 'orders.save', '2026-10-16 09:00:00');
+        $this->event($b->id, 'login', '2026-10-16 08:00:00');
+        $this->event($a->id, 'checklist.submit', '2026-10-15 07:00:00'); // highest id of a, older time: still the last
+        $this->event($b->id, 'orders.save', '2026-10-16 08:30:00');
+        $this->event(999999, 'login', '2026-10-16 09:59:00'); // not on the staff list
+
+        DB::enableQueryLog();
+        $staff = collect($this->feed('/api/staff-status')->assertOk()->json('staff'))->keyBy('user_id');
+        $sql = implode("\n", array_column(DB::getQueryLog(), 'query'));
+
+        $this->assertSame(['kind' => 'checklist.submit', 'at' => '2026-10-15T07:00:00+08:00'], $staff[$a->id]['last_event']);
+        $this->assertSame(['kind' => 'orders.save', 'at' => '2026-10-16T08:30:00+08:00'], $staff[$b->id]['last_event']);
+        $this->assertNull($staff[$c->id]['last_event']);
+
+        // S-405.2: a join to the derived MAX(id) per user, not "id in (select max(id) ...)".
+        $this->assertStringContainsString('from "staff_events" as "e" inner join (select "user_id", MAX(id) AS max_id from "staff_events" where "user_id" in (?, ?, ?) group by "user_id") as "m" on "m"."max_id" = "e"."id"', $sql);
+        $this->assertStringNotContainsString('"id" in (select', $sql);
+    }
+
+    /** Spec 405 S-405.3: the (user_id, id) index of staff_events, an online build released by migrate --path. */
+    public function test_S_405_3_the_user_id_index_builds_online_and_reruns_safely(): void
+    {
+        $m = require base_path('database/migrations/later/2026_12_16_405100_add_user_id_index_to_staff_events.php');
+        $indexes = fn () => collect(Schema::getIndexes('staff_events'))->mapWithKeys(fn ($i) => [$i['name'] => $i['columns']])->all();
+        $this->assertSame('CREATE INDEX `staff_events_user_id_id_idx` ON `staff_events` (`user_id`, `id`) ALGORITHM=INPLACE LOCK=NONE', $m->createSql());
+        $this->assertArrayNotHasKey('staff_events_user_id_id_idx', $indexes());
+
+        $m->up();
+        $m->up(); // rerun: skipped
+        $this->assertSame(['user_id', 'id'], $indexes()['staff_events_user_id_id_idx']);
+
+        $m->down();
+        $this->assertArrayNotHasKey('staff_events_user_id_id_idx', $indexes());
+        $this->assertSame([], glob(base_path('database/migrations/*405100*')));
+    }
 }

@@ -221,11 +221,15 @@ Schedule::command('jnt:prune-labels')
     ->dailyAt('04:30')
     ->withoutOverlapping(30);
 
-// Mga chat ng customer mula sa Botcake (/api/botcake/chat): 90 araw lang ang itinatago.
+// Mga chat ng customer mula sa Botcake (/api/botcake/chat): 90 araw lang ang itinatago (isang beses kada araw), at ang
+// chatbot_events: 30 araw. Spec 401: kada oras sa :35 (wala sa :10/:15/:20 ng ibang hourly), hanggang 10 minuto kada
+// takbo (chatbot.events_prune.budget_seconds), sa background; ang susunod na takbo ang nagtutuloy. Ang mutex ay 60
+// minuto: ang takbong nag-crash ay hindi haharang nang lampas isang oras.
 Schedule::command('botcake:prune-chats')
     ->timezone('Asia/Manila')
-    ->dailyAt('04:25')
-    ->withoutOverlapping();
+    ->hourlyAt(35)
+    ->withoutOverlapping(60)
+    ->runInBackground();
 
 // Botcake PSID sheet import: manual na lang (button o botcake:psid-import), dahil galing na sa chats at Botcake API ang PSID.
 
@@ -395,10 +399,12 @@ Schedule::command('nexus:sync-stock --days=7')
 
 // /item stock (Nexus mode): pinapainit ang stock inputs kada 10 minuto, bago lumipas ang 15-minutong cache, para halos
 // hindi tamaan ng page ang mabagal na cold na kuwenta. Sa background: ilang segundo ang isang cold na kuwenta.
+// Spec 404: the lock lasts 30 minutes, not 10. A run longer than 10 minutes (on 2026-12-15/16 its order reads alone took
+// up to ~20) let the next tick start a second run beside it; now the next tick is skipped until the run ends.
 Schedule::command('stock:warm')
     ->timezone('Asia/Manila')
     ->cron('5-59/10 * * * *')   // :05, :15, … — wala sa :10 ng hourly sync
-    ->withoutOverlapping(10)
+    ->withoutOverlapping(30)
     ->runInBackground();
 // Araw-araw 02:55 Manila: kinukuwenta ulit ang huling 7 saradong araw ng shipped at returned (J&T). Hiwalay sa Nexus
 // daily pass ng 02:40, para hindi ito malaktawan kapag bumagsak ang Nexus.
@@ -471,7 +477,7 @@ Schedule::command('stock:warm --closed-days=7')
     $each('ads:data-health --record', fn ($e) => $e->timezone('Asia/Manila')->dailyAt((string) config('services.meta_ads.data_health_at', '12:00'))->withoutOverlapping(30));
     $each('nexus:sync-stock', fn ($e) => $e->timezone('Asia/Manila')->hourlyAt(10)->withoutOverlapping(30));
     $each('nexus:sync-stock --days=7', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('02:40')->withoutOverlapping(60));
-    $each('stock:warm', fn ($e) => $e->timezone('Asia/Manila')->cron('5-59/10 * * * *')->withoutOverlapping(10)->runInBackground());
+    $each('stock:warm', fn ($e) => $e->timezone('Asia/Manila')->cron('5-59/10 * * * *')->withoutOverlapping(30)->runInBackground()); // spec 404: as the base entry
     $each('stock:warm --closed-days=7', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('02:55')->withoutOverlapping(30)->runInBackground());
 
     // ---- PER-COMPANY COMMANDS: #13 and the ones slices 3 and 4 list (keep each on its base entry's schedule) ----

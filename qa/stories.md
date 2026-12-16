@@ -7451,3 +7451,86 @@ Spec `docs/specs/399-compare-switch.md`. Result `docs/specs/399-compare-switch.r
 | S-399.3 | happy | `order-encode:compare-switch status` reports on and writes nothing; `OFF` (any case) writes `0` and reports off; `status` then reports off; `on` writes `1` (one row for the server) and reports on | `test_S_399_3_the_switch_flips_and_reports_the_state` | 2026-12-16 pass |
 | S-399.3 | negative | Any other word: "Write on, off or status.", non-zero exit, nothing written | `test_S_399_3_a_wrong_word_changes_nothing` | 2026-12-16 pass |
 | S-399.4 | happy | The order-encode test folder (1569 tests) and `CompanyScanTest` pass unchanged | see the result | 2026-12-16 pass |
+
+## Slice 400 – J&T page mapping saves again
+
+Spec `docs/specs/400-mapping-save.md`. Result `docs/specs/400-mapping-save.result.md`. Tests in `tests/Feature/Company/400/MappingSaveTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-400.1 | happy | Two companies; "Old Spray Page" is a name of no company and no channel, and its orders carry incepxion's row: incepxion's `/jnt/accounts/mapping` lists it; saving an account for it redirects with "Page mappings saved." and writes incepxion's own row; clearing it removes that row | `test_S_400_1_a_page_of_no_company_with_the_companys_orders_is_listed_and_its_mapping_saves` | 2026-12-16 pass |
+| S-400.2 | happy | The whole form (every listed page, that page included) saves every page, no 404, no skip note; likha's mapping untouched | `test_S_400_2_the_whole_form_with_such_a_page_saves_every_page` | 2026-12-16 pass |
+| S-400.3 | security | Another company's page posted by hand: not saved, its mapping untouched, the other page saves, message "… 1 page was skipped (not this company's)."; clearing another company's page, a no-company name whose orders are another company's, and a name with no orders: all skipped ("3 pages were skipped"); likha still lists and reads its own mapping | `test_S_400_3_another_companys_page_posted_by_hand_is_skipped_and_the_rest_saves` | 2026-12-16 pass |
+| S-400.4 | edge | One company on the server: any page saves as before, message unchanged, no statement names `macro_output` or `host_scope` | `test_S_400_4_one_company_saves_as_before_with_no_order_lookup` | 2026-12-16 pass |
+| S-400.5 | security | An account id of another company anywhere in the form: 404 and nothing saved (also the pages before it) | `test_S_400_5_an_account_of_another_company_is_refused_and_nothing_saves` | 2026-12-16 pass |
+| S-400.6 | security | Amendment 400-1 (the production case): Shop L is tagged to likha and has two old orders tagged incepxion. Not listed on incepxion's mapping page; a hand-posted save or clear for it is skipped ("1 page was skipped"), incepxion's other pages save, likha's mapping untouched and still listed for likha | `test_S_400_6_a_page_tagged_to_another_company_with_old_orders_of_this_company_is_not_listed_or_saved` | 2026-12-16 pass |
+
+## Slice 402 – Chatblast checks on botcake_messages use an index
+
+Spec `docs/specs/402-botcake-messages-speed.md`. Result `docs/specs/402-botcake-messages-speed.result.md`. Tests in `tests/Feature/Chatblast/BotcakeKindStatusIndexTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-402.1 | happy | Rows of both companies (every kind, status, test flag, page spelling, an empty page, a page of no company; 1,100 more interleaved): for each company, the pair reads hand over exactly the ids of the old single query, each once, past the 500 chunk | `test_S_402_1_each_company_gets_the_same_rows_as_before` | 2026-12-16 pass |
+| S-402.1 | edge | One active company, and one company (no company rows): the same ids as the old query | `test_S_402_1_one_active_company_and_one_company_get_the_same_rows_as_before` | 2026-12-16 pass |
+| S-402.1 | security | A build as likha skips its own stale row, leaves incepxion's row of the same kind and never reads a test row | `test_S_402_1_the_build_skips_only_the_company_s_own_stale_rows` | 2026-12-16 pass |
+| S-402.2 | happy | The read is `kind = ? and status = ? and is_test = ?` then the company filter, no function on those columns; a build logs one pair read per status for skipStale and the On Delivery check, none of the old shape | `test_S_402_2_kind_and_status_lead_and_the_company_filter_only_follows` | 2026-12-16 pass |
+| S-402.2 | edge | MySQL: FORCE INDEX only when the index exists; SQLite: never | `test_S_402_2_mysql_names_the_index_only_when_it_exists` | 2026-12-16 pass |
+| S-402.2 | happy | SQLite's plan of a chunk read uses the index on all three columns with no sort | `test_S_402_2_the_pair_read_uses_the_index_in_id_order` | 2026-12-16 pass |
+| S-402.3 | happy | The migration is `ALGORITHM=INPLACE LOCK=NONE` with a 5 s lock wait, reruns safely, skips the same columns under another name, `down()` drops only its own | `test_S_402_3_the_index_builds_online_and_reruns_safely` | 2026-12-16 pass |
+| S-402.3 | edge | It is in `database/migrations/later/` (run by `migrate --path`), not the plain folder | `test_S_402_3_the_index_is_not_in_the_plain_migrate_folder` | 2026-12-16 pass |
+| S-402.4 | happy | The Chatblast and Botcake folders, CompanyScanTest and the 368c S2 / 368b A chatblast tests pass (the Chatblast folder's speed-screen failures pass file by file, see the result) | see the result | 2026-12-16 pass |
+
+## Slice 404 – Order pages and jobs read the company's orders through an index
+
+Spec `docs/specs/404-order-scope-speed.md`. Result `docs/specs/404-order-scope-speed.result.md`. Tests in `tests/Feature/Company/404/OrderScopeSpeedTest.php` (the dataset: both companies; orders with and without a macro_output_pages row, on each company's pages, on a shared channel name, on a page of no company and an empty page). "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-404.1 | happy | For each company, the hold snapshot by item and the live hold by item (and by item and page with the /item search) return the rows the old scope() query returns | `test_S_404_1_hold_snapshot_units_by_item`, `test_S_404_1_live_hold_by_item_and_by_item_and_page_with_search` | 2026-12-16 pass |
+| S-404.1 | security | Each company's live hold counts are exactly its own orders (a macro_output_pages row decides; a channel name with no row and a page of no company count for nobody; an empty page is the default company's) | `test_S_404_1_live_hold_counts_per_company_are_the_expected_orders`, `test_S_404_1_hold_by_base_is_the_companys` | 2026-12-16 pass |
+| S-404.1 | happy | /item stock demand, lifecycle counts, first dates and item values equal the old queries for each company | `test_S_404_1_item_stock_demand_lifecycle_first_dates_and_values` | 2026-12-16 pass |
+| S-404.1 | happy | Checker 1 summary reads the same orders and shows the same users per company | `test_S_404_1_checker1_summary_reads_the_same_orders` | 2026-12-16 pass |
+| S-404.1 | happy | Order-encode duplicates read the same orders for a page of each company; a page of no company reads none | `test_S_404_1_duplicates_read_the_same_orders` | 2026-12-16 pass |
+| S-404.1 | edge | Duplicates keep the first 50 by id over both parts | `test_S_404_1_duplicates_keep_the_first_50_by_id_over_both_parts` | 2026-12-16 pass |
+| S-404.1 | happy | Address-notes staff fixes read the same orders, in id order, by id (no OFFSET, no SELECT *) | `test_S_404_1_notes_builder_staff_fixes_read_the_same_orders_by_id` | 2026-12-16 pass |
+| S-404.1 | happy | /owner/private page range breakdown orders and hold equal the old queries for each company and page | `test_S_404_1_owner_page_range_breakdown_orders_and_hold` | 2026-12-16 pass |
+| S-404.2 | edge | No statement these callers send has `or (not exists` or DATE() on ts_date in WHERE | every S-404.1 test (`assertIndexedForm`) | 2026-12-16 pass |
+| S-404.2 | edge | With one company: one statement, no side table, the same SQL as before (except the date ranges) | `test_with_one_company_rollup_and_union_are_one_statement_without_the_side_table`, `368h/OneCompanySqlTest` | 2026-12-16 pass |
+| S-404.3 | negative | /jnt/supply?q=Soap answers 200 and the velocity query searches `` `ITEM_NAME` LIKE ? `` (before: "Unknown column") | `test_S_404_3_the_supply_search_returns_the_page_instead_of_an_error` | 2026-12-16 pass |
+| S-404.4 | security | CompanyScanTest and the 368*/380 company tests pass | `tests/Feature/Company` | 2026-12-16 pass |
+
+## Slice 405 – J&T status, saved field keys and staff status read only what they need
+
+Spec `docs/specs/405-small-slow-pages.md`. Result `docs/specs/405-small-slow-pages.result.md`. Tests in `tests/Feature/Jnt/JntStatusPsidTest.php`, `tests/Feature/Chatblast/ChatbotPageCheckKeysTest.php` and `tests/Feature/StaffActivity/StaffFeedApiTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-405.1 | happy | Rows of both companies (two orders on one waybill, a waybill with no order, an order with no PSID): /jnt/status (paginated and a status filter), its copy TSV and the sheet export show for each company the same Botcake PSID as the old GROUP BY join (MAX per waybill, blank when none); one company the same | `JntStatusPsidTest::test_S_405_1_*` | 2026-12-16 pass |
+| S-405.1 | happy | The page Check's saved field keys are, for each company and for one company, the same keys as the old `DISTINCT key` read | `ChatbotPageCheckKeysTest::test_S_405_1_*`, `ChatbotPageCheckCompanyTest` | 2026-12-16 pass |
+| S-405.1 | edge | /api/staff-status last_event is each person's highest-id event (also when its time is older); none for a person without events | `StaffFeedApiTest::test_S_405_1_last_event_is_each_persons_newest_event_by_id` | 2026-12-16 pass |
+| S-405.2 | happy | /jnt/status reads macro_output once per request, only `where waybill in (the shown waybills) group by waybill`, never in the count or row query; the lookup goes 1,000 waybills at a time, skips a NULL waybill and looks a repeated one up once | `JntStatusPsidTest::test_S_405_2_*` | 2026-12-16 pass |
+| S-405.2 | happy | The keys read is `select distinct page_id, key ... where <company page filter>` (the prefix of the new index), the staff read a join to the derived MAX(id) per user (no `id in (select`) | `ChatbotPageCheckKeysTest::test_S_405_2_*`, `StaffFeedApiTest::test_S_405_1_*` | 2026-12-16 pass |
+| S-405.3 | happy | Both index migrations (later/, `migrate --path`): `CREATE INDEX ... ALGORITHM=INPLACE LOCK=NONE`, up twice (rerun skipped), down drops it, not in the plain migrate folder | `ChatbotPageCheckKeysTest::test_S_405_3_*`, `StaffFeedApiTest::test_S_405_3_*` | 2026-12-16 pass |
+| S-405.4 | happy | The Jnt, StaffActivity, Chatblast, Checklist, Company/368b and Company/381 folders and `CompanyScanTest` pass (two Chatblast timing checks failed under load and pass alone) | see the result | 2026-12-16 pass |
+
+## Slice 401 – Chatbot event clean-up by date, and the send-health query
+
+Spec `docs/specs/401-prune-by-date.md`. Result `docs/specs/401-prune-by-date.result.md`. Amendment 401-1 (no unscoped read, start date, growing windows) is in the result. Tests in `tests/Feature/Chatblast/ChatbotEventsPruneByDateTest.php`, `tests/Feature/Chatblast/BotcakeChatTest.php` and `tests/Feature/Company/368b/A/RealSendTimeCompanyTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-401.1 | happy | Two active companies, rows of both and of an unmapped page, ids out of time order (moved-in ids above 1e9), orders, a row one second before and one at the cutoff, a long gap: the prune deletes exactly the ids the old id walk selects per company (16), and keeps orders, the cutoff row, recent rows and the unmapped page's row | `test_S_401_1_two_companies_delete_exactly_todays_rows_each_in_its_own_pass` | 2026-12-16 pass |
+| S-401.1 | negative | Each company's pass deletes only its own page's rows (likha 1001, incepxion 2001); the unmapped page is deleted by neither | `test_S_401_1_each_pass_deletes_only_its_own_companys_rows` | 2026-12-16 pass |
+| S-401.1 | edge | One company: the same rows as the old walk (17, the unmapped page's too) and no `page_id` in any SQL | `test_S_401_1_one_company_deletes_exactly_todays_rows_with_no_page_clause`, `test_S_368b_4_one_company_purges_with_todays_sql` | 2026-12-16 pass |
+| S-401.2 | happy | Every batch select names the created_at index, has `created_at >= ? and created_at < ?` (at most one 10-minute window, never past the cutoff) and `order by created_at, id limit`; no `order by id` on chatbot_events; the first window starts at the start date and empty months take about one probe an hour (the 60-minute max window) | `test_S_401_2_each_batch_reads_one_created_at_window_through_the_created_at_index` | 2026-12-16 pass |
+| S-401.2 | negative | Amendment 401-1, two companies: every prune read of chatbot_events has the company filter (`page_id in (`), none is a `min(`, and the only other statements are deletes by id | `test_S_401_2_no_prune_statement_reads_chatbot_events_without_the_company_filter` | 2026-12-16 pass |
+| S-401.2 | edge | Amendment 401-1: a window is at most twice the one before, and 10 minutes again after a window with rows | `test_S_401_2_the_window_goes_back_to_ten_minutes_where_rows_are` | 2026-12-16 pass |
+| S-401.3 | happy | A 3 s budget with a 1 s pause and batches of 2 stops after 6 rows and saves the position; the next run starts there and deletes the other 4 | `test_S_401_3_the_budget_stops_a_run_and_the_next_run_goes_on_from_there` | 2026-12-16 pass |
+| S-401.3 | edge | An old row added after the day's pass waits for the next Manila day's run, which starts from the start date again (same scoped walk) | `test_S_401_3_the_first_run_of_a_day_starts_again_from_the_start_date` | 2026-12-16 pass |
+| S-401.3 | edge | Amendment 401-1: the start date is the setting `chatbot.events_prune.start`; the first window starts there and a row older than it is not reached | `test_S_401_3_the_start_date_is_a_setting` | 2026-12-16 pass |
+| S-401.3 | edge | `botcake:prune-chats --budget=4` with two companies: each company gets half (4 rows each) | `test_S_401_3_the_command_takes_a_budget_and_two_companies_share_it` | 2026-12-16 pass |
+| S-401.4 | negative | `chatblast:auto` deletes no botcake_chats or chatbot_events row, runs no delete on them and sets no day flag | `test_S_401_4_chatblast_auto_runs_no_prune` | 2026-12-16 pass |
+| S-401.4 | happy | `botcake:prune-chats` deletes botcake_chats older than 90 days once per Manila day; the schedule lists it hourly at :35, in the background, mutex 60 min | `test_S_059_12_the_prune_deletes_chats_older_than_90_days_from_its_command_once_a_day`, `test_368c_one_company_schedule_list_equals_the_base` | 2026-12-16 pass |
+| S-401.5 | happy | Mixed via rows (none, botcake, forbeast, incepxionbot; unconfirmed and unknown statuses): firstConfirmed equals the old value, through 6 queries `min(sent_at) … via = ? and confirmed_status = ?`, one per via and status, no `in (` | `test_S_401_5_first_confirmed_is_todays_value_for_mixed_via_rows_with_one_min_per_via_and_status` | 2026-12-16 pass |
+| S-401.5 | edge | A found date is kept a day (not 10 minutes); a null is kept 60 s | `test_372u_first_confirmed_is_cached_under_one_key_for_every_company`, `test_372u_a_null_first_confirmed_is_kept_60_seconds_only` | 2026-12-16 pass |
