@@ -177,7 +177,7 @@ class MacroGsheetController extends Controller
             $client = new \Google_Client();
             $client->setApplicationName('Laravel GSheet');
             $client->setScopes([\Google\Service\Sheets::SPREADSHEETS_READONLY]);
-            $client->setAuthConfig(storage_path('app/credentials.json'));
+            \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
             $client->setAccessType('offline');
 
             $service = new \Google\Service\Sheets($client);
@@ -241,7 +241,7 @@ class MacroGsheetController extends Controller
             $client = new \Google_Client();
             $client->setApplicationName('Laravel GSheet');
             $client->setScopes([\Google\Service\Sheets::SPREADSHEETS_READONLY]);
-            $client->setAuthConfig(storage_path('app/credentials.json'));
+            \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
             $client->setAccessType('offline');
 
             $service = new \Google\Service\Sheets($client);

@@ -33,7 +33,7 @@ class ImportConversationTrackerFromGoogleSheet implements ShouldQueue
     protected function sheets(): Google_Service_Sheets
     {
         $client = new Google_Client();
-        $client->setAuthConfig(storage_path('app/credentials.json'));
+        \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
         $client->addScope(Google_Service_Sheets::SPREADSHEETS);
 
         return new Google_Service_Sheets($client);

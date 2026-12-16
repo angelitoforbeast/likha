@@ -341,6 +341,7 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
                 $this->updateRunTotals($run, $runProcessedSettings, $runProcessed, $runInserted, $runUpdated, $runSkipped);
 
             } catch (\Throwable $e) {
+                \App\Support\GoogleSheetsAuth::logIfDenied($e, $setting->id, 'macro'); // spec 416: 403 = not shared with the company's account
                 Log::error("❌ Macro GSheet Import Failed (setting {$setting->id}): " . $e->getMessage(), [
                     'setting_id' => $setting->id,
                     'sheet_url'  => $setting->sheet_url,
@@ -415,7 +416,7 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
         $client = new Google_Client();
         $client->setApplicationName('Laravel GSheet');
         $client->setScopes([Sheets::SPREADSHEETS]);
-        $client->setAuthConfig(storage_path('app/credentials.json'));
+        \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
         $client->setAccessType('offline');
 
         return new Sheets($client);
