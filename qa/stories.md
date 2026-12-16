@@ -7282,3 +7282,21 @@ Spec `docs/specs/399-compare-switch.md`. Result `docs/specs/399-compare-switch.r
 | S-399.3 | happy | `order-encode:compare-switch status` reports on and writes nothing; `OFF` (any case) writes `0` and reports off; `status` then reports off; `on` writes `1` (one row for the server) and reports on | `test_S_399_3_the_switch_flips_and_reports_the_state` | 2026-12-16 pass |
 | S-399.3 | negative | Any other word: "Write on, off or status.", non-zero exit, nothing written | `test_S_399_3_a_wrong_word_changes_nothing` | 2026-12-16 pass |
 | S-399.4 | happy | The order-encode test folder (1569 tests) and `CompanyScanTest` pass unchanged | see the result | 2026-12-16 pass |
+
+## Slice 401 – Chatbot event clean-up by date, and the send-health query
+
+Spec `docs/specs/401-prune-by-date.md`. Result `docs/specs/401-prune-by-date.result.md`. Tests in `tests/Feature/Chatblast/ChatbotEventsPruneByDateTest.php`, `tests/Feature/Chatblast/BotcakeChatTest.php` and `tests/Feature/Company/368b/A/RealSendTimeCompanyTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-401.1 | happy | Two active companies, rows of both and of an unmapped page, ids out of time order (moved-in ids above 1e9), orders, a row one second before and one at the cutoff, a long gap: the prune deletes exactly the ids the old id walk selects per company (16), and keeps orders, the cutoff row, recent rows and the unmapped page's row | `test_S_401_1_two_companies_delete_exactly_todays_rows_each_in_its_own_pass` | 2026-12-16 pass |
+| S-401.1 | negative | Each company's pass deletes only its own page's rows (likha 1001, incepxion 2001); the unmapped page is deleted by neither | `test_S_401_1_each_pass_deletes_only_its_own_companys_rows` | 2026-12-16 pass |
+| S-401.1 | edge | One company: the same rows as the old walk (17, the unmapped page's too) and no `page_id` in any SQL | `test_S_401_1_one_company_deletes_exactly_todays_rows_with_no_page_clause`, `test_S_368b_4_one_company_purges_with_todays_sql` | 2026-12-16 pass |
+| S-401.2 | happy | Every batch select names the created_at index, has `created_at >= ? and created_at < ?` (at most one 10-minute window, never past the cutoff) and `order by created_at, id limit`; no `order by id` on chatbot_events; empty months are jumped (fewer than 40 batches) | `test_S_401_2_each_batch_reads_one_created_at_window_through_the_created_at_index` | 2026-12-16 pass |
+| S-401.3 | happy | A 3 s budget with a 1 s pause and batches of 2 stops after 6 rows and saves the position; the next run starts there and deletes the other 4 | `test_S_401_3_the_budget_stops_a_run_and_the_next_run_goes_on_from_there` | 2026-12-16 pass |
+| S-401.3 | edge | An old row added after the day's pass waits for the next Manila day's run, which starts from the oldest row again | `test_S_401_3_the_first_run_of_a_day_starts_again_from_the_oldest_row` | 2026-12-16 pass |
+| S-401.3 | edge | `botcake:prune-chats --budget=4` with two companies: each company gets half (4 rows each) | `test_S_401_3_the_command_takes_a_budget_and_two_companies_share_it` | 2026-12-16 pass |
+| S-401.4 | negative | `chatblast:auto` deletes no botcake_chats or chatbot_events row, runs no delete on them and sets no day flag | `test_S_401_4_chatblast_auto_runs_no_prune` | 2026-12-16 pass |
+| S-401.4 | happy | `botcake:prune-chats` deletes botcake_chats older than 90 days once per Manila day; the schedule lists it hourly at :35, in the background, mutex 60 min | `test_S_059_12_the_prune_deletes_chats_older_than_90_days_from_its_command_once_a_day`, `test_368c_one_company_schedule_list_equals_the_base` | 2026-12-16 pass |
+| S-401.5 | happy | Mixed via rows (none, botcake, forbeast, incepxionbot; unconfirmed and unknown statuses): firstConfirmed equals the old value, through 6 queries `min(sent_at) … via = ? and confirmed_status = ?`, one per via and status, no `in (` | `test_S_401_5_first_confirmed_is_todays_value_for_mixed_via_rows_with_one_min_per_via_and_status` | 2026-12-16 pass |
+| S-401.5 | edge | A found date is kept a day (not 10 minutes); a null is kept 60 s | `test_372u_first_confirmed_is_cached_under_one_key_for_every_company`, `test_372u_a_null_first_confirmed_is_kept_60_seconds_only` | 2026-12-16 pass |
