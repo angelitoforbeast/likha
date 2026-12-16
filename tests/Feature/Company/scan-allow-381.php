@@ -6,6 +6,11 @@
  * added (global by design, or a read by row). The LEAK rows of the triage are not here: they were fixed.
  */
 return [
+    // ---- spec 415 ----
+    'app/Http/Controllers/ChatbotSequenceController.php::ownPages@BotcakeChat' => 'SAFE-ROW: BotcakeChat::pageMap (the global page id => name map), kept to the pages whose company is the current one (Company::ofPageId) and to the team\'s ids (415)',
+    'app/Services/CompanyIsolation/SharedRows.php::sequenceUse@chatbot_sequence_subscriptions' => 'global by design: the 415 migration\'s one-time count of every company\'s subscribers per sequence and page (id ranges), to give each old sequence its company; counts only, shown by the read-only company:shared-rows command to the operator',
+    'app/Services/CompanyIsolation/SharedRows.php::sequenceUse@page_settings' => 'global by design: the 415 migration reads every page\'s chatbot flow_id with Company::ofPage per row, to give each old sequence its company; never shown',
+    'app/Services/CompanyIsolation/SharedRows.php::tagMessages@chatblast_campaigns' => 'global by design: the 415 migration reads every company\'s sequences (step_messages, host_scope) to give each old message the company that sends it; never shown',
     // ---- spec 382 ----
     'app/Services/PancakeIdAutoMapper.php::allCompaniesCatalogNames@ad_catalog' => 'global by design: the page id => page name facts of the ads catalog, read for every company to map Pancake page ids (pancake_id has no company key) and to find the company of an unmapped id (companyOf); never listed as rows (382)',
     // ---- spec 381 ----

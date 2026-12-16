@@ -52,9 +52,7 @@ class TestOutbox implements Outbox
     public static function serviceAccount(): ?string
     {
         $email = (string) config('services.chatbot.sheet_account', '');
-        if ($email === '' && is_file($file = storage_path('app/credentials.json'))) {
-            $email = (string) (json_decode((string) file_get_contents($file), true)['client_email'] ?? '');
-        }
+        if ($email === '') $email = (string) \App\Support\GoogleSheetsAuth::clientEmail(); // spec 416: the company's credential
 
         return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
     }

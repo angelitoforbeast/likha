@@ -244,7 +244,7 @@ class GsheetGroupController extends Controller
         $client->setScopes([$write
             ? \Google\Service\Sheets::SPREADSHEETS
             : \Google\Service\Sheets::SPREADSHEETS_READONLY]);
-        $client->setAuthConfig(storage_path('app/credentials.json'));
+        \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
         $client->setAccessType('offline');
 
         return new \Google\Service\Sheets($client);

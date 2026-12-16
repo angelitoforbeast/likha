@@ -10,6 +10,7 @@ use App\Services\ChatblastSchedule;
 use App\Services\ChatblastSender;
 use App\Services\PageSettings;
 use App\Support\NavAccess;
+use App\Support\OrgChart\TeamScope;
 use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -62,7 +63,9 @@ class ChatblastCampaignController extends Controller
         $this->checkAccess();
 
         $start = Carbon::now('Asia/Manila')->startOfDay()->timezone(config('app.timezone'));
-        $real  = fn () => Company::scope(BotcakeMessage::where('is_test', false), 'page_name'); // spec 368b: the company's pages
+        // Spec 368b: the company's pages; spec 415: its team's pages when the "page access follows the org chart" switch is on.
+        $team = TeamScope::byChart();
+        $real  = fn () => TeamScope::narrow(Company::scope(BotcakeMessage::where('is_test', false), 'page_name'), 'page_name', $team);
         $built  = $real()->where('created_at', '>=', $start)->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind');
         $sent   = $real()->where('status', 'sent')->where('sent_at', '>=', $start)->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind');
         $ready  = $real()->where('status', 'ready')->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind'); // para sa kumpirmasyon ng auto
@@ -87,7 +90,7 @@ class ChatblastCampaignController extends Controller
         $byStep('skipped', $changedToday(['skipped']));
 
         $campaigns = ChatblastCampaign::orderBy('id')->get(ChatblastCampaign::COLUMNS);
-        $messages = \App\Models\ChatblastMessage::orderBy('name')->get(['id', 'name', 'versions']);
+        $messages = \App\Models\ChatblastMessage::ofCompany()->orderBy('name')->get(['id', 'name', 'versions']); // spec 415
         $names = $messages->pluck('name', 'id');
         $now = Carbon::now('Asia/Manila');
 
@@ -108,7 +111,7 @@ class ChatblastCampaignController extends Controller
             'messages' => $messages->map(fn ($m) => ['id' => $m->id, 'name' => $m->name, 'versions' => $m->versions])->values()->all(),
             'overlaps' => $this->overlaps($campaigns->where('active', true)->values()->all()),
             'statuses' => $this->jntStatuses(),
-            'pages'    => $this->ownPages(),
+            'pages'    => TeamScope::names($team, $this->ownPages()),
         ]);
     }
 
@@ -145,7 +148,7 @@ class ChatblastCampaignController extends Controller
     {
         $this->checkAccess();
         [$data, $error] = $this->fields($request, null);
-        $message = $request->filled('message_id') ? \App\Models\ChatblastMessage::find((int) $request->input('message_id')) : null;
+        $message = $request->filled('message_id') ? \App\Models\ChatblastMessage::ofCompany()->find((int) $request->input('message_id')) : null; // spec 415
         if ($error === null && $request->filled('message_id') && !$message) $error = 'No such message.';
         if ($error === null && !$message) $error = $this->chatblast->invalid([[$request->input('text')]]);
         if ($error !== null) return response()->json(['error' => $error], 422);
@@ -272,6 +275,7 @@ class ChatblastCampaignController extends Controller
         $after = $request->input('after');
         $after = is_numeric($after) ? (int) $after : -1;
         $message = $request->filled('message_id') ? (int) $request->input('message_id') : null;
+        if ($message !== null && !\App\Models\ChatblastMessage::visible($message)) return response()->json(['error' => 'No such message.'], 422); // spec 415
 
         $seen = $this->seen($request);
 
@@ -328,6 +332,7 @@ class ChatblastCampaignController extends Controller
         $this->checkAccess();
         $d = $this->day($request);
         $message = (int) $request->input('message_id');
+        if (!\App\Models\ChatblastMessage::visible($message)) return response()->json(['error' => 'No such message.'], 422); // spec 415
 
         $seen = $this->seen($request);
 
@@ -419,9 +424,14 @@ class ChatblastCampaignController extends Controller
         if ($has('pages')) {
             $pages = $request->input('pages') ?? [];
             if (!is_array($pages) || count($pages) > self::MAX_PAGES) return [[], 'Pages: a list (empty = all).'];
+            $team = TeamScope::byChart();
+            $kept = array_map(fn ($p) => TeamScope::key($p), (array) ($c?->pages ?? []));
             foreach ($pages as $p) {
                 if (!is_string($p) || trim($p) === '' || mb_strlen($p) > 255) return [[], 'Pages: page names only.'];
                 if (Company::ofPage($p) !== Company::current()) return [[], 'Pages: unknown page "' . trim($p) . '".']; // spec 368b
+                // Spec 415: with the org chart switch on, a page added here is one of the person's team (one already on the
+                // sequence stays).
+                if (!TeamScope::has($team, $p) && !in_array(TeamScope::key($p), $kept, true)) return [[], 'Pages: unknown page "' . trim($p) . '".'];
             }
             $data['pages'] = $pages ? array_values(array_unique(array_map('trim', $pages))) : null;
         }

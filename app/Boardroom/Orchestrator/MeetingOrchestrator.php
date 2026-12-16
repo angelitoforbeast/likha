@@ -71,7 +71,7 @@ class MeetingOrchestrator
                 'uuid'                    => (string) Str::uuid(),
                 'project_id'              => $project->id,
                 'user_id'                 => $userId,
-                'group_id'                => $data['group_id'] ?? null,
+                'group_id'                => isset($data['group_id']) ? \App\Models\Boardroom\Group::find((int) $data['group_id'])?->id : null, // spec 415: the company's own group
                 'title'                   => trim((string) $data['title']),
                 'objective'               => trim((string) $data['objective']),
                 'constraints'             => trim((string) ($data['constraints'] ?? '')) ?: null,
@@ -858,7 +858,7 @@ class MeetingOrchestrator
             if (! in_array((int) $old['agent_id'], array_map('intval', $agentIds), true)) {
                 continue;
             }
-            $agent = Agent::find($old['agent_id']);
+            $agent = Agent::withoutGlobalScope('company')->find($old['agent_id']); // spec 415: by id, the meeting already checked
             if (! $agent) {
                 continue;
             }
@@ -892,7 +892,7 @@ class MeetingOrchestrator
     {
         $ids = DB::table('br_meeting_agents')->where('meeting_id', $m->id)->orderBy('sort_order')->pluck('agent_id')->all();
 
-        return Agent::whereIn('id', $ids)->get()->sortBy(fn ($a) => array_search($a->id, $ids))->values();
+        return Agent::withoutGlobalScope('company')->whereIn('id', $ids)->get()->sortBy(fn ($a) => array_search($a->id, $ids))->values();
     }
 
     private function assertComposition($agents): void

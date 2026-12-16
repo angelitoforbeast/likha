@@ -35,7 +35,7 @@ class JntChatblastGsheetController extends Controller
             $client = new GoogleClient();
             $client->setApplicationName('Laravel JNT Chatblast Settings');
             $client->setScopes([Sheets::SPREADSHEETS_READONLY]);
-            $client->setAuthConfig(storage_path('app/credentials.json'));
+            \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
             $client->setAccessType('offline');
 
             $service   = new Sheets($client);

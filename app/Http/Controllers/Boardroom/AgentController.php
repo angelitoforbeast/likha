@@ -302,7 +302,10 @@ class AgentController extends Controller
         $request->merge(['handle' => strtoupper(trim((string) $request->input('handle')))]);
 
         return $request->validate([
-            'handle'       => ['required', 'string', 'max:40', 'regex:/^[A-Z][A-Z0-9_\-]*$/', Rule::unique('br_agents', 'handle')->ignore($agent?->id)],
+            'handle'       => ['required', 'string', 'max:40', 'regex:/^[A-Z][A-Z0-9_\-]*$/', function (string $a, mixed $v, \Closure $fail) use ($agent) {
+                // Spec 415: a handle is unique in the company (Agent's company scope); another company may use the same one.
+                if (Agent::where('handle', $v)->when($agent, fn ($q) => $q->whereKeyNot($agent->id))->exists()) $fail('The handle has already been taken.');
+            }],
             'display_name' => ['required', 'string', 'max:120'],
             'role_type'    => ['required', Rule::in(Agent::ROLE_TYPES)],
             'description'  => ['nullable', 'string', 'max:2000'],

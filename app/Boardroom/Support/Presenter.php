@@ -107,7 +107,7 @@ class Presenter
         if (! $members) {
             // Draft pa: ipakita ang kasalukuyang membership.
             $ids = \DB::table('br_meeting_agents')->where('meeting_id', $m->id)->orderBy('sort_order')->pluck('agent_id');
-            foreach (Agent::whereIn('id', $ids)->get() as $a) {
+            foreach (Agent::withoutGlobalScope('company')->whereIn('id', $ids)->get() as $a) { // spec 415: the members of a meeting already checked
                 $row = [
                     'agent_id' => $a->id, 'handle' => $a->handle, 'display_name' => $a->display_name, 'role_type' => $a->role_type,
                     'provider' => $a->provider, 'model' => $a->model, 'settings' => (object) ($a->settings ?: []),

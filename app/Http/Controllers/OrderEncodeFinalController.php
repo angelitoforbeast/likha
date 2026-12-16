@@ -68,8 +68,10 @@ class OrderEncodeFinalController extends Controller
         $sort = in_array($request->query('sort'), self::SORTS, true) ? $request->query('sort') : 'page';
         $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
 
-        // Spec 368b: the orders of the user's company's pages.
-        $scope = fn () => \App\Support\Company::scope(OrderEncode::whereIn('mode', [ImportShadow::MODE, 'shadow']), 'page')->whereNotNull('macro_output_id');
+        // Spec 368b: the orders of the user's company's pages; spec 415: of its team's pages when the company's "page access
+        // follows the org chart" switch is on.
+        $team = \App\Support\OrgChart\TeamScope::byChart();
+        $scope = fn () => \App\Support\OrgChart\TeamScope::narrow(\App\Support\Company::scope(OrderEncode::whereIn('mode', [ImportShadow::MODE, 'shadow']), 'page'), 'page', $team)->whereNotNull('macro_output_id');
         $base = $scope()->where('created_at', '>=', $from->copy()->startOfDay())->where('created_at', '<=', $to->copy()->endOfDay())
             ->when($page !== '', fn ($q) => $q->where('page', $page));
 
@@ -136,7 +138,7 @@ class OrderEncodeFinalController extends Controller
                 'skipped_cap' => $shadow->skippedToday()['cap'], 'skipped_pages' => $shadow->skippedToday()['pages'], 'cost' => $t['cost'],
                 'can_edit' => \App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()), 'rules' => app(Settings::class)->rules(), 'duplicate_hold' => app(Settings::class)->duplicateHold(),
                 'spot_astra' => app(Settings::class)->spotAstra(), 'address_sequence' => app(Settings::class)->addressSequence(), 'order_channels' => \App\Services\OrderEncode\OrderChannels::text(),
-                'sequences' => \Illuminate\Support\Facades\Schema::hasTable('chatbot_sequences') ? \App\Models\ChatbotSequence::orderBy('name')->get(['id', 'name', 'active']) : collect(),
+                'sequences' => \Illuminate\Support\Facades\Schema::hasTable('chatbot_sequences') ? \App\Models\ChatbotSequence::ofCompany()->orderBy('name')->get(['id', 'name', 'active']) : collect(),
             ],
             'ruleHolds' => $ruleHolds,
             'filters' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'page' => $page, 'sort' => $sort, 'dir' => $dir],
@@ -157,7 +159,9 @@ class OrderEncodeFinalController extends Controller
             'spot_astra' => ['nullable', 'in:on,off'],
             'duplicate_hold' => ['nullable', 'in:on,off'],
             // ang sequence ng tanong sa address: dapat totoong sequence; blangko = walang tanong
-            'address_sequence' => ['nullable', 'integer', 'exists:chatbot_sequences,id'],
+            'address_sequence' => ['nullable', 'integer', function (string $a, mixed $v, \Closure $fail) { // spec 415: one of the company's sequences
+                if ($v !== null && !\App\Models\ChatbotSequence::visible((int) $v)) $fail('The selected address sequence is invalid.');
+            }],
         ]);
         \App\Models\AppSetting::set(ImportShadow::SWITCH, $data['switch']);
         \App\Models\AppSetting::set(ImportShadow::CAP, (string) $data['cap']);

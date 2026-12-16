@@ -8,7 +8,7 @@ use Google\Service\Sheets\ValueRange;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Ang Google Sheet append ng chatbot, gamit ang umiiral na Google client ng Likha (storage/app/credentials.json, gaya
+ * Ang Google Sheet append ng chatbot, gamit ang Google credential ng company (GoogleSheetsAuth, spec 416; gaya
  * ng BotcakePsidSheet). Hiwalay para mapalitan ng fake sa tests: walang tawag sa Google mula sa test.
  */
 class ChatbotSheet
@@ -34,7 +34,7 @@ class ChatbotSheet
         $client = new GoogleClient();
         $client->setApplicationName('Likha Chatbot');
         $client->setScopes([Sheets::SPREADSHEETS]);
-        $client->setAuthConfig(storage_path('app/credentials.json'));
+        \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
         $client->setAccessType('offline');
 
         return $this->service = new Sheets($client);
@@ -48,7 +48,7 @@ class ChatbotSheet
         $client = new GoogleClient();
         $client->setApplicationName('Likha Chatbot');
         $client->setScopes([Sheets::SPREADSHEETS]);
-        $client->setAuthConfig(storage_path('app/credentials.json'));
+        \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
         $client->setAccessType('offline');
         $client->setHttpClient(new \GuzzleHttp\Client(['base_uri' => $client->getConfig('base_path'), 'timeout' => self::CALL_TIMEOUT, 'connect_timeout' => self::CONNECT_TIMEOUT, 'allow_redirects' => false, 'http_errors' => false]));
 

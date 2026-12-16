@@ -79,8 +79,9 @@ return [
             => 'by design: the unmapped Pancake page ids (no pancake_id row, so no page name to scope on); spec 382 keeps each company to its own in PHP (PancakeIdAutoMapper::companyOf), an id of no company to the default company only (proof: L28PancakeTest, 382 UnmappedPerCompanyTest)',
         '/^\s?CREATE TEMPORARY TABLE _jnt_agg AS SELECT/'
             => 'safe: _jnt_agg takes its waybills from the already scoped temp table of summary/overall/data',
-        // Boardroom: no company key (known, follow-up). br_agents is a mapped table (matched by handle across companies).
-        '/from "br_(agents|groups|group_agents|credentials)"/'
-            => 'known: no company key (br_agents mapped by handle; br_groups, br_group_agents, br_credentials), follow-up',
+        // Boardroom: spec 415 gave br_agents and br_groups their company (host_scope, read through the model scope). The link and
+        // key rows have no company column: they are read by the ids of the company's agents and groups only.
+        '/from "br_(group_agents|credentials)"/'
+            => 'by row (415): read by the ids of the company\'s own agents and groups (br_agents, br_groups carry host_scope)',
     ],
 ];

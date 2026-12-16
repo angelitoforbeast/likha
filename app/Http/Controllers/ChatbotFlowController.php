@@ -199,7 +199,7 @@ class ChatbotFlowController extends Controller
             'variables' => $this->variables($groups = $this->variableGroups($flow)), 'variable_groups' => $groups, 'rules' => FlowGraph::RULES, 'pages' => $this->pagesUsing($flow->id),
             // Para sa step na Sequence (wala pang table = walang listahan).
             'sequences' => \Illuminate\Support\Facades\Schema::hasTable('chatbot_sequences')
-                ? \App\Models\ChatbotSequence::orderBy('name')->limit(500)->get(['id', 'name'])->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->all() : [],
+                ? \App\Models\ChatbotSequence::ofCompany()->orderBy('name')->limit(500)->get(['id', 'name'])->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->all() : [],
             // Para sa step na Webhook (spec 321): ang pangalan at format lang, hindi ang URL o ang key.
             'webhooks' => app(\App\Services\Chatbot\WebhookDestinations::class)->forEditor(),
             // Para sa mga table step (spec 355): ang id, pangalan, uri at mga pangalan ng column lang (walang link, key o sheet).

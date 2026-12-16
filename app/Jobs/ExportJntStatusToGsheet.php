@@ -48,7 +48,7 @@ class ExportJntStatusToGsheet implements ShouldQueue
         $client = new GoogleClient();
         $client->setApplicationName('Laravel JNT Export');
         $client->setScopes([Sheets::SPREADSHEETS]);
-        $client->setAuthConfig(storage_path('app/credentials.json'));
+        \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
         $client->setAccessType('offline');
 
         $service = new Sheets($client);

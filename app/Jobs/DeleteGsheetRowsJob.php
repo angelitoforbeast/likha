@@ -206,7 +206,7 @@ class DeleteGsheetRowsJob implements ShouldQueue
         $client = new Google_Client();
         $client->setApplicationName('Laravel GSheet');
         $client->addScope(Google_Service_Sheets::SPREADSHEETS);
-        $client->setAuthConfig(storage_path('app/credentials.json'));
+        \App\Support\GoogleSheetsAuth::configure($client); // spec 416: the company's own credential, else the server's
         $client->setAccessType('offline');
         return new Google_Service_Sheets($client);
     }
