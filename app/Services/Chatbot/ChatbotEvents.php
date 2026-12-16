@@ -100,8 +100,9 @@ class ChatbotEvents
      * Amendment 401-1: every statement on chatbot_events carries the company filter (no unscoped lookup). The walk starts
      * at the company's saved position of today, else at chatbot.events_prune.start (default 2025-01-01: the table was
      * created by spec 074 in October 2026 and created_at is always the time of the write, so no row is older). A window
-     * with no row of the company, read fast (under grow_below_ms), doubles the next window up to max_window_minutes (one
-     * day), so the empty months before the first row cost a few dozen probes; a window with rows, or a slow one (many rows
+     * with no row of the company, read fast (under grow_below_ms), doubles the next window up to max_window_minutes (60:
+     * about an hour of created_at, ~210k rows at most), so the empty months before the first row cost one probe an hour;
+     * a window with rows, or a slow one (many rows
      * of another company or kept rows), sets it back to window_minutes. So a batch reads at most one window of created_at,
      * and only a window after a fast empty one is twice as wide.
      */
@@ -109,7 +110,7 @@ class ChatbotEvents
     {
         $batch = max(1, (int) config('chatbot.events_prune.batch', 5000));
         $base = max(1, (int) config('chatbot.events_prune.window_minutes', 10));
-        $max = max($base, (int) config('chatbot.events_prune.max_window_minutes', 1440));
+        $max = max($base, (int) config('chatbot.events_prune.max_window_minutes', 60));
         $fastMs = max(0, (int) config('chatbot.events_prune.grow_below_ms', 250));
         $cutoff = now()->subDays(self::KEEP_DAYS)->format('Y-m-d H:i:s');
         $day = now('Asia/Manila')->toDateString();

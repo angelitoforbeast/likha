@@ -151,20 +151,20 @@ class ChatbotEventsPruneByDateTest extends ChatblastTestCase
             $this->assertStringContainsString('indexed by chatbot_events_created_at_index', $q['query']);
             $this->assertStringContainsString('"created_at" >= ? and "created_at" < ?', $q['query']);
             $this->assertStringContainsString('order by "created_at" asc, "id" asc limit 2', $q['query']);
-            // The window: at most max_window_minutes (one day) wide and never past the cutoff.
+            // The window: at most max_window_minutes (60) wide and never past the cutoff.
             [$from, $to] = array_values(array_filter($q['bindings'], fn ($b) => is_string($b) && preg_match('/^\d{4}-\d\d-\d\d /', $b)));
             $windows[] = strtotime($to) - strtotime($from);
-            $this->assertLessThanOrEqual(86400, end($windows));
+            $this->assertLessThanOrEqual(3600, end($windows));
             $this->assertLessThanOrEqual('2026-10-21 12:00:00', $to);
         }
         foreach (array_column(DB::getQueryLog(), 'query') as $sql) {
             if (str_contains($sql, 'chatbot_events')) $this->assertStringNotContainsString('order by "id"', $sql);
         }
-        // Each pass starts at the start date (2025-01-01) and the empty months grow the window to a day: about one probe a
-        // day of the 22 months to the cutoff per company, not one per 10 minutes (~95,000).
+        // Each pass starts at the start date (2025-01-01) and the empty months grow the window to an hour (the 60-minute
+        // cap): about one probe an hour of the 22 months to the cutoff per company (~16,000), not one per 10 minutes (~95,000).
         $this->assertContains('2025-01-01 00:00:00', $batches[0]['bindings']);
-        $this->assertContains(86400, $windows);
-        $this->assertLessThan(2 * 800, count($batches));
+        $this->assertContains(3600, $windows);
+        $this->assertLessThan(2 * 16500, count($batches));
     }
 
     /** Amendment 401-1: with two companies, every prune statement on chatbot_events carries the company filter. */
