@@ -25,4 +25,26 @@ final class PageQuery
             throw $e;
         }
     }
+
+    /**
+     * Spec 410: the first column of every row, as integers (ids), under the same limit. The rows are read one at a time
+     * (cursor), so a long list of ids costs one integer each, not one object per row.
+     *
+     * @return list<int>
+     */
+    public static function ids($query, int $ms = self::LIMIT_MS): array
+    {
+        $base = method_exists($query, 'toBase') ? $query->toBase() : $query;
+        $out = [];
+        try {
+            foreach (DB::connection($base->getConnection()->getName())->cursor(ReplyRows::limited($base->toSql(), $ms), $base->getBindings()) as $row) {
+                $out[] = (int) current((array) $row);
+            }
+        } catch (QueryException $e) {
+            if (in_array((int) ($e->errorInfo[1] ?? 0), ReplyRows::TIMEOUT_CODES, true)) throw new PageRefused('too_slow');
+            throw $e;
+        }
+
+        return $out;
+    }
 }
