@@ -11,7 +11,19 @@
     .p-scroll { overflow-x:auto; }
     .p-table { width:100%; border-collapse:collapse; font-size:12.5px; }
     .p-table th { background:#f8fafc; color:#475569; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; padding:8px 12px; text-align:left; border-bottom:2px solid #e2e8f0; white-space:nowrap; }
-    .p-table td { padding:9px 12px; border-bottom:1px solid #f1f5f9; vertical-align:top; overflow-wrap:anywhere; }
+    .p-table td { padding:9px 12px; border-bottom:1px solid #f1f5f9; vertical-align:top; overflow-wrap:break-word; }
+    /* Phones: each row becomes a card of label and value, so Approve and Reject stay on screen. */
+    @media (max-width: 640px) {
+      .p-table thead { display:none; }
+      .p-table tr { display:block; padding:8px 0; border-bottom:1px solid #e2e8f0; }
+      .p-table td { display:grid; grid-template-columns:104px minmax(0,1fr); gap:8px; border:0; padding:4px 16px; }
+      .p-table td::before { content:attr(data-label); color:#64748b; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.03em; padding-top:1px; }
+      .p-table td.p-blank { display:none; }
+      .p-table td > .p-pill { justify-self:start; }
+      .p-table td[data-label=""] { grid-template-columns:minmax(0,1fr); padding-top:8px; }
+      .p-table td[data-label=""]::before { display:none; }
+      .p-actions { min-width:0; }
+    }
     .p-logo { width:36px; height:36px; object-fit:contain; border:1px solid #e5e7eb; border-radius:6px; }
     .p-btn { display:inline-flex; align-items:center; border:0; border-radius:6px; padding:6px 11px; font-size:12px; font-weight:600; cursor:pointer; }
     .p-ok { background:#16a34a; color:#fff; } .p-no { background:#fff; color:#b91c1c; border:1px solid #fecaca; } .p-light { background:#f1f5f9; color:#334155; }
@@ -46,13 +58,13 @@
           <tbody>
           @foreach ($pending as $r)
             <tr>
-              <td>@if (!empty($r['logo']))<img class="p-logo" src="{{ url('/platform/companies/' . $r['id'] . '/logo') }}" alt="Logo">@endif</td>
-              <td><strong>{{ $r['name'] }}</strong>@if (!empty($r['profile']))<div class="p-note">{{ $r['profile'] }}</div>@endif</td>
-              <td>{{ $r['gmail'] }}</td>
-              <td>{{ $industry($r) ?: 'Not set' }}</td>
-              <td>{{ $types[$r['business_type']] ?? 'Orders' }}</td>
-              <td>{{ $when($r['created_at'] ?? null) }}</td>
-              <td>
+              <td data-label="Logo" class="{{ empty($r['logo']) ? 'p-blank' : '' }}">@if (!empty($r['logo']))<img class="p-logo" src="{{ url('/platform/companies/' . $r['id'] . '/logo') }}" alt="Logo">@endif</td>
+              <td data-label="Company"><div><strong>{{ $r['name'] }}</strong>@if (!empty($r['profile']))<div class="p-note">{{ $r['profile'] }}</div>@endif</div></td>
+              <td data-label="Gmail">{{ $r['gmail'] }}</td>
+              <td data-label="Industry">{{ $industry($r) ?: 'Not set' }}</td>
+              <td data-label="Business type">{{ $types[$r['business_type']] ?? 'Orders' }}</td>
+              <td data-label="Sent">{{ $when($r['created_at'] ?? null) }}</td>
+              <td data-label="">
                 <div class="p-actions">
                   <form method="POST" action="{{ url('/platform/companies/' . $r['id'] . '/approve') }}" onsubmit="return confirm('Approve this company?');">@csrf<button class="p-btn p-ok" type="submit">Approve</button></form>
                   <form method="POST" action="{{ url('/platform/companies/' . $r['id'] . '/reject') }}">@csrf
@@ -75,12 +87,12 @@
         <tbody>
         @foreach ($companies as $c)
           <tr>
-            <td><strong>{{ $c['name'] }}</strong></td>
-            <td>{{ $c['slug'] }}</td>
-            <td><span class="p-pill {{ $c['active'] ? 'p-active' : 'p-inactive' }}">{{ $c['active'] ? 'Active' : 'Inactive' }}</span></td>
-            <td>{{ \App\Support\CompanyProfile::industryLabel($c['industry'], \App\Support\CompanyProfile::industryOther($c['slug'])) ?: 'Not set' }}</td>
-            <td>{{ $types[$c['business_type']] ?? 'Orders' }}</td>
-            <td>{{ $c['owner_user_id'] ? '#' . $c['owner_user_id'] : 'None' }}</td>
+            <td data-label="Company"><strong>{{ $c['name'] }}</strong></td>
+            <td data-label="Key">{{ $c['slug'] }}</td>
+            <td data-label="State"><span class="p-pill {{ $c['active'] ? 'p-active' : 'p-inactive' }}">{{ $c['active'] ? 'Active' : 'Inactive' }}</span></td>
+            <td data-label="Industry">{{ \App\Support\CompanyProfile::industryLabel($c['industry'], \App\Support\CompanyProfile::industryOther($c['slug'])) ?: 'Not set' }}</td>
+            <td data-label="Business type">{{ $types[$c['business_type']] ?? 'Orders' }}</td>
+            <td data-label="Owner account">{{ $c['owner_user_id'] ? '#' . $c['owner_user_id'] : 'None' }}</td>
           </tr>
         @endforeach
         </tbody>
@@ -95,10 +107,10 @@
         <tbody>
         @foreach ($decided as $r)
           <tr>
-            <td>{{ $r['name'] }}</td><td>{{ $r['gmail'] }}</td>
-            <td><span class="p-pill p-{{ $r['status'] }}">{{ ucfirst($r['status']) }}</span></td>
-            <td>{{ $when($r['decided_at'] ?? null) }}</td>
-            <td><span class="p-note" style="color:#334155">{{ $r['reason'] ?? '' }}</span></td>
+            <td data-label="Company">{{ $r['name'] }}</td><td data-label="Gmail">{{ $r['gmail'] }}</td>
+            <td data-label="State"><span class="p-pill p-{{ $r['status'] }}">{{ ucfirst($r['status']) }}</span></td>
+            <td data-label="Decided">{{ $when($r['decided_at'] ?? null) }}</td>
+            <td data-label="Reason"><span class="p-note" style="color:#334155">{{ $r['reason'] ?? '' }}</span></td>
           </tr>
         @endforeach
         </tbody>
@@ -113,9 +125,9 @@
         <tbody>
         @foreach ($admins as $a)
           <tr>
-            <td>{{ $a['name'] }}@if ($a['id'] === $me) <span class="p-note">(you)</span>@endif</td>
-            <td>{{ $a['email'] }}</td>
-            <td>@if (count($admins) > 1)<form method="POST" action="{{ url('/platform/companies/admins/' . $a['id'] . '/remove') }}" onsubmit="return confirm('Remove this platform admin?');">@csrf<button class="p-btn p-light" type="submit">Remove</button></form>@endif</td>
+            <td data-label="Name"><div>{{ $a['name'] }}@if ($a['id'] === $me) <span class="p-note">(you)</span>@endif</div></td>
+            <td data-label="Email">{{ $a['email'] }}</td>
+            <td data-label="" class="{{ count($admins) > 1 ? '' : 'p-blank' }}">@if (count($admins) > 1)<form method="POST" action="{{ url('/platform/companies/admins/' . $a['id'] . '/remove') }}" onsubmit="return confirm('Remove this platform admin?');">@csrf<button class="p-btn p-light" type="submit">Remove</button></form>@endif</td>
           </tr>
         @endforeach
         </tbody>
