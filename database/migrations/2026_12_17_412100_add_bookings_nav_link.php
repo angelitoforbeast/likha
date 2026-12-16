@@ -1,0 +1,53 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Spec 412: nav link "Bookings" -> /bookings, visible to the CEO (and so the Owner); every other role found in
+ * nav_link_role_visibility, plus the standard ones, gets a hidden row, so the CEO turns it on per role in
+ * /owner/nav-settings (that is also what opens the page: NavAccess). Only an Appointments company shows it (NavMenu).
+ * When nav_links has a section column, the link goes in "Chat". Idempotent; down() removes the link and its rows.
+ */
+return new class extends Migration
+{
+    private const KEY = 'bookings';
+
+    private const ROLES = ['CEO', 'Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'];
+
+    public function up(): void
+    {
+        if (!Schema::hasTable('nav_links') || !Schema::hasTable('nav_link_role_visibility')) return;
+        if (DB::table('nav_links')->where('key', self::KEY)->exists()) return;
+
+        $now = now();
+        $row = [
+            'key' => self::KEY,
+            'label' => 'Bookings',
+            'route_url' => '/bookings',
+            'icon' => 'fa-solid fa-calendar-check',
+            'active_pattern' => 'bookings*',
+            'sort_order' => (int) DB::table('nav_links')->max('sort_order') + 1,
+            'is_active' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ];
+        if (Schema::hasColumn('nav_links', 'section')) $row['section'] = 'Chat';
+        $id = DB::table('nav_links')->insertGetId($row);
+
+        $roles = DB::table('nav_link_role_visibility')->distinct()->pluck('role')->map(fn ($r) => trim((string) $r))->filter()->merge(self::ROLES)->unique()->values();
+        DB::table('nav_link_role_visibility')->insert($roles->map(fn ($role) => [
+            'nav_link_id' => $id, 'role' => $role, 'is_visible' => $role === 'CEO', 'created_at' => $now, 'updated_at' => $now,
+        ])->all());
+    }
+
+    public function down(): void
+    {
+        if (!Schema::hasTable('nav_links')) return;
+        $link = DB::table('nav_links')->where('key', self::KEY)->first();
+        if (!$link) return;
+        DB::table('nav_link_role_visibility')->where('nav_link_id', $link->id)->delete();
+        DB::table('nav_links')->where('id', $link->id)->delete();
+    }
+};
