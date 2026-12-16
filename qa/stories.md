@@ -7295,3 +7295,19 @@ Spec `docs/specs/400-mapping-save.md`. Result `docs/specs/400-mapping-save.resul
 | S-400.4 | edge | One company on the server: any page saves as before, message unchanged, no statement names `macro_output` or `host_scope` | `test_S_400_4_one_company_saves_as_before_with_no_order_lookup` | 2026-12-16 pass |
 | S-400.5 | security | An account id of another company anywhere in the form: 404 and nothing saved (also the pages before it) | `test_S_400_5_an_account_of_another_company_is_refused_and_nothing_saves` | 2026-12-16 pass |
 | S-400.6 | security | Amendment 400-1 (the production case): Shop L is tagged to likha and has two old orders tagged incepxion. Not listed on incepxion's mapping page; a hand-posted save or clear for it is skipped ("1 page was skipped"), incepxion's other pages save, likha's mapping untouched and still listed for likha | `test_S_400_6_a_page_tagged_to_another_company_with_old_orders_of_this_company_is_not_listed_or_saved` | 2026-12-16 pass |
+
+## Slice 402 – Chatblast checks on botcake_messages use an index
+
+Spec `docs/specs/402-botcake-messages-speed.md`. Result `docs/specs/402-botcake-messages-speed.result.md`. Tests in `tests/Feature/Chatblast/BotcakeKindStatusIndexTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-402.1 | happy | Rows of both companies (every kind, status, test flag, page spelling, an empty page, a page of no company; 1,100 more interleaved): for each company, the pair reads hand over exactly the ids of the old single query, each once, past the 500 chunk | `test_S_402_1_each_company_gets_the_same_rows_as_before` | 2026-12-16 pass |
+| S-402.1 | edge | One active company, and one company (no company rows): the same ids as the old query | `test_S_402_1_one_active_company_and_one_company_get_the_same_rows_as_before` | 2026-12-16 pass |
+| S-402.1 | security | A build as likha skips its own stale row, leaves incepxion's row of the same kind and never reads a test row | `test_S_402_1_the_build_skips_only_the_company_s_own_stale_rows` | 2026-12-16 pass |
+| S-402.2 | happy | The read is `kind = ? and status = ? and is_test = ?` then the company filter, no function on those columns; a build logs one pair read per status for skipStale and the On Delivery check, none of the old shape | `test_S_402_2_kind_and_status_lead_and_the_company_filter_only_follows` | 2026-12-16 pass |
+| S-402.2 | edge | MySQL: FORCE INDEX only when the index exists; SQLite: never | `test_S_402_2_mysql_names_the_index_only_when_it_exists` | 2026-12-16 pass |
+| S-402.2 | happy | SQLite's plan of a chunk read uses the index on all three columns with no sort | `test_S_402_2_the_pair_read_uses_the_index_in_id_order` | 2026-12-16 pass |
+| S-402.3 | happy | The migration is `ALGORITHM=INPLACE LOCK=NONE` with a 5 s lock wait, reruns safely, skips the same columns under another name, `down()` drops only its own | `test_S_402_3_the_index_builds_online_and_reruns_safely` | 2026-12-16 pass |
+| S-402.3 | edge | It is in `database/migrations/later/` (run by `migrate --path`), not the plain folder | `test_S_402_3_the_index_is_not_in_the_plain_migrate_folder` | 2026-12-16 pass |
+| S-402.4 | happy | The Chatblast and Botcake folders, CompanyScanTest and the 368c S2 / 368b A chatblast tests pass (the Chatblast folder's speed-screen failures pass file by file, see the result) | see the result | 2026-12-16 pass |

@@ -580,8 +580,8 @@ class Chatblast
         $this->strictScan = JntAutoTrackSync::active();
         $onDelivery = $all->where('requires_on_delivery', true)->pluck('kind')->all();
         if ($onDelivery) {
-            Company::scope(BotcakeMessage::whereIn('kind', $onDelivery), 'page_name')->where('is_test', false)->whereIn('status', array_diff(self::UNSENT, ['skipped']))
-                ->select('id', 'waybill')->chunkById(500, function ($rows) use (&$out) {
+            // Spec 402: one (kind, status) at a time on the (kind, status, is_test) index, not the whole table.
+            $this->eachUnsent($onDelivery, array_diff(self::UNSENT, ['skipped']), ['id', 'waybill'], function ($rows) use (&$out) {
                     $scans = $this->scans($rows->pluck('waybill')->all());
                     foreach ($rows as $row) {
                         $scan = $scans[$row->waybill] ?? null;
@@ -741,8 +741,9 @@ class Chatblast
         // pinapadalhan, kahit In Transit pa sa J&T (ang lumang row ay may pinakamatagal nang hindi na-track na status).
         $since = now('Asia/Manila')->subDays($c->window_days)->toDateString();
         // Spec 368c (#4): the current company's pages only (another company may have a sequence of the same kind).
-        Company::scope(BotcakeMessage::where('kind', $c->kind), 'page_name')->where('is_test', false)->whereIn('status', array_diff(self::UNSENT, ['skipped']))
-            ->select('id', 'waybill', 'page_name', 'status', 'macro_output_id', 'created_at')->chunkById(500, function ($rows) use (&$skipped, $c, $since) {
+        // Spec 402: one status at a time on the (kind, status, is_test) index, not the whole table.
+        $this->eachUnsent([$c->kind], array_diff(self::UNSENT, ['skipped']), ['id', 'waybill', 'page_name', 'status', 'macro_output_id', 'created_at'],
+            function ($rows) use (&$skipped, $c, $since) {
                 $now = $this->currentStatuses($rows->pluck('waybill')->unique()->values()->all());
                 $orderDates = DB::table('macro_output')->whereIn('id', $rows->pluck('macro_output_id')->filter()->unique()->values()->all())->pluck('ts_date', 'id');
                 $valid = [];
@@ -772,6 +773,46 @@ class Chatblast
             });
 
         return $skipped;
+    }
+
+    /** Spec 402: the index eachUnsent() reads (migration later/2026_12_16_402000). */
+    public const KIND_STATUS_INDEX = 'botcake_messages_kind_status_test_index';
+
+    /** Whether KIND_STATUS_INDEX exists on this MySQL database (null: not looked up yet). */
+    private ?bool $kindStatusIndex = null;
+
+    /**
+     * Spec 402: the current company's non-test rows of $kinds whose status is one of $statuses, in chunks of 500 by id,
+     * read one (kind, status) pair at a time. Together they are the rows of the one query of before (kind IN, status IN,
+     * is_test = 0, the company filter), each row once: the callers only move a row to 'skipped', which is not asked for.
+     *
+     * Each pair is kind = ? AND status = ? AND is_test = 0 (the company filter after them, on those rows only): on MySQL the
+     * (kind, status, is_test) index gives its rows already in id order (InnoDB keeps id at the end of every entry), so each
+     * chunk reads its 500 entries, with no sort and no pass over the table. FORCE INDEX: with ORDER BY id LIMIT 500 MySQL
+     * otherwise walked the primary key over all ~2M rows looking for 500 matches (~600 s).
+     */
+    public function eachUnsent(array $kinds, array $statuses, array $columns, callable $fn): void
+    {
+        foreach (array_values(array_unique($kinds)) as $kind) {
+            foreach (array_values(array_unique($statuses)) as $status) {
+                $this->unsentOf($kind, $status)->select($columns)->chunkById(500, $fn);
+            }
+        }
+    }
+
+    /** Spec 402: one pair of eachUnsent(): kind and status first (the index), then is_test, then the company filter. */
+    public function unsentOf(string $kind, string $status): \Illuminate\Database\Eloquent\Builder
+    {
+        return Company::scope($this->byKindStatus(BotcakeMessage::where('kind', $kind)->where('status', $status)->where('is_test', false)), 'page_name');
+    }
+
+    /** FORCE INDEX (KIND_STATUS_INDEX) on MySQL when the index exists; any other database, or no index: as it is. */
+    public function byKindStatus($q)
+    {
+        if (!in_array($q->getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) return $q;
+        $this->kindStatusIndex ??= collect($q->getConnection()->getSchemaBuilder()->getIndexes((new BotcakeMessage)->getTable()))->contains(fn ($i) => strtolower((string) $i['name']) === self::KIND_STATUS_INDEX);
+
+        return $this->kindStatusIndex ? $q->forceIndex(self::KIND_STATUS_INDEX) : $q;
     }
 
     /**
