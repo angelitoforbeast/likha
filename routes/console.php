@@ -221,11 +221,15 @@ Schedule::command('jnt:prune-labels')
     ->dailyAt('04:30')
     ->withoutOverlapping(30);
 
-// Mga chat ng customer mula sa Botcake (/api/botcake/chat): 90 araw lang ang itinatago.
+// Mga chat ng customer mula sa Botcake (/api/botcake/chat): 90 araw lang ang itinatago (isang beses kada araw), at ang
+// chatbot_events: 30 araw. Spec 401: kada oras sa :35 (wala sa :10/:15/:20 ng ibang hourly), hanggang 10 minuto kada
+// takbo (chatbot.events_prune.budget_seconds), sa background; ang susunod na takbo ang nagtutuloy. Ang mutex ay 60
+// minuto: ang takbong nag-crash ay hindi haharang nang lampas isang oras.
 Schedule::command('botcake:prune-chats')
     ->timezone('Asia/Manila')
-    ->dailyAt('04:25')
-    ->withoutOverlapping();
+    ->hourlyAt(35)
+    ->withoutOverlapping(60)
+    ->runInBackground();
 
 // Botcake PSID sheet import: manual na lang (button o botcake:psid-import), dahil galing na sa chats at Botcake API ang PSID.
 

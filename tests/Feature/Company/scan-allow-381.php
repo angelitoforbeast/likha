@@ -27,7 +27,6 @@ return [
     'app/Console/Commands/AstraDryRun.php::handle@night_run_steps' => 'SAFE-GLOBAL: server-wide guard: any company\'s running Astra step blocks the dry run (commented intent)',
     'app/Console/Commands/AstraReplayAddressRules.php::report@ai_checker_logs' => 'SAFE-ROW: by log ids from the step\'s night rows',
     'app/Console/Commands/AstraReplayAddressRules.php::report@macro_output' => 'SAFE-ROW: by macro_output ids from the step\'s night rows',
-    'app/Console/Commands/AutoChatblast.php::handle@BotcakeChat' => 'SAFE-WRITE: BotcakeChat::pruneDaily: 90-day retention delete, by age for the whole server',
     'app/Console/Commands/BackfillAdCreatedDay.php::handle@ad_catalog' => 'SAFE-WRITE: update by ad_id taken from the Company::scope\'d catalog rows (L54); created day is a fact of the ad',
     'app/Console/Commands/BackfillBotcakePsidPageId.php::fill@PageSetting' => 'SAFE-ROW: every botcake.page_id row, then filtered by Company::ofPage(...) === $co in PHP (L53)',
     'app/Console/Commands/BackfillBotcakePsidPageId.php::fill@botcake_psids' => 'SAFE-WRITE: update by ids from the Company::scope\'d select (L65)',

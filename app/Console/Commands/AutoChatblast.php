@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Models\BotcakeChat;
 use App\Models\BotcakeMessage;
 use App\Models\ChatblastCampaign;
 use App\Services\Chatblast;
@@ -31,12 +30,7 @@ class AutoChatblast extends Command
 
     public function handle(Chatblast $chatblast, ChatblastSender $sender, ChatblastSchedule $schedule): int
     {
-        // Ang 90 araw ng botcake_chats, isang beses kada araw: may server (Incepxion) na chatblast:auto lang ang nasa cron.
-        try {
-            BotcakeChat::pruneDaily();
-        } catch (\Throwable $e) {
-            report($e);
-        }
+        // Spec 401: walang prune dito (ang padala ay hindi naghihintay sa likod nito); botcake:prune-chats na, kada oras.
 
         // Ang kusang J&T track-sync: may server (Incepxion) na chatblast:auto lang ang nasa cron. Sinisimulan sa background
         // (hanggang 40 minuto ito, hindi dapat maantala ang padala); ang command ang kumukuha ng oras, kaya ang kasabay na

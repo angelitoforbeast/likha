@@ -212,6 +212,7 @@ return [
     'app/Services/Chatbot/PageContentCheck.php::videos' => 'by row: the ad videos written for one page (gpt_ad_generations.page_filter of that page)',
     // Spec 377 (Promo (AI) column): the page's ads are read once per company in PromoStages::activeAds (Company::scope).
     'app/Services/Chatbot/PromoAi.php::analyse' => 'by row: one cached AI answer by its content key (kind promo, stage text hash), written with the page\'s name',
+    'app/Services/Chatbot/ChatbotEvents.php::nextAt' => 'by row (spec 401): MIN(created_at) at or after a date, a date bound only (one seek on the created_at index, no row returned); every row the prune reads or deletes is in the batch select of prunePass, through Company::scope',
     'app/Services/Chatbot/RealSendTime.php::firstConfirmed' => 'shared (spec 372u): MIN(sent_at) of the first Forbeast send_status, one global date the same for every company; only a lower bound for the scoped pending/unconfirmed reads; the scope defeated the MIN() index seek',
     'app/Services/Chatbot/PageTransfers.php::activate' => 'by row: one page of the signed Forbeast transfer call (its Meta page id); no list across pages',
     'app/Services/Chatbot/PageTransfers.php::exportFields' => 'by row: one page of the signed Forbeast transfer call (its Meta page id); no list across pages',

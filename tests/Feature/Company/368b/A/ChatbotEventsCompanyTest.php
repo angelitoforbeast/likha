@@ -46,7 +46,8 @@ class ChatbotEventsCompanyTest extends ChatblastTestCase
 
         $this->assertSame(2, ChatbotEvents::prune());
 
-        $selects = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => str_starts_with($q, 'select') && str_contains($q, 'from "chatbot_events"')));
+        // Spec 401: the batch selects (the MIN(created_at) seeks read no page and are left out).
+        $selects = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => str_starts_with($q, 'select') && str_contains($q, 'from "chatbot_events"') && str_contains($q, '"type" <>')));
         $this->assertCount(2, $selects, 'one pass per company');
         // Spec 368c D9: two active companies, so the default company keeps its own pages and the rows with no page id.
         $this->assertStringContainsString('("page_id" in (?) or "page_id" is null', $selects[0], 'likha (the default): its own pages and rows with no page');
