@@ -89,13 +89,26 @@ class NotesBuilder
         $found = [];
         $grammar = DB::getQueryGrammar();
         $col = $grammar->wrap('HISTORICAL LOGS');
-        $q = OrderPages::scope(DB::table('macro_output'), 'PAGE')->whereNotNull('HISTORICAL LOGS'); // spec 368c: the company's orders
-        if (Schema::hasColumn('macro_output', 'ts_date')) $q->where('ts_date', '>=', $since->copy()->subDays(self::PAD_DAYS)->toDateString());
-        $q->where(function ($w) use ($col) {
-            foreach (self::FIELDS as $f) $w->orWhereRaw($col . ' LIKE ?', ['%|' . $f . '|%']);
-        });
+        $hasTs = Schema::hasColumn('macro_output', 'ts_date');
+        // Spec 404: the company's orders as OrderPages::scopeParts (each planned as a join on the ts_date range, not
+        // scope()'s two subqueries per order), each part read by id (chunkById: no OFFSET) with only the columns used.
+        foreach (OrderPages::scopeParts(DB::table('macro_output'), 'PAGE') as $q) { // spec 368c: the company's orders
+            $q->whereNotNull('HISTORICAL LOGS');
+            if ($hasTs) $q->where('ts_date', '>=', $since->copy()->subDays(self::PAD_DAYS)->toDateString());
+            $q->where(function ($w) use ($col) {
+                foreach (self::FIELDS as $f) $w->orWhereRaw($col . ' LIKE ?', ['%|' . $f . '|%']);
+            });
+            $this->staffFixRows($q->select(['id', 'HISTORICAL LOGS']), $found, $since); // "id": macro_output_pages has none
+        }
+        ksort($found); // by id over both parts, as the one read by id before (build() keeps this order)
 
-        $q->orderBy('id')->chunk(self::CHUNK, function ($rows) use (&$found, $since) {
+        return $found;
+    }
+
+    /** staffFixes() on the rows of $q (id, HISTORICAL LOGS), by id. @param array<int, array{staff_fix: true}> $found */
+    private function staffFixRows($q, array &$found, Carbon $since): void
+    {
+        $q->chunkById(self::CHUNK, function ($rows) use (&$found, $since): void {
             foreach ($rows as $r) {
                 foreach (preg_split('/\r\n|\n|\r/', (string) $r->{'HISTORICAL LOGS'}) as $line) {
                     $p = explode('|', $line);
@@ -111,8 +124,6 @@ class NotesBuilder
                 }
             }
         });
-
-        return $found;
     }
 
     /** @return array<int, true> */

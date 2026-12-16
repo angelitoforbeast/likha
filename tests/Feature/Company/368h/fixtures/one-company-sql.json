@@ -481,27 +481,27 @@
                 ]
             ],
             [
-                "select DATE(day) AS d, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where LOWER(TRIM(COALESCE(page_name,''))) = ? and DATE(day) BETWEEN ? AND ? group by DATE(day)",
+                "select DATE(day) AS d, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where LOWER(TRIM(COALESCE(page_name,''))) = ? and \"day\" >= ? and \"day\" < ? group by DATE(day)",
                 [
                     "tele 1",
                     "2026-12-01",
-                    "2026-12-01"
+                    "2026-12-02"
                 ]
             ],
             [
-                "select \n                DATE(mo.ts_date) AS d,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed\n             from \"macro_output\" as \"mo\" where LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and DATE(mo.ts_date) BETWEEN ? AND ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                "select \n                DATE(mo.ts_date) AS d,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed\n             from \"macro_output\" as \"mo\" where LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and \"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
                 [
                     "tele 1",
                     "2026-12-01",
-                    "2026-12-01"
+                    "2026-12-02"
                 ]
             ],
             [
-                "select DATE(mo.ts_date) AS d, TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw, COUNT(*) AS hold_orders from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and DATE(mo.ts_date) BETWEEN ? AND ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                "select DATE(mo.ts_date) AS d, TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw, COUNT(*) AS hold_orders from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and \"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
                 [
                     "tele 1",
                     "2026-12-01",
-                    "2026-12-01"
+                    "2026-12-02"
                 ]
             ],
             [
@@ -1380,27 +1380,27 @@
                 ]
             ],
             [
-                "select DATE(day) AS d, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where LOWER(TRIM(COALESCE(page_name,''))) = ? and DATE(day) BETWEEN ? AND ? group by DATE(day)",
+                "select DATE(day) AS d, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where LOWER(TRIM(COALESCE(page_name,''))) = ? and \"day\" >= ? and \"day\" < ? group by DATE(day)",
                 [
                     "tele 1",
                     "2026-12-01",
-                    "2026-12-01"
+                    "2026-12-02"
                 ]
             ],
             [
-                "select \n                DATE(mo.ts_date) AS d,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed\n             from \"macro_output\" as \"mo\" where LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and DATE(mo.ts_date) BETWEEN ? AND ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                "select \n                DATE(mo.ts_date) AS d,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed\n             from \"macro_output\" as \"mo\" where LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and \"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
                 [
                     "tele 1",
                     "2026-12-01",
-                    "2026-12-01"
+                    "2026-12-02"
                 ]
             ],
             [
-                "select DATE(mo.ts_date) AS d, TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw, COUNT(*) AS hold_orders from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and DATE(mo.ts_date) BETWEEN ? AND ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                "select DATE(mo.ts_date) AS d, TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw, COUNT(*) AS hold_orders from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and \"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
                 [
                     "tele 1",
                     "2026-12-01",
-                    "2026-12-01"
+                    "2026-12-02"
                 ]
             ],
             [

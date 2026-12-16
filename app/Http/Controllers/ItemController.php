@@ -120,20 +120,16 @@ class ItemController extends Controller
 
         // HOLD base: macro_output waybills NOT in from_jnts (not yet shipped), hindi cancelled,
         // within range (ts_date) — isang depinisyon sa HoldService (shared ng /item/worklist).
-        $base = app(\App\Services\HoldService::class)->liveHoldQuery($startDate, $endDate);
-
-        if ($q !== '') {
+        // Item + Page hold counts in one pass. Spec 404: the company's orders as parts, counted and added up
+        // (HoldService::liveHoldCounts), not scope()'s two subqueries per order.
+        $search = $q === '' ? null : function ($base) use ($q, $likeOp, $moItem, $moPage) {
             $base->where(function ($w) use ($q, $likeOp, $moItem, $moPage) {
                 $w->whereRaw("$moItem $likeOp ?", ["%{$q}%"])
                   ->orWhereRaw("$moPage $likeOp ?", ["%{$q}%"]);
             });
-        }
-
-        // Item + Page hold counts in one pass.
-        $rows = (clone $base)
-            ->selectRaw("$moItem as item_name, $moPage as page, COUNT(*) as hold_count")
-            ->groupByRaw("$moItem, $moPage")
-            ->get();
+        };
+        $rows = app(\App\Services\HoldService::class)
+            ->liveHoldCounts($startDate, $endDate, [$moItem => 'item_name', $moPage => 'page'], $search);
 
         // Build item → pages tree.
         $items = [];
@@ -264,11 +260,7 @@ class ItemController extends Controller
         if ($start > $end)   [$start, $end] = [$end, $start];
 
         $svc    = app(\App\Services\HoldService::class);
-        $moItem = DB::getDriverName() === 'pgsql' ? 'mo."' . self::MO_ITEM_COL . '"' : 'mo.`' . self::MO_ITEM_COL . '`';
-        $rows   = $svc->liveHoldQuery($start, $end)
-            ->selectRaw("$moItem as item_name, COUNT(*) as hold_count")
-            ->groupByRaw($moItem)
-            ->get();
+        $rows   = $svc->liveHoldByItem($start, $end); // spec 404: the company's orders as parts, counted and added up
         $hold = array_filter($svc->groupUnitsByBaseItem($rows), fn ($i) => $i['units'] > 0);
 
         $counts = array_fill_keys(\App\Services\SourcingClassifier::LISTS, 0);

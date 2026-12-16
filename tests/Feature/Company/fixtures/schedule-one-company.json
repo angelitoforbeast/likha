@@ -505,7 +505,7 @@
             "timezone": "Asia/Manila",
             "mutex": "framework\\schedule-fd5e96929c699316ca3ff4a451607601a1ab2281",
             "overlap": true,
-            "expires": 10,
+            "expires": 30,
             "background": true,
             "one_server": false
         },

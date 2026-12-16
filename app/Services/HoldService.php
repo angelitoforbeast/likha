@@ -27,26 +27,60 @@ class HoldService
      */
     public function unitsByBaseItem(Carbon $start, Carbon $end): array
     {
-        $driver    = DB::getDriverName();
-        $moItemRef = $driver === 'pgsql' ? 'mo."' . self::MO_ITEM_COL . '"' : 'mo.`' . self::MO_ITEM_COL . '`';
-        $moTsCol   = $driver === 'pgsql' ? 'mo."TIMESTAMP"' : 'mo.`TIMESTAMP`';
-        $tsExpr    = $driver === 'pgsql'
-            ? "to_timestamp($moTsCol, 'HH24:MI DD-MM-YYYY')"
-            : "STR_TO_DATE($moTsCol, '%H:%i %d-%m-%Y')";
+        $moItemRef = self::itemRef();
 
-        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368: the company's pages
-            ->leftJoin('from_jnts as fj', 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
-            ->whereNull('fj.' . self::FJ_WAYBILL_COL)                              // not yet in J&T = HELD
-            ->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL") // has waybill
-            ->whereBetween(DB::raw($tsExpr), [
-                $start->copy()->startOfDay()->format('Y-m-d H:i:s'),
-                $end->copy()->endOfDay()->format('Y-m-d H:i:s'),
-            ])
-            ->selectRaw("$moItemRef as item_name, COUNT(*) as hold_count")
-            ->groupByRaw($moItemRef)
+        // Spec 404: the company's orders as OrderPages::rollup (its parts added up), not scope()'s per-order OR of
+        // subqueries. The day range is on mo.ts_date (indexed; the trigger sets it from the date part of TIMESTAMP) as
+        // [first day, last day + 1), as /jnt/hold since spec 380, not on STR_TO_DATE(TIMESTAMP), which read every order.
+        $rows = \App\Services\OrderEncode\OrderPages::rollup(DB::table('macro_output as mo'), 'mo.PAGE', // spec 368: the company's orders
+            fn ($q) => $q
+                ->leftJoin('from_jnts as fj', 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
+                ->whereNull('fj.' . self::FJ_WAYBILL_COL)                              // not yet in J&T = HELD
+                ->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL") // has waybill
+                ->where('mo.ts_date', '>=', $start->copy()->startOfDay()->toDateString())
+                ->where('mo.ts_date', '<', $end->copy()->startOfDay()->addDay()->toDateString())
+                ->selectRaw("$moItemRef as item_name, COUNT(*) as hold_count")
+                ->groupByRaw($moItemRef),
+            fn ($o) => $o->select('item_name')->selectRaw('SUM(hold_count) as hold_count')->groupBy('item_name'))
             ->get();
 
         return $this->groupUnitsByBaseItem($rows);
+    }
+
+    /** mo.ITEM_NAME quoted for the driver. */
+    private static function itemRef(): string
+    {
+        return DB::getDriverName() === 'pgsql' ? 'mo."' . self::MO_ITEM_COL . '"' : 'mo.`' . self::MO_ITEM_COL . '`';
+    }
+
+    /**
+     * Spec 404: LIVE HOLD counts (liveHoldQuery's orders) grouped by $groups (SQL expression => column name), as rows
+     * {..names, hold_count}. The company's orders are OrderPages::rollup's parts, each counted and added up, so MySQL
+     * plans each with joins instead of scope()'s two subqueries per order. $filter($q) adds a caller's filter to every
+     * part (the /item search). One company: one statement, the SQL as before.
+     *
+     * @param array<string, string> $groups
+     */
+    public function liveHoldCounts(?string $startDate, ?string $endDate, array $groups, ?callable $filter = null): \Illuminate\Support\Collection
+    {
+        $names = array_values($groups);
+        $select = implode(', ', array_map(fn ($expr, $as) => "$expr as $as", array_keys($groups), $names));
+
+        return \App\Services\OrderEncode\OrderPages::rollup(DB::table('macro_output as mo'), 'mo.PAGE', // spec 368: the company's orders
+            function ($q) use ($startDate, $endDate, $filter, $groups, $select) {
+                $this->holdFilters($q, $startDate, $endDate);
+                if ($filter) $filter($q);
+
+                return $q->selectRaw("$select, COUNT(*) as hold_count")->groupByRaw(implode(', ', array_keys($groups)));
+            },
+            fn ($o) => $o->select($names)->selectRaw('SUM(hold_count) as hold_count')->groupBy($names))
+            ->get();
+    }
+
+    /** Spec 404: liveHoldCounts() by item: rows {item_name, hold_count}. */
+    public function liveHoldByItem(?string $startDate, ?string $endDate): \Illuminate\Support\Collection
+    {
+        return $this->liveHoldCounts($startDate, $endDate, [self::itemRef() => 'item_name']);
     }
 
     /**
@@ -64,12 +98,17 @@ class HoldService
      */
     public function liveHoldQuery(?string $startDate, ?string $endDate): Builder
     {
+        return $this->holdFilters(\App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE'), $startDate, $endDate); // spec 368: the company's pages
+    }
+
+    /** The LIVE HOLD filters of liveHoldQuery() on $q (macro_output as mo, already kept to the company). */
+    private function holdFilters(Builder $q, ?string $startDate, ?string $endDate): Builder
+    {
         $driver    = DB::getDriverName();
         $statusCol = $driver === 'pgsql' ? 'mo."STATUS"' : 'mo.`STATUS`';
         $marks     = implode(',', array_fill(0, count(self::CANCELLED_STATUSES), '?'));
 
-        $q = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368: the company's pages
-            ->leftJoin('from_jnts as fj', 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
+        $q->leftJoin('from_jnts as fj', 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL)                              // not yet in J&T = HELD
             ->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL") // has waybill
             ->whereRaw(
