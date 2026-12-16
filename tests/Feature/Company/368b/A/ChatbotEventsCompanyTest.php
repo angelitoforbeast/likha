@@ -48,10 +48,15 @@ class ChatbotEventsCompanyTest extends ChatblastTestCase
 
         // Spec 401: the batch selects (the MIN(created_at) seeks read no page and are left out).
         $selects = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => str_starts_with($q, 'select') && str_contains($q, 'from "chatbot_events"') && str_contains($q, '"type" <>')));
-        $this->assertCount(2, $selects, 'one pass per company');
+        // Spec 401: a pass is a walk of created_at windows; one pass per company = the filter changes once, likha first.
+        $passes = array_values(array_unique(array_map(fn ($q) => str_contains($q, 'is null') ? 'likha' : 'incepxion', $selects)));
+        $changes = 0;
+        foreach ($selects as $k => $q) if ($k > 0 && str_contains($q, 'is null') !== str_contains($selects[$k - 1], 'is null')) $changes++;
+        $this->assertSame(['likha', 'incepxion'], $passes, 'one pass per company');
+        $this->assertSame(1, $changes, 'one pass per company');
         // Spec 368c D9: two active companies, so the default company keeps its own pages and the rows with no page id.
         $this->assertStringContainsString('("page_id" in (?) or "page_id" is null', $selects[0], 'likha (the default): its own pages and rows with no page');
-        $this->assertMatchesRegularExpression('/"page_id" in \(/', $selects[1], 'incepxion: its own pages only');
+        $this->assertMatchesRegularExpression('/"page_id" in \(/', end($selects), 'incepxion: its own pages only');
         $this->assertSame([1001, 1001, 2001, 2001], DB::table('chatbot_events')->orderBy('page_id')->pluck('page_id')->map(fn ($v) => (int) $v)->all());
     }
 

@@ -146,22 +146,85 @@ class ChatbotEventsPruneByDateTest extends ChatblastTestCase
 
         $batches = $this->batchSelects();
         $this->assertNotEmpty($batches);
+        $windows = [];
         foreach ($batches as $q) {
             $this->assertStringContainsString('indexed by chatbot_events_created_at_index', $q['query']);
             $this->assertStringContainsString('"created_at" >= ? and "created_at" < ?', $q['query']);
             $this->assertStringContainsString('order by "created_at" asc, "id" asc limit 2', $q['query']);
-            // The window: at most window_minutes wide and never past the cutoff.
+            // The window: at most max_window_minutes (one day) wide and never past the cutoff.
             [$from, $to] = array_values(array_filter($q['bindings'], fn ($b) => is_string($b) && preg_match('/^\d{4}-\d\d-\d\d /', $b)));
-            $this->assertLessThanOrEqual(600, strtotime($to) - strtotime($from));
+            $windows[] = strtotime($to) - strtotime($from);
+            $this->assertLessThanOrEqual(86400, end($windows));
             $this->assertLessThanOrEqual('2026-10-21 12:00:00', $to);
         }
         foreach (array_column(DB::getQueryLog(), 'query') as $sql) {
             if (str_contains($sql, 'chatbot_events')) $this->assertStringNotContainsString('order by "id"', $sql);
         }
-        // The empty months are jumped with MIN(created_at) seeks, not walked window by window.
-        $this->assertLessThan(40, count($batches));
+        // Each pass starts at the start date (2025-01-01) and the empty months grow the window to a day: about one probe a
+        // day of the 22 months to the cutoff per company, not one per 10 minutes (~95,000).
+        $this->assertContains('2025-01-01 00:00:00', $batches[0]['bindings']);
+        $this->assertContains(86400, $windows);
+        $this->assertLessThan(2 * 800, count($batches));
     }
 
+    /** Amendment 401-1: with two companies, every prune statement on chatbot_events carries the company filter. */
+    public function test_S_401_2_no_prune_statement_reads_chatbot_events_without_the_company_filter(): void
+    {
+        $this->twoCompanies();
+        $this->seedEvents();
+        DB::enableQueryLog();
+        ChatbotEvents::prune();
+
+        $statements = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => str_contains($q, '"chatbot_events"')));
+        $this->assertNotEmpty($statements);
+        $selects = 0;
+        foreach ($statements as $sql) {
+            if (str_starts_with($sql, 'delete')) {
+                // A delete takes only the ids its pass's scoped select returned.
+                $this->assertMatchesRegularExpression('/^delete from "chatbot_events" where "id" in \(/', $sql);
+                continue;
+            }
+            $selects++;
+            $this->assertMatchesRegularExpression('/"page_id" in \(/', $sql, 'every read has the company filter: ' . $sql);
+            $this->assertStringNotContainsString('min(', strtolower($sql));
+        }
+        $this->assertSame(count($this->batchSelects()), $selects, 'no read but the batch select');
+    }
+
+    public function test_S_401_2_the_window_goes_back_to_ten_minutes_where_rows_are(): void
+    {
+        $this->seedEvents();
+        DB::enableQueryLog();
+        ChatbotEvents::prune();
+
+        $batches = $this->batchSelects();
+        foreach ($batches as $k => $q) {
+            if ($k === 0) continue;
+            $prev = $batches[$k - 1];
+            [$pf, $pt] = [$prev['bindings'][0], $prev['bindings'][1]];
+            [$f, $t] = [$q['bindings'][0], $q['bindings'][1]];
+            $w = strtotime($t) - strtotime($f);
+            $pw = strtotime($pt) - strtotime($pf);
+            // A window is at most twice the one before, or back to 10 minutes (or cut by the cutoff).
+            $this->assertTrue($w <= 2 * $pw || $w <= 600 || $t === '2026-10-21 12:00:00', "window $f..$t after $pf..$pt");
+        }
+        // Where rows were found the next window is 10 minutes: the one after the 2026-10-05 09:00 batch.
+        $after = array_values(array_filter($batches, fn ($q) => $q['bindings'][0] === '2026-10-05 09:00:00'));
+        $this->assertNotEmpty($after);
+        $this->assertSame(600, strtotime($after[0]['bindings'][1]) - strtotime($after[0]['bindings'][0]));
+    }
+
+    public function test_S_401_3_the_start_date_is_a_setting(): void
+    {
+        config(['chatbot.events_prune.start' => '2026-09-30 00:00:00']);
+        $this->event(1, 1001, '2026-09-29 10:00:00'); // older than the start: not reached (no such row exists live)
+        $this->event(2, 1001, '2026-10-01 10:00:00');
+        DB::enableQueryLog();
+        ChatbotEvents::prune(60);
+
+        $this->assertSame('2026-09-30 00:00:00', $this->batchSelects()[0]['bindings'][0]);
+        $this->assertSame([1], $this->ids());
+    }
     public function test_S_401_3_the_budget_stops_a_run_and_the_next_run_goes_on_from_there(): void
     {
         config(['chatbot.events_prune.pause_ms' => 1000]);
@@ -179,13 +242,13 @@ class ChatbotEventsPruneByDateTest extends ChatblastTestCase
         $this->assertStringStartsWith('2026-10-21 12:00:0', Cache::get(ChatbotEvents::PRUNE_CURSOR . Company::default())['at']);
     }
 
-    public function test_S_401_3_the_first_run_of_a_day_starts_again_from_the_oldest_row(): void
+    public function test_S_401_3_the_first_run_of_a_day_starts_again_from_the_start_date(): void
     {
         $this->event(1, 1001, '2026-10-01 10:00:00');
         ChatbotEvents::prune(60);
         $this->assertSame([], $this->ids());
 
-        // A row moved in later with an old date: the same day's runs go on from the cursor, the next day's from the oldest.
+        // A row moved in later with an old date: the same day's runs go on from the cursor, the next day's from the start date.
         $this->event(2, 1001, '2026-09-01 10:00:00');
         ChatbotEvents::prune(60);
         $this->assertSame([2], $this->ids());
