@@ -22,8 +22,11 @@ final class CppTimelineData
      * @param  'upload'|'clock'  $cutoffMode
      * @return array<string, mixed>
      */
-    public function grid(string $start, string $end, string $cutoffMode): array
+    public function grid(string $start, string $end, string $cutoffMode, ?array $team = null): array
     {
+        // Spec 411 amendment 1: $team (page names; null = every page) keeps the snapshots, the spend and the ad pages
+        // (and so the orders, which count only on pages with spend that day) to a team's pages.
+        $narrow = fn ($q, string $column) => \App\Support\OrgChart\TeamScope::narrow($q, $column, $team);
         // ── 1) Existing saved snapshots (have adspent + orders + cpp) ──────
         // Saved snapshots are immutable — their orders count is fixed at
         // click-time, independent of cutoff_mode (per Q4).
@@ -36,6 +39,7 @@ final class CppTimelineData
             ->whereBetween('snapshot_date', [$start, $end])
             ->whereIn('snapshot_bucket', CPPController::BUCKETS)
             ->where('amount_spent', '>', 0)
+            ->tap(fn ($q) => $narrow($q, 'page_name'))
             ->selectRaw('
                 snapshot_date,
                 snapshot_bucket,
@@ -57,7 +61,7 @@ final class CppTimelineData
             ? "COALESCE(NULLIF(REGEXP_REPLACE(COALESCE((amount_spent_php)::text, ''), '[^0-9\\.\\-]', '', 'g'), '')::numeric, 0)"
             : "CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
 
-        $eodAdspentRows = Company::scope(DB::table('ads_manager_reports'), 'page_name')
+        $eodAdspentRows = $narrow(Company::scope(DB::table('ads_manager_reports'), 'page_name'), 'page_name')
             ->whereBetween(DB::raw('DATE(day)'), [$start, $end])
             ->selectRaw("DATE(day) AS d, SUM($castMoneyAds) AS spent")
             ->groupByRaw('DATE(day)')
@@ -102,7 +106,7 @@ final class CppTimelineData
         //       pages na WALANG adspent that date are excluded from the CPP
         //       denominator. Without this, organic / non-ad pages dilute CPP
         //       (denominator grows pero numerator stays = artificially low CPP).
-        $adsPagesRows = Company::scope(DB::table('ads_manager_reports'), 'page_name')
+        $adsPagesRows = $narrow(Company::scope(DB::table('ads_manager_reports'), 'page_name'), 'page_name')
             ->whereBetween(DB::raw('DATE(day)'), [$start, $end])
             ->selectRaw("DATE(day) AS d, LOWER(TRIM(COALESCE(page_name,''))) AS pk, SUM($castMoneyAds) AS spent")
             ->groupByRaw("DATE(day), LOWER(TRIM(COALESCE(page_name,'')))")
@@ -435,9 +439,9 @@ final class CppTimelineData
      *
      * @return array<string, mixed>
      */
-    public function hourly(string $date, Carbon $now): array
+    public function hourly(string $date, Carbon $now, ?array $team = null): array
     {
-        $day = (new HourlyTimeline($now))->days([$date])[$date];
+        $day = (new HourlyTimeline($now, null, $team))->days([$date])[$date];
 
         return [
             'date'      => $date,
@@ -454,7 +458,7 @@ final class CppTimelineData
      *
      * @return array<string, mixed>
      */
-    public function hourlyTotals(?string $start, ?string $end, Carbon $now): array
+    public function hourlyTotals(?string $start, ?string $end, Carbon $now, ?array $team = null): array
     {
         $today = $now->toDateString();
         $parsed = ['start' => $start, 'end' => $end];
@@ -466,7 +470,7 @@ final class CppTimelineData
 
         $dates = [];
         for ($d = Carbon::parse($end); $d->gte(Carbon::parse($start)); $d->subDay()) $dates[] = $d->format('Y-m-d');
-        $days = (new HourlyTimeline($now))->days($dates);
+        $days = (new HourlyTimeline($now, null, $team))->days($dates);
 
         $rows = [];
         $storedAt = null;

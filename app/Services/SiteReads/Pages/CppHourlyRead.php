@@ -48,7 +48,8 @@ final class CppHourlyRead implements PageRead
     {
         if (!CPPController::timelineRole($siteUser->employeeProfile?->role ?? '')) throw new PageReadRefused('actor');
         $now = Carbon::now('Asia/Manila');
-        $day = $this->timeline->hourly($params['date'] ?? $now->toDateString(), $now);
+        // Spec 411 amendment 1: the person's team pages (null: every page).
+        $day = $this->timeline->hourly($params['date'] ?? $now->toDateString(), $now, $params['_team_pages'] ?? null);
         if (count($day['pages']) > CppRead::MAX_PAGES) throw new PageReadRefused('too_large');
 
         return ['rows' => count($day['pages']), 'data' => $day];

@@ -134,12 +134,21 @@ class SiteReadController extends Controller
         }
         [$ok, $pages] = self::pages($ctx, $p);
         if (!$ok) return SiteReadResponse::error('filters');
-        // Spec 389: a signed site user in a team reads only their team's Pages.
-        [$refusal, $pages] = self::teamScope($p, $pages);
+        // Spec 389: a signed site user in a team reads only their team's Pages. Spec 411 amendment 1: by name, so the
+        // team's pages without a Facebook page id are in it too (the CPP table lists pages by name).
+        [$refusal, $team] = self::teamNames($p);
         if ($refusal !== null) return SiteReadResponse::error($refusal);
+        if ($team !== null) {
+            if ($team === []) return SiteReadResponse::error('actor');
+            if ($pages !== null) {
+                $listed = array_flip(array_map('strval', $pages));
+                $theirs = array_filter(\App\Models\BotcakeChat::pickerPages(), fn ($id, $name) => isset($listed[(string) $id]) && \App\Support\OrgChart\TeamScope::has($team, $name), ARRAY_FILTER_USE_BOTH);
+                if ($theirs === []) return SiteReadResponse::error('actor');
+            }
+        }
 
         try {
-            $data = $cpp->read($from, $to, $pages, $item);
+            $data = $cpp->read($from, $to, $pages, $item, $team);
         } catch (CppReadRefused $e) {
             return SiteReadResponse::error($e->reason);
         } catch (Throwable $e) {
@@ -224,6 +233,24 @@ class SiteReadController extends Controller
         if (count($list) > PageList::MAX) return ['filters', null];
 
         return [null, $list];
+    }
+
+    /**
+     * Spec 411 amendment 1: the optional signed `site_user` as teamScope() checks it, answered as their team's page
+     * names (TeamPages::visibleTo; null: every page, or no site_user).
+     *
+     * @return array{0: ?string, 1: list<string>|null} a refusal code, or the names
+     */
+    private static function teamNames(array $p): array
+    {
+        if (!array_key_exists('site_user', $p)) return [null, null];
+        $raw = $p['site_user'];
+        if (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,18}$/D', $raw)) return ['filters', null];
+        $co = \App\Support\Company::current();
+        $person = \App\Services\SiteIdentity\People::find($co, $raw);
+        if ($person === null || \App\Services\SiteIdentity\People::inactive($person['profile']?->status)) return ['actor', null];
+
+        return [null, \App\Support\OrgChart\TeamPages::visibleTo((int) $raw, $co)];
     }
 
     /** A real Y-m-d date, not after today in Manila. */

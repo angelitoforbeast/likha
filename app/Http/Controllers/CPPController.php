@@ -86,6 +86,13 @@ class CPPController extends Controller
         }
 
         [$matrix, $dateRange, $adGroupRows, $freshness] = $this->buildData($start, $end, true, true);
+        // Spec 411 amendment 1: a person in a team sees their team's pages only (the TOTAL row sums the rows shown).
+        $team = \App\Support\OrgChart\TeamScope::signedIn();
+        if ($team !== null) {
+            $matrix = \App\Support\OrgChart\TeamScope::byPage($team, $matrix);
+            if (is_array($adGroupRows)) $adGroupRows = \App\Support\OrgChart\TeamScope::byPage($team, $adGroupRows);
+            if (is_array($freshness)) $freshness = \App\Support\OrgChart\TeamScope::byPage($team, $freshness);
+        }
 
         // Multi-page selection (?pages=A,B,C — comma-separated). Empty/missing
         // means "all". Backwards-compat: ?ui_page= still works as single-page
@@ -695,6 +702,8 @@ class CPPController extends Controller
 
         // Reuse the existing matrix builder — single-day range covers "today".
         [$matrix, $_dateRange] = $this->buildData($today, $today);
+        // Spec 411 amendment 1: a person in a team saves their team's pages only (the pages they see).
+        $matrix = \App\Support\OrgChart\TeamScope::byPage(\App\Support\OrgChart\TeamScope::signedIn(), $matrix);
 
         $userId    = Auth::id();
         $userEmail = Auth::user()?->email;
@@ -801,7 +810,7 @@ class CPPController extends Controller
         // 11:59PM bucket ALWAYS counts all orders (EOD) regardless of mode.
         $cutoffMode = $request->query('cutoff_mode') === 'clock' ? 'clock' : 'upload';
 
-        return response()->json(app(\App\Services\MetaAds\CppTimelineData::class)->grid($start, $end, $cutoffMode));
+        return response()->json(app(\App\Services\MetaAds\CppTimelineData::class)->grid($start, $end, $cutoffMode, \App\Support\OrgChart\TeamScope::signedIn()));
     }
 
     /**
@@ -835,6 +844,9 @@ class CPPController extends Controller
                 'cpp', 'cpi', 'cpm', 'tcpr_pct',
                 'snapshot_at', 'saved_by_user_email',
             ]);
+        // Spec 411 amendment 1: a person in a team sees their team's pages only; the totals are theirs.
+        $team = \App\Support\OrgChart\TeamScope::signedIn();
+        if ($team !== null) $rows = collect(\App\Support\OrgChart\TeamScope::rows($team, $rows, 'page_name'));
 
         // Totals — exclude 0-adspent rows so CPP isn't diluted by organic /
         // non-ad page orders. Frontend keeps the full row list available so
@@ -885,7 +897,7 @@ class CPPController extends Controller
         $date  = (string) $request->query('date', '');
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) !== 1) $date = $now->toDateString();
 
-        return response()->json(app(\App\Services\MetaAds\CppTimelineData::class)->hourly($date, $now));
+        return response()->json(app(\App\Services\MetaAds\CppTimelineData::class)->hourly($date, $now, \App\Support\OrgChart\TeamScope::signedIn()));
     }
 
     /**
@@ -915,6 +927,6 @@ class CPPController extends Controller
             $parsed[$k] = $v;
         }
 
-        return response()->json(app(\App\Services\MetaAds\CppTimelineData::class)->hourlyTotals($parsed['start'], $parsed['end'], $now));
+        return response()->json(app(\App\Services\MetaAds\CppTimelineData::class)->hourlyTotals($parsed['start'], $parsed['end'], $now, \App\Support\OrgChart\TeamScope::signedIn()));
     }
 }

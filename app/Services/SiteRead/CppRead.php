@@ -48,12 +48,14 @@ final class CppRead
      * @return array{rows: list<array>, by_date: list<array>, total: array}
      * @throws CppReadRefused
      */
-    public function read(string $from, string $to, ?array $pages, ?string $item): array
+    public function read(string $from, string $to, ?array $pages, ?string $item, ?array $team = null): array
     {
         $started = hrtime(true);
         $left = fn (): int => self::LIMIT_MS - (int) ((hrtime(true) - $started) / 1e6);
         $matrix = self::matrix($from, $to, fn ($query, int $cap) => self::rows($query, $left(), $cap));
         if ($pages !== null) $matrix = self::scoped($matrix, $pages);
+        // Spec 411 amendment 1: a team's page names (null: every page), pages without a Facebook page id included.
+        $matrix = \App\Support\OrgChart\TeamScope::byPage($team, $matrix);
         if (count($matrix) > self::MAX_PAGES) throw new CppReadRefused('too_large');
 
         return self::table($matrix, $from, $to, $item);

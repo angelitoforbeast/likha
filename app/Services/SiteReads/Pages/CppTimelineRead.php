@@ -54,7 +54,8 @@ final class CppTimelineRead implements PageRead
     {
         if (!CPPController::timelineRole($siteUser->employeeProfile?->role ?? '')) throw new PageReadRefused('actor');
         [$start, $end] = CppTimelineDates::range($params['start'] ?? null, $params['end'] ?? null, CppRead::MAX_DAYS);
-        $grid = $this->timeline->grid($start, $end, ($params['cutoff_mode'] ?? 'upload') === 'clock' ? 'clock' : 'upload');
+        // Spec 411 amendment 1: the person's team pages (null: every page).
+        $grid = $this->timeline->grid($start, $end, ($params['cutoff_mode'] ?? 'upload') === 'clock' ? 'clock' : 'upload', $params['_team_pages'] ?? null);
 
         $cells = [];
         foreach ($grid['buckets'] as $bucket) {

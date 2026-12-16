@@ -50,7 +50,8 @@ final class CppHourlyTotalsRead implements PageRead
     private function build(array $params, User $siteUser): array
     {
         if (!CPPController::timelineRole($siteUser->employeeProfile?->role ?? '')) throw new PageReadRefused('actor');
-        $data = $this->timeline->hourlyTotals($params['start'] ?? null, $params['end'] ?? null, Carbon::now('Asia/Manila'));
+        // Spec 411 amendment 1: the person's team pages (null: every page).
+        $data = $this->timeline->hourlyTotals($params['start'] ?? null, $params['end'] ?? null, Carbon::now('Asia/Manila'), $params['_team_pages'] ?? null);
 
         return ['rows' => count($data['days']), 'data' => $data];
     }

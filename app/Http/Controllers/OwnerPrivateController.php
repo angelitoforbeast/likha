@@ -11,6 +11,7 @@ use App\Models\Cogs;
 use App\Models\FeeSetting;
 use App\Models\SupplyExcludedPage;
 use App\Services\OwnerPrivate\OwnerPrivateRead;
+use App\Support\OrgChart\TeamScope;
 use App\Support\ProfitDayM;
 
 class OwnerPrivateController extends Controller
@@ -24,38 +25,102 @@ class OwnerPrivateController extends Controller
         return app(OwnerPrivateRead::class);
     }
 
+    /*
+     * Spec 411 amendment 1: a person in a team sees only their team's pages here (TeamScope::signedIn, the org chart's
+     * one list per team); the CEO, the Owner and people not placed in a team see every page as before. The reads run
+     * the same OwnerPrivateRead code; the team's pages are kept from what it answers (as the bot's marketing-summary*
+     * reads keep them), and a read of one page outside the team is refused (403).
+     */
+
     public function index()
     {
-        return $this->read()->index();
+        $team = TeamScope::signedIn();
+        if ($team === null) return $this->read()->index();
+        $view = $this->read()->index();
+        if (!$view instanceof \Illuminate\View\View) return $view;
+        $pages = $view->getData()['pages'] ?? [];
+
+        return $view->with('pages', collect(TeamScope::names($team, is_array($pages) ? $pages : collect($pages)->all()))->values());
     }
 
     public function data(Request $request)
     {
-        return $this->read()->data($request);
+        $team = TeamScope::signedIn();
+        if ($team === null) return $this->read()->data($request);
+        // One page: a person in a team reads only a page of theirs; "all" is the sum of their team's pages.
+        $page = (string) $request->input('page_name', 'all');
+        if ($page !== 'all' && !TeamScope::has($team, $page)) {
+            $this->read()->checkAccess();
+            abort(403);
+        }
+
+        return $this->read()->data($request, $team);
     }
 
     public function adDelivery(Request $request, \App\Services\AdDeliveryStatus $status)
     {
+        $team = TeamScope::signedIn();
+        if ($team !== null && is_array($request->input('pages'))) {
+            $this->read()->checkAccess();
+            $mine = TeamScope::names($team, array_filter($request->input('pages'), 'is_string'));
+            if ($mine === []) return response()->json(['ok' => true, 'by_page' => (object) []]);
+            $request->merge(['pages' => array_values($mine)]);
+        }
+
         return $this->read()->adDelivery($request, $status);
     }
 
     public function itemSummary(Request $request)
     {
-        return $this->read()->itemSummary($request);
+        $team = TeamScope::signedIn();
+        if ($team === null) return $this->read()->itemSummary($request);
+        $res = $this->read()->itemSummary($request);
+        if (!$res instanceof \Illuminate\Http\JsonResponse || $res->getStatusCode() !== 200) return $res;
+        $data = $res->getData(true);
+        if (!is_array($data) || !array_key_exists('rows', $data)) return $res;
+        $data['rows'] = TeamScope::rows($team, (array) $data['rows'], 'page_key');
+        if (array_key_exists('skipped_pages', $data)) {
+            $data['skipped_pages'] = TeamScope::names($team, (array) $data['skipped_pages']);
+            $data['skipped_count'] = count($data['skipped_pages']);
+        }
+
+        return $res->setData($data);
     }
 
     public function editLogs(Request $request)
     {
-        return $this->read()->editLogs($request);
+        $team = TeamScope::signedIn();
+        if ($team === null) return $this->read()->editLogs($request);
+        $this->read()->checkLogsAccess();
+
+        return view('owner.edit_logs', $this->read()->editLogsData($request, array_values(array_unique(array_map(fn ($n) => \App\Support\Company::pageKey((string) $n), $team)))));
     }
 
     public function breakdownPage(Request $request)
     {
-        return $this->read()->breakdownPage($request);
+        $team = TeamScope::signedIn();
+        if ($team === null) return $this->read()->breakdownPage($request);
+        $read = $this->read();
+        $read->checkAccess();
+        $pageKey = (string) $request->input('page_key', '');
+        if ($pageKey !== '') {
+            if (!TeamScope::has($team, $pageKey)) abort(403);
+
+            return $read->breakdownPage($request);
+        }
+
+        return view('owner.private-breakdown-matrix', TeamScope::breakdown($team, $read->breakdownMatrixFor($request)));
     }
 
     public function pageRangeBreakdown(Request $request)
     {
+        $team = TeamScope::signedIn();
+        if ($team !== null && !TeamScope::has($team, trim((string) $request->input('page_key', '')))) {
+            $this->read()->checkAccess();
+
+            return response()->json(['ok' => false, 'message' => 'This page is not in your team.'], 403);
+        }
+
         return $this->read()->pageRangeBreakdown($request);
     }
 
@@ -812,8 +877,10 @@ class OwnerPrivateController extends Controller
             return response()->json(['ok' => false, 'message' => 'Invalid input'], 422);
         }
         \App\Support\Company::ensurePageRows($pageKey); // spec 368b: another company's page is 404 (368m: its own logs of a shared channel)
+        // Spec 411 amendment 1: a person in a team reads the logs of their team's pages only.
+        if (!TeamScope::has(TeamScope::signedIn(), $pageKey)) return response()->json(['ok' => false, 'message' => 'This page is not in your team.'], 403);
 
-        $logs = \App\Support\PageRows::table('page_day_action_logs') // spec 368m: the company's own history
+        $logs =\App\Support\PageRows::table('page_day_action_logs') // spec 368m: the company's own history
             ->where('page_key', $pageKey)
             ->where('ts_date', $tsDate)
             ->orderByDesc('id')

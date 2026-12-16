@@ -540,7 +540,11 @@ class OwnerPrivateRead
         return $streakStart;
     }
 
-    public function data(Request $request)
+    /**
+     * Spec 411 amendment 1: $onlyPageKeys (page names, compared lower case and trimmed; null = every page, as before)
+     * keeps the ad spend and the orders to a team's pages, in its own cache entry.
+     */
+    public function data(Request $request, ?array $onlyPageKeys = null)
     {
         $this->checkAccess();
 
@@ -548,6 +552,11 @@ class OwnerPrivateRead
         // Same pattern as itemSummary(). Cached forever until version bump or
         // explicit ?refresh=1 from user.
         $cacheKey = $this->cacheKeyForData($request);
+        if ($onlyPageKeys !== null) {
+            $onlyPageKeys = array_values(array_unique(array_map(fn ($k) => mb_strtolower(trim((string) $k), 'UTF-8'), $onlyPageKeys)));
+            sort($onlyPageKeys);
+            $cacheKey .= ':team:' . sha1(implode("\n", $onlyPageKeys));
+        }
         $bypassCache = (bool) $request->boolean('refresh');
         if (!$bypassCache) {
             $cached = Cache::get($cacheKey);
@@ -719,6 +728,16 @@ class OwnerPrivateRead
         if (!$AGGREGATE_RANGE && $pageNameNorm !== null && $pageNameNorm !== '') {
             $adsBase->whereRaw("$adsPageKeyExpr = ?", [$pageNameNorm]);
         }
+        $onlyPages = function ($q, string $expr) use ($onlyPageKeys): void {
+            if ($onlyPageKeys === null) return;
+            if ($onlyPageKeys === []) {
+                $q->whereRaw('1 = 0');
+
+                return;
+            }
+            $q->whereRaw("$expr IN (" . implode(',', array_fill(0, count($onlyPageKeys), '?')) . ')', $onlyPageKeys);
+        };
+        $onlyPages($adsBase, $adsPageKeyExpr);
 
         if ($AGGREGATE_RANGE) {
             $adsRows = (clone $adsBase)
@@ -765,6 +784,7 @@ class OwnerPrivateRead
         if (!$AGGREGATE_RANGE && $pageNameNorm !== null && $pageNameNorm !== '') {
             $mo->whereRaw("$pageKeyExpr = ?", [$pageNameNorm]);
         }
+        $onlyPages($mo, $pageKeyExpr);
 
         if ($AGGREGATE_RANGE) {
             $selectKeyAgg  = "$pageKeyExpr AS page_key, MIN($pageLabelExpr) AS page_label";

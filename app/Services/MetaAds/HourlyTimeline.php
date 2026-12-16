@@ -33,8 +33,10 @@ class HourlyTimeline
     /**
      * @param bool|null $ordersInSql count orders per (date, page, hour) in the database (MySQL), instead of reading
      *                               every order row into PHP; null = on MySQL with macro_output.ts_date.
+     * @param list<string>|null $team spec 411 amendment 1: a team's page names (null: every page); the page rows, and so
+     *                               the Total row, are that team's pages only
      */
-    public function __construct(private Carbon $now, private ?bool $ordersInSql = null)
+    public function __construct(private Carbon $now, private ?bool $ordersInSql = null, private ?array $team = null)
     {
     }
 
@@ -87,6 +89,12 @@ class HourlyTimeline
             }
         }
 
+        if ($this->team !== null) {
+            // Spec 411 amendment 1: the team's pages only (the keys are this class's: lower case, no whitespace).
+            $keep = array_flip(array_map(fn ($n) => $normalize((string) $n), $this->team));
+            foreach ($pages as $d => $byKey) $pages[$d] = array_intersect_key($byKey, $keep);
+            $pages = array_filter($pages);
+        }
         $orders = $pages ? $this->orders($dates, $start, $end) : [];
 
         $out = [];
