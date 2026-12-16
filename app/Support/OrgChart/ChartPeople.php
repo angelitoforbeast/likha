@@ -18,12 +18,31 @@ final class ChartPeople
     /** @return array<int, string> id => name, the active people of $co, by name */
     public static function active(string $co): array
     {
+        return array_map(fn (array $person) => $person['name'], self::rows($co));
+    }
+
+    /**
+     * Spec 413b: the bot's person picker, the page's people with only what it shows: site id, name and role (no email,
+     * no phone), by name.
+     *
+     * @return list<array{id: int, name: string, role: ?string}>
+     */
+    public static function picker(string $co): array
+    {
+        return array_values(self::rows($co));
+    }
+
+    /** @return array<int, array{id: int, name: string, role: ?string}> the active people of $co by id, in name order */
+    private static function rows(string $co): array
+    {
         $ids = UserCompanies::scope(DB::table('users'), 'users.id', $co)->orderBy('users.id')->limit(self::LIMIT)->pluck('users.id')->all();
         $out = [];
         foreach (People::rowsOf($ids) as $id => $row) {
-            if (!People::inactive($row['profile']?->status)) $out[$id] = People::shape($row)['name'];
+            if (People::inactive($row['profile']?->status)) continue;
+            $shape = People::shape($row);
+            $out[(int) $id] = ['id' => (int) $id, 'name' => (string) $shape['name'], 'role' => $shape['role']];
         }
-        asort($out, SORT_NATURAL | SORT_FLAG_CASE);
+        uasort($out, fn (array $a, array $b) => strnatcasecmp($a['name'], $b['name']) ?: $a['id'] <=> $b['id']);
 
         return $out;
     }

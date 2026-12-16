@@ -119,7 +119,10 @@ class SiteIdentityController extends Controller
             $org = OrgChartStore::orgView($chart, $actor->company, true, TeamPages::visibleTo($actor->id, $actor->company));
             // Spec 413b: "Not in a box" as the /org-chart page lists it, for those who may open that page (else empty).
             $editor = ChartEditor::of($actor->id, $actor->role);
-            $org['unplaced'] = $editor->managesBoxes() || $editor->mayEdit($chart) ? ChartPeople::unplaced($chart, $actor->company) : [];
+            $edits = $editor->managesBoxes() || $editor->mayEdit($chart);
+            $org['unplaced'] = $edits ? ChartPeople::unplaced($chart, $actor->company) : [];
+            // The bot's person picker: every active person of the company as the page's picker offers them (id, name, role).
+            $org['people'] = $edits ? ChartPeople::picker($actor->company) : [];
 
             return ['chart' => OrgChartStore::view($chart, $version), 'org' => $org];
         }, tagged: true);

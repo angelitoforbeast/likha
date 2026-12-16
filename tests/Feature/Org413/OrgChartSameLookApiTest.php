@@ -39,6 +39,40 @@ class OrgChartSameLookApiTest extends Org411TestCase
         $this->assertSame(['Ada Admin', 'Gina Ramos'], array_column($this->api('GET', 'chart?org=1', null, $ceo)->json('org.unplaced'), 'name'));
     }
 
+    public function test_S_413b_3_chart_org_lists_every_active_person_of_the_company_for_the_bots_person_picker(): void
+    {
+        [$ceo, $manager, $staffA] = $this->teams();
+        $dan = $this->person('likha', 'Marketing', name: 'Dan Torres');
+        $old = $this->person('likha', 'Marketing', name: 'Old Leaver', status: 'Inactive');
+        $theirs = $this->person('incepxion', 'Marketing', name: 'Their Person');
+        $box = $this->box($ceo, 'New Box');
+        $this->fill($ceo, $box, $dan);
+
+        // The bot stores no people: its picker is the site's own list (the /org-chart page's), in a box or not, with
+        // only the site id, the name and the role: no email, no phone.
+        $people = $this->api('GET', 'chart?org=1', null, $ceo)->assertOk()->json('org.people');
+        $expected = [];
+        foreach (\App\Support\OrgChart\ChartPeople::active('likha') as $id => $name) {
+            $expected[] = $id;
+        }
+        $this->assertSame($expected, array_column($people, 'id'), 'every active person of the company, by name');
+        foreach ([$ceo, $manager, $staffA, $dan] as $in) {
+            $this->assertContains($in->id, array_column($people, 'id'), $in->name);
+        }
+        $this->assertNotContains($old->id, array_column($people, 'id'), 'an inactive person is not offered');
+        $this->assertNotContains($theirs->id, array_column($people, 'id'), 'nor another company\'s');
+        foreach ($people as $person) {
+            $this->assertSame(['id', 'name', 'role'], array_keys($person));
+            $this->assertIsInt($person['id']);
+        }
+        $this->assertSame('Marketing', collect($people)->firstWhere('id', $dan->id)['role']);
+        $this->assertSame('Dan Torres', collect($people)->firstWhere('id', $dan->id)['name']);
+        $this->assertSame($people, $this->api('GET', 'chart?org=1', null, $manager)->json('org.people'), 'a Manager edits the chart too');
+
+        // Someone who can't edit the chart gets an empty list.
+        $this->assertSame([], $this->api('GET', 'chart?org=1', null, $staffA)->assertOk()->json('org.people'));
+    }
+
     public function test_S_413b_2_put_chart_page_access_turns_the_switch_for_the_ceo_and_the_owner_only(): void
     {
         [$ceo, $manager, $staffA] = $this->teams();

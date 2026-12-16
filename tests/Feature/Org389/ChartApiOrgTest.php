@@ -18,8 +18,8 @@ class ChartApiOrgTest extends Org389TestCase
         // Before any org edit: org=1 gives the defaults, edited false, empty maps as JSON objects.
         $r = $this->api('GET', 'chart?org=1', null, $ceo)->assertOk();
         $this->assertSame(['chart', 'org'], array_keys($r->json()));
-        // Spec 411 amendment 3 adds page_access_by_chart at the end; spec 413b adds unplaced (the people in no box) after it.
-        $this->assertSame(['edited', 'levels', 'team_level', 'roles', 'boxes', 'pages', 'actor_pages', 'page_access_by_chart', 'unplaced'], array_keys($r->json('org')));
+        // Spec 411 amendment 3 adds page_access_by_chart at the end; spec 413b adds unplaced (the people in no box) and people (the bot's person picker) after it.
+        $this->assertSame(['edited', 'levels', 'team_level', 'roles', 'boxes', 'pages', 'actor_pages', 'page_access_by_chart', 'unplaced', 'people'], array_keys($r->json('org')));
         $this->assertFalse($r->json('org.edited'));
         $this->assertStringContainsString('"boxes":{}', $r->getContent());
         $this->assertSame(['Admin' => null, 'CEO' => 'ceo', 'Data Encoder' => null, 'Data Encoder - OIC' => null, 'Marketing' => 'staff', 'Marketing - OIC' => 'team-leader'],
