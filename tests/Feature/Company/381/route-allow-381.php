@@ -49,8 +49,8 @@ return [
             => 'ChatblastReady::spellings(): spelling lookup of page names already company-checked; never shown',
         '/^select "page_name", "value" from "page_settings" where "provider" = \? and "key" = \? and "active" = \? and "value" in \(/'
             => 'FacebookName::allCompaniesPagesWithIds(): global by design, the server-wide one-page-ID-one-page check; the other company\'s page is never named (L37)',
-        '/^select min\("sent_at"\) as aggregate from "chatbot_replies" where "via" in \(/'
-            => 'global by design (372u): one date, no per-company meaning, pending the owner\'s word (scoping it defeats the MIN() index seek)',
+        '/^select min\("sent_at"\) as aggregate from "chatbot_replies" where "via" = \? and "confirmed_status" = \?/'
+            => 'global by design (372u): one date, no per-company meaning, pending the owner\'s word (scoping it defeats the MIN() index seek); spec 401: one MIN per via and status',
         '/^delete from "ai_checker_logs" where "created_at" < \?/'
             => 'MacroCheckerController::pruneAllCompaniesLogs(): the 90-day prune deletes by age only, for every company',
         '/from "employee_profiles" as "e" inner join "users" as "u" on "u"\."id" = "e"\."user_id" where \("u"\."id" not in \(/'
