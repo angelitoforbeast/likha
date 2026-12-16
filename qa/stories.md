@@ -7270,3 +7270,15 @@ Spec `docs/specs/391-site-google-sign-in.md` (+ amendment 391-1, local: Integrat
 | S-391.E.1 | security | The other company's Owner sees only their own Pages | `…_the_other_companys_owner_…` | 2026-12-16 pass |
 | S-391.E.1 | edge | "Connect or reconnect Facebook" only with an https FORBEAST_CONNECT_URL, opening it in a new tab (`noopener`) | `…_the_connect_button_…` | 2026-12-16 pass |
 | S-391.E.1 | negative | Admin, OICs and staff: 404; guests to /login. The link on `/owner/users` shows for the Owner and CEO only | `…_only_the_owner_and_the_ceo_open_it` | 2026-12-16 pass |
+
+## Slice 399 – An off switch for the order-encode compare jobs
+
+Spec `docs/specs/399-compare-switch.md`. Result `docs/specs/399-compare-switch.result.md`. Tests in `tests/Feature/OrderEncode/CompareSwitchTest.php`. "Last run" is the developer run of 2026-12-16 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-399.1 | happy | No `order_encode.compare_enabled` row (default): `order-encode:compare` marks a 50-hour-old open shadow order `sheet_not_done` and `order-encode:compare-final` compares a ready order, both exit 0 without the off message. After off then on: the same | `test_S_399_1_default_on_both_commands_work_as_before`, `test_S_399_1_on_after_off_works_as_before` | 2026-12-16 pass |
+| S-399.2 | negative | Switch off: both commands exit 0, print "Order encode compare is switched off.", run no SQL naming `order_encodes`, and leave both orders untouched | `test_S_399_2_off_both_commands_exit_0_print_the_message_and_touch_no_order` | 2026-12-16 pass |
+| S-399.3 | happy | `order-encode:compare-switch status` reports on and writes nothing; `OFF` (any case) writes `0` and reports off; `status` then reports off; `on` writes `1` (one row for the server) and reports on | `test_S_399_3_the_switch_flips_and_reports_the_state` | 2026-12-16 pass |
+| S-399.3 | negative | Any other word: "Write on, off or status.", non-zero exit, nothing written | `test_S_399_3_a_wrong_word_changes_nothing` | 2026-12-16 pass |
+| S-399.4 | happy | The order-encode test folder (1569 tests) and `CompanyScanTest` pass unchanged | see the result | 2026-12-16 pass |
