@@ -94,6 +94,8 @@ class Catalog
             'item_class_rules' => ['host', 'S', [], []],
             'item_class_thresholds' => ['host', 'S', [], []],
             'item_edit_logs' => ['host', 'M', ['user_id' => $u], ['pages' => ['page_name']]],
+            // Spec 419 amendment 3: the org chart and role history (its company column names the company).
+            'org_change_logs' => ['copy', 'S', ['actor_id' => $u, 'user_id' => $u], ['insert_only' => true]],
             'item_hold_snapshots' => ['host', 'M', [], []],
             'item_images' => ['host', 'S', ['updated_by' => $u], []],
             'item_supplier_quotes' => ['host', 'S', ['supplier_id' => 'suppliers', 'updated_by' => $u], []],
