@@ -91,7 +91,7 @@ missing key, Regenerate only asked fields, form checks, owner-only result, AI fa
 Generate through the bot). Updated: 42 old tests that open the old grid now open `/chatbot/pages/table`; route walks
 (`GetRouteWalk` params), identity contract (new route).
 
-Full suite, parallel runner (likha-prun.sh, 12 jobs), base e487ce9 vs head 2f533438:
+Full suite, parallel runner (`likha-prun.sh`, 12 jobs), base `ae487ce9` vs head `2f533438`:
 
 | | units | tests counted | failing tests |
 |---|---|---|---|
