@@ -252,16 +252,26 @@
         "roles_index": [
             "select * from \"roles\"",
             "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+            "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'roles' and type = 'table') as \"exists\"",
+            "select \"name\" from \"roles\" where \"guard_name\" = ? order by \"id\" asc",
+            "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('roles', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'roles'",
             "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
         ],
         "roles_store": [
-            "insert into \"roles\" (\"name\", \"guard_name\", \"access_level\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?)",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('roles', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'roles'",
+            "insert into \"roles\" (\"name\", \"guard_name\", \"access_level\", \"created_at\", \"updated_at\", \"department\", \"rank\") values (?, ?, ?, ?, ?, ?, ?)",
             "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
             "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
             "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
         ],
         "roles_update": [
-            "update \"roles\" set \"name\" = ?, \"access_level\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('roles', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'roles'",
+            "update \"roles\" set \"name\" = ?, \"access_level\" = ?, \"updated_at\" = ?, \"department\" = ?, \"rank\" = ? where \"id\" = ?",
             "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
             "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
             "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
@@ -533,16 +543,26 @@
         "roles_index": [
             "select * from \"roles\"",
             "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+            "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'roles' and type = 'table') as \"exists\"",
+            "select \"name\" from \"roles\" where \"guard_name\" = ? order by \"id\" asc",
+            "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('roles', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'roles'",
             "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
         ],
         "roles_store": [
-            "insert into \"roles\" (\"name\", \"guard_name\", \"access_level\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?)",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('roles', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'roles'",
+            "insert into \"roles\" (\"name\", \"guard_name\", \"access_level\", \"created_at\", \"updated_at\", \"department\", \"rank\") values (?, ?, ?, ?, ?, ?, ?)",
             "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
             "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
             "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
         ],
         "roles_update": [
-            "update \"roles\" set \"name\" = ?, \"access_level\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('roles', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'roles'",
+            "update \"roles\" set \"name\" = ?, \"access_level\" = ?, \"updated_at\" = ?, \"department\" = ?, \"rank\" = ? where \"id\" = ?",
             "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
             "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
             "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"

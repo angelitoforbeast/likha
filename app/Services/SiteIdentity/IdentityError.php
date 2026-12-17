@@ -34,6 +34,8 @@ final class IdentityError extends RuntimeException
         // Spec 389: pages of another team were given to a team; the answer lists them (`held`) and asks to confirm.
         'pages_held' => 'Some of these pages are in another team. Move them to this team?',
         'idempotency_conflict' => 'This request key was already used for another account.',
+        // Spec 419 amendment 3: a batch of role changes with a refused row; nothing was saved (`refusals` lists them).
+        'roles_refused' => 'Nothing was saved. Some of these role changes are not allowed.',
         // Spec 414: company sign-up and its approval (CompanySignup, SignupRefused).
         'account_exists' => 'This Gmail is already used by an account.',
         'request_pending' => 'This Gmail already has a request waiting for approval.',
@@ -47,7 +49,7 @@ final class IdentityError extends RuntimeException
         'not_found' => 404, 'unauthorized' => 401, 'invalid_credentials' => 401, 'not_linked' => 401, 'too_many_attempts' => 429,
         'slow_down' => 429, 'forbidden' => 403, 'ceo_protected' => 403, 'owner_protected' => 403, 'owner_taken' => 422, 'company_inactive' => 403, 'ip_not_allowed' => 403,
         'email_taken' => 422, 'invalid' => 422, 'last_ceo' => 422, 'chart_refused' => 422, 'chart_unreadable' => 422, 'chart_too_large' => 422,
-        'idempotency_conflict' => 422, 'google_taken' => 409, 'stale_chart' => 409, 'box_missing' => 404, 'no_account' => 404, 'pages_held' => 422, 'too_large' => 413,
+        'idempotency_conflict' => 422, 'roles_refused' => 422, 'google_taken' => 409, 'stale_chart' => 409, 'box_missing' => 404, 'no_account' => 404, 'pages_held' => 422, 'too_large' => 413,
         'unavailable' => 503, 'account_exists' => 409, 'request_pending' => 409, 'not_pending' => 409, 'cannot_approve' => 409,
     ];
 

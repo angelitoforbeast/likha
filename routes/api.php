@@ -82,8 +82,11 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::post('/sign-in', 'signIn')->name('sign-in');
         Route::post('/sign-in-google', 'signInGoogle')->name('sign-in-google');
         Route::get('/roles', 'roles')->name('roles');
+        // Spec 419 amendment 3: the Assign roles screen (who may give which role to whom; one Save, all or nothing).
+        Route::get('/roles/assignable', 'assignableRoles')->name('roles.assignable');
         Route::get('/users', 'users')->name('users');
         Route::post('/users', 'createUser')->name('users.create');
+        Route::post('/users/roles', 'changeRoles')->name('users.roles');
         Route::get('/users/{id}', 'showUser')->name('users.show');
         Route::patch('/users/{id}', 'updateUser')->name('users.update');
         Route::post('/users/{id}/password', 'password')->name('users.password');

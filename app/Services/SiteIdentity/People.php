@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Support\AccountRoles;
 use App\Support\Company;
 use App\Support\CompanyOwners;
+use App\Support\OrgChart\ChartLog;
+use App\Support\OrgChart\RoleAssigner;
 use App\Support\UserCompanies;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -152,10 +154,94 @@ final class People
         });
     }
 
+    /**
+     * Spec 419 amendment 3: the Owner, the CEO and a live Admin change roles by the rules of before (creatableBy, mayActOn,
+     * one Owner, the last CEO); anyone else only as a branch editor (RoleAssigner: people below their box, roles of their
+     * department ranked below their own).
+     */
+    public static function managesRoles(Actor $actor): bool
+    {
+        return AccountRoles::isCeoOrOwner($actor->role) || (AccountRoles::canonical($actor->role) === AccountRoles::ADMIN && AccountRoles::adminLive());
+    }
+
+    /**
+     * Spec 419 amendment 3 GET roles/assignable: {roles: the role names the actor may give, people: the site user ids the
+     * actor may change (null = everyone of the company), departments: [{role, department, rank}]}. Owner, CEO, Admin: the
+     * roles they may give as before. A branch editor: RoleAssigner. Anyone else 403 `forbidden`.
+     */
+    public static function assignable(Actor $actor): array
+    {
+        $departments = RoleAssigner::departments();
+        if (self::managesRoles($actor)) {
+            $creatable = AccountRoles::creatableBy($actor->role);
+
+            return ['roles' => array_values(array_filter(AccountRoles::CONTRACT_ORDER, fn ($r) => in_array($r, $creatable, true))),
+                'people' => null, 'departments' => $departments];
+        }
+        $assigner = RoleAssigner::of($actor->id, $actor->role, $actor->company);
+        if (!$assigner->isBranchEditor()) throw new IdentityError('forbidden');
+        $ids = $assigner->branchPeople();
+        $rows = self::rowsOf($ids);
+        $people = array_values(array_filter($ids, fn (int $id) => isset($rows[$id]) && self::find($actor->company, $id) !== null
+            && $assigner->mayChangeFrom($rows[$id]['profile']?->role)));
+        $roles = array_values(array_filter(array_map(fn ($r) => AccountRoles::canonical($r), $assigner->giveable())));
+
+        return ['roles' => $roles, 'people' => $people, 'departments' => $departments];
+    }
+
+    /**
+     * Spec 419 amendment 3 POST users/roles {changes: [{user_id, role}]}: several role changes, all or nothing, each with
+     * the checks of PATCH users/{id} (each against the changes before it). Answer {users: [user shapes]}; a refusal of any
+     * row saves none: 422 `roles_refused` with `refusals: [{index, user_id, error, message}]`.
+     */
+    public static function changeRoles(Actor $actor, array $body): array
+    {
+        $changes = $body['changes'] ?? null;
+        if (!is_array($changes) || $changes === [] || !array_is_list($changes)) throw IdentityError::invalid('Send changes: a list of {user_id, role}.');
+        if (count($changes) > 200) throw IdentityError::invalid('Send at most 200 changes at a time.');
+        $seen = [];
+        foreach ($changes as $c) {
+            $uid = is_array($c) ? filter_var($c['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : false;
+            if ($uid === false || !array_key_exists('role', $c)) throw IdentityError::invalid('Each change needs user_id and role.');
+            if (isset($seen[$uid])) throw IdentityError::invalid('Each person can be changed once per save.');
+            $seen[$uid] = true;
+        }
+
+        $refusals = [];
+        $users = [];
+        DB::beginTransaction();
+        try {
+            foreach ($changes as $i => $c) {
+                try {
+                    $users[] = DB::transaction(fn () => self::update($actor, $c['user_id'], ['role' => $c['role']]));
+                } catch (IdentityError $e) {
+                    $refusals[] = ['index' => $i, 'user_id' => (int) $c['user_id'], 'error' => $e->errorCode, 'message' => $e->getMessage()];
+                }
+            }
+            if ($refusals !== []) {
+                DB::rollBack();
+                throw new IdentityError('roles_refused', null, ['refusals' => $refusals]);
+            }
+            DB::commit();
+        } catch (IdentityError $e) {
+            if (DB::transactionLevel() > 0 && $e->errorCode !== 'roles_refused') DB::rollBack();
+            throw $e;
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) DB::rollBack();
+            throw $e;
+        }
+
+        return ['users' => $users];
+    }
+
     /** PATCH users/{id}: any of name, email, role. */
     public static function update(Actor $actor, mixed $id, array $body): array
     {
-        $row = self::target($actor, $id);
+        // Spec 419 amendment 3: a role change by anyone but the Owner, the CEO and an Admin follows the branch rule. A
+        // branch editor's role-only change reaches people below their box; name and email stay with target().
+        $assigner = array_key_exists('role', $body) && !self::managesRoles($actor) ? RoleAssigner::of($actor->id, $actor->role, $actor->company) : null;
+        $roleOnly = $assigner !== null && $assigner->isBranchEditor() && !array_key_exists('name', $body) && !array_key_exists('email', $body);
+        $row = $roleOnly ? (self::find($actor->company, $id) ?? throw new IdentityError('not_found')) : self::target($actor, $id);
         $uid = (int) $row['user']->id;
         if (!array_key_exists('name', $body) && !array_key_exists('email', $body) && !array_key_exists('role', $body)) {
             throw IdentityError::invalid('Send name, email or role.');
@@ -170,7 +256,10 @@ final class People
         }
         if (array_key_exists('role', $body)) {
             $role = self::role($body['role']);
-            if ($role !== $current) {
+            if ($role !== $current && $assigner !== null) {
+                $why = $assigner->refusal($uid, $row['profile']?->role, $role);
+                if ($why !== null) throw new IdentityError('forbidden', $why);
+            } elseif ($role !== $current) {
                 $refusal = AccountRoles::giveRefusal($actor->role, $role);
                 if ($refusal !== null) throw new IdentityError($refusal);
                 if ($role === AccountRoles::OWNER && CompanyOwners::taken($actor->company, $uid)) throw new IdentityError(CompanyOwners::TAKEN);
@@ -181,15 +270,32 @@ final class People
             }
             $profile['role'] = $role;
         }
-        DB::transaction(function () use ($actor, $uid, $users, $profile) {
+        DB::transaction(function () use ($actor, $uid, $users, $profile, $assigner) {
+            $before = null;
             // A role change re-reads the target under the lock: it removes a CEO (or the Owner) when the target is one now
             // and the new role is neither.
             if (isset($profile['role'])) {
-                self::checkLocked($actor, $uid, fn () => !AccountRoles::isCeoOrOwner($profile['role']));
-                if ($profile['role'] === AccountRoles::OWNER && CompanyOwners::taken($actor->company, $uid, lock: true)) throw new IdentityError(CompanyOwners::TAKEN);
+                if ($assigner !== null) {
+                    // Spec 419 amendment 3: the branch rule again on the role as it is now.
+                    self::lockUsersQuery([$uid])->get();
+                    $before = DB::table('employee_profiles')->where('user_id', $uid)->orderBy('id')->lockForUpdate()->value('role');
+                    if (AccountRoles::canonical($before) !== $profile['role']) {
+                        $why = $assigner->refusal($uid, $before, $profile['role']);
+                        if ($why !== null) throw new IdentityError('forbidden', $why);
+                    }
+                } else {
+                    self::checkLocked($actor, $uid, fn () => !AccountRoles::isCeoOrOwner($profile['role']));
+                    if ($profile['role'] === AccountRoles::OWNER && CompanyOwners::taken($actor->company, $uid, lock: true)) throw new IdentityError(CompanyOwners::TAKEN);
+                    $before = DB::table('employee_profiles')->where('user_id', $uid)->orderBy('id')->value('role');
+                }
             }
             DB::table('users')->where('id', $uid)->update($users + ['updated_at' => now()]);
             if ($profile) DB::table('employee_profiles')->where('user_id', $uid)->update($profile + ['updated_at' => now()]);
+            // Spec 419 amendment 3: one history row per role change.
+            if (isset($profile['role'])) {
+                ChartLog::actAs($actor->id);
+                RoleAssigner::log($actor->company, $uid, $before, $profile['role']);
+            }
         });
 
         return self::shape(self::find($actor->company, $uid));

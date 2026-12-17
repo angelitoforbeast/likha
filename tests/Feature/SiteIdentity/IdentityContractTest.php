@@ -54,8 +54,11 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['POST', 'sign-in', 'site-identity.sign-in'],
         ['POST', 'sign-in-google', 'site-identity.sign-in-google'],
         ['GET', 'roles', 'site-identity.roles'],
+        // Spec 419 amendment 3: the Assign roles screen.
+        ['GET', 'roles/assignable', 'site-identity.roles.assignable'],
         ['GET', 'users', 'site-identity.users'],
         ['POST', 'users', 'site-identity.users.create'],
+        ['POST', 'users/roles', 'site-identity.users.roles'],
         ['GET', 'users/{id}', 'site-identity.users.show'],
         ['PATCH', 'users/{id}', 'site-identity.users.update'],
         ['POST', 'users/{id}/password', 'site-identity.users.password'],

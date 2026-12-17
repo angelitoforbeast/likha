@@ -244,24 +244,29 @@ class ReviewRound4Test extends SiteIdentityTestCase
         }
     }
 
-    // ---- Item 3: a Marketing - OIC changes roles only within Marketing, Data Encoder - OIC and Data Encoder ----
+    // ---- Item 3: a Marketing - OIC never raises anyone to its own rank or above ----
+    // Spec 419 amendment 3 replaced the rest: a role change by anyone but the Owner, the CEO and an Admin follows the
+    // branch rule (people below their box, roles of their department ranked below their own; tests/Feature/AssignRoles419).
 
     public function test_item3_a_marketing_oic_cannot_raise_anyone_to_marketing_oic_or_above(): void
     {
         $oic = $this->person('likha', 'Marketing - OIC');
         $m = $this->person('likha', 'Marketing Staff 1');
-        foreach (['Marketing - OIC' => 'forbidden', 'Admin' => 'forbidden', 'CEO' => 'ceo_protected'] as $role => $code) {
-            $this->assertError($this->api('PATCH', "users/{$m->id}", ['role' => $role], $oic), 403, $code);
+        foreach (['Marketing - OIC', 'Admin', 'CEO'] as $role) {
+            $this->assertError($this->api('PATCH', "users/{$m->id}", ['role' => $role], $oic), 403, 'forbidden');
             $this->assertSame('Marketing Staff 1', DB::table('employee_profiles')->where('user_id', $m->id)->value('role'));
         }
     }
 
-    public function test_item3_a_marketing_oic_moves_people_between_its_three_target_roles(): void
+    public function test_item3_spec_419_3_a_marketing_oic_outside_the_chart_changes_no_role(): void
     {
         $oic = $this->person('likha', 'Marketing - OIC');
         $m = $this->person('likha', 'Marketing Staff 1');
-        $this->api('PATCH', "users/{$m->id}", ['role' => 'Data Encoder - OIC'], $oic)->assertOk()->assertJsonPath('user.role', 'Data Encoder - OIC');
-        $this->api('PATCH', "users/{$m->id}", ['role' => 'Data Encoder'], $oic)->assertOk()->assertJsonPath('user.role', 'Data Encoder');
-        $this->api('PATCH', "users/{$m->id}", ['role' => 'Marketing Staff 1'], $oic)->assertOk()->assertJsonPath('user.role', 'Marketing Staff 1');
+        foreach (['Data Encoder - OIC', 'Data Encoder', 'Marketing Staff 2'] as $role) {
+            $this->assertError($this->api('PATCH', "users/{$m->id}", ['role' => $role], $oic), 403, 'forbidden');
+        }
+        $this->assertSame('Marketing Staff 1', DB::table('employee_profiles')->where('user_id', $m->id)->value('role'));
+        // Its name and email changes are as before (spec 379).
+        $this->api('PATCH', "users/{$m->id}", ['name' => 'Renamed Staff'], $oic)->assertOk()->assertJsonPath('user.name', 'Renamed Staff');
     }
 }

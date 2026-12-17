@@ -57,6 +57,25 @@ class SiteIdentityController extends Controller
         });
     }
 
+    /**
+     * Spec 419 amendment 3 GET roles/assignable: what the actor may do on the Assign roles screen, {roles, people (null =
+     * everyone of the company), departments: [{role, department, rank}]} (People::assignable). 403 `forbidden` for anyone
+     * who may change no one's role.
+     */
+    public function assignableRoles(Request $request): Response
+    {
+        return $this->run($request, fn (array $body, Actor $actor) => People::assignable($actor), tagged: true);
+    }
+
+    /**
+     * Spec 419 amendment 3 POST users/roles {changes: [{user_id, role}]}: the Assign roles screen's one Save, all or
+     * nothing (People::changeRoles). Answer {users: [user shapes]}; 422 `roles_refused` with `refusals`.
+     */
+    public function changeRoles(Request $request): Response
+    {
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, People::changeRoles($actor, $body)));
+    }
+
     public function users(Request $request): Response
     {
         return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, People::page($actor, $request->query('page', '1'))), tagged: true);

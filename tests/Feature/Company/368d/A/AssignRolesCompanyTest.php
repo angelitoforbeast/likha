@@ -87,7 +87,11 @@ class AssignRolesCompanyTest extends JntCompanyTestCase
         $this->get('/assign-roles')->assertOk();
         $this->postJson('/assign-roles/' . $u->id, ['user_id' => $u->id, 'role_name' => 'Marketing'])->assertOk();
         // Spec 379: the one read of the identity switch (is Admin offered?) is not a company read.
-        $sql = array_column(array_filter(DB::getQueryLog(), fn ($q) => ($q['bindings'] ?? []) !== ['site_identity.enabled']), 'query');
+        // Spec 419 amendment 3: a role change writes one history row: the org chart is read for the person's box (the
+        // company's chart row, not a filter) and the actor's name is looked up by id. Neither scopes a list by company.
+        $history = fn ($q) => str_contains(implode(',', array_map('strval', $q['bindings'] ?? [])), '.org_chart')
+            || $q['query'] === 'select "id", "name", "email", "updated_at", "google_subject" from "users" where "id" in (?)';
+        $sql = array_column(array_filter(DB::getQueryLog(), fn ($q) => ($q['bindings'] ?? []) !== ['site_identity.enabled'] && !$history($q)), 'query');
         DB::disableQueryLog();
         $this->assertSame([], array_values(array_filter($sql, fn ($q) => str_contains($q, 'app_settings') || str_contains($q, '"id" in'))),
             'no company read or filter with one company');

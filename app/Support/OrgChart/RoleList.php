@@ -47,6 +47,33 @@ final class RoleList
         AccountRoles::CEO => true,
     ];
 
+    /**
+     * Spec 419 amendment 3: each role's department and rank (higher = more senior), as migration 419400 first fills the
+     * roles table's `department` and `rank` columns (the CEO edits them on /roles/index afterwards). Owner, CEO and Admin
+     * have none. A branch editor gives only roles of their own department ranked below their own (RoleAssigner).
+     *
+     * @var array<string, array{0: string, 1: int}>
+     */
+    public const LADDER = [
+        AccountRoles::MARKETING => ['Marketing', 1],
+        AccountRoles::MARKETING_STAFF_2 => ['Marketing', 2],
+        AccountRoles::MARKETING_STAFF_3 => ['Marketing', 3],
+        AccountRoles::SENIOR_MARKETING => ['Marketing', 4],
+        AccountRoles::MARKETING_OIC => ['Marketing', 5],
+        AccountRoles::MARKETING_MANAGER => ['Marketing', 6],
+        AccountRoles::MARKETING_ASSISTANT_1 => ['Marketing Assistant', 1],
+        AccountRoles::MARKETING_ASSISTANT_2 => ['Marketing Assistant', 2],
+        AccountRoles::MARKETING_ASSISTANT_3 => ['Marketing Assistant', 3],
+        AccountRoles::MARKETING_ASSISTANT_OIC => ['Marketing Assistant', 5],
+        AccountRoles::DATA_ENCODER => ['Data Encoder', 1],
+        AccountRoles::DATA_ENCODER_2 => ['Data Encoder', 2],
+        AccountRoles::SENIOR_DATA_ENCODER => ['Data Encoder', 4],
+        AccountRoles::DATA_ENCODER_OIC => ['Data Encoder', 5],
+        AccountRoles::QA => ['QA', 1],
+        AccountRoles::SENIOR_QA => ['QA', 4],
+        AccountRoles::QA_OIC => ['QA', 5],
+    ];
+
     /** Seeds every active company's "Sees all pages" row (RolePageAccess::seed; idempotent, earlier choices kept). */
     public static function seedSeesAll(): void
     {

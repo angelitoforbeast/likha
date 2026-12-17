@@ -152,7 +152,9 @@ Route::middleware(['auth', 'allowed_ip'])->group(function () {
 });
 
 Route::get('/assign-roles', [RoleAssignmentController::class, 'index'])->middleware('auth');
-Route::post('/assign-roles/{id}', [RoleAssignmentController::class, 'update'])->middleware('auth');
+// Spec 419 amendment 3: the page's one Save (every change checked, all or nothing). Before /{id}.
+Route::post('/assign-roles/save', [RoleAssignmentController::class, 'save'])->middleware(['auth', 'throttle:60,1']);
+Route::post('/assign-roles/{id}',[RoleAssignmentController::class, 'update'])->middleware('auth');
 
 // 100 GPT generations per hour per IP — protects OpenAI billing from runaway loops.
 // Bumped from 20 → 100 (5x) per user request — limit was hitting normal users.
@@ -1323,7 +1325,6 @@ Route::post('/task/update-team-task', [TaskController::class, 'updateTeamTask'])
     Route::get('/roles/index', [\App\Http\Controllers\RoleController::class, 'index']);
     Route::post('/roles/store', [\App\Http\Controllers\RoleController::class, 'store'])->name('roles.store');
     Route::post('/roles/update/{id}', [\App\Http\Controllers\RoleController::class, 'update'])->name('roles.update');
-
     // ✅ Ads Manager
     Route::view('/ads_manager/campaign', 'ads_manager.campaign');
     Route::view('/ads_manager/index', 'ads_manager.index');
