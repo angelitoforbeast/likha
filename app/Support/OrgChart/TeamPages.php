@@ -194,7 +194,10 @@ final class TeamPages
         // (no pages) for everyone but the CEO and the Owner.
         if ($chart === null) return $byChart && !AccountRoles::isCeoOrOwner($role) ? [] : null;
 
-        return self::resolve($chart, $userId, $role, self::companyPages($co), $byChart);
+        // Spec 419: with the switch on, a role with "Sees all pages" sees every page (pages only, never routes).
+        $seesAll = $byChart && RolePageAccess::seesAll($co, $role);
+
+        return self::resolve($chart, $userId, $role, self::companyPages($co), $byChart, $seesAll);
     }
 
     /**
@@ -231,7 +234,7 @@ final class TeamPages
      * @param  array<string, string>  $companyPages  page key => name
      * @return array<string, string>|null page key => name, sorted by name; null for every page
      */
-    public static function resolve(OrgChart $chart, int $userId, ?string $role, array $companyPages, bool $byChart = false): ?array
+    public static function resolve(OrgChart $chart, int $userId, ?string $role, array $companyPages, bool $byChart = false, bool $seesAll = false): ?array
     {
         if (AccountRoles::isCeoOrOwner($role)) return null;
         $level = $chart->roleLevel($role);
@@ -240,9 +243,14 @@ final class TeamPages
             // Spec 411 amendment 3 (the company's "page access follows the org chart" switch on): only the chart opens
             // pages. A box on the top level (its own level, else the role's) sees every page; a team member their
             // team's pages; a Manager the teams under them; anyone else (not placed, or placed with no team) none.
+            // Spec 419: a role with "Sees all pages" sees every page wherever it sits (pages only, never routes); a box
+            // connected to no box above it (a deleted line, or never connected) and not on the top level counts as not
+            // placed: none.
+            if ($seesAll) return null;
             if ($box === null) return [];
             $top = $chart->org()['levels'][0]['id'] ?? null;
             if ($top !== null && ($chart->meta((string) $box['id'])['level'] ?? $level) === $top) return null;
+            if ($box['parent_id'] === null) return [];
 
             return self::teamsOf($chart, (string) $box['id'], $level, $companyPages) ?? [];
         }
