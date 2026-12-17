@@ -35,11 +35,15 @@ class BookingsController extends Controller
         } catch (BookingError $e) {
             abort($e->status() === 403 ? 403 : 404);
         }
-        $pages = $this->desk->pages($uid, $co);
+        // Spec 419 amendment 2: the page picker keeps to the teams picked in the Team filter (only narrows; the page calls
+        // still take any of the person's pages).
+        $visible = \App\Services\Bookings\BookingPages::visibleTo($uid, $co);
+        $pages = self::pickedPages($this->desk->pages($uid, $co), $visible);
 
         return view('bookings.index', [
             'pages' => $pages, 'company' => Company::name($co), 'canSetup' => BookingDesk::canSetup($role),
             'page' => $this->initialPage($request, $pages), 'today' => now('Asia/Manila')->toDateString(),
+            'teamVisible' => $visible,
         ]);
     }
 
@@ -134,6 +138,22 @@ class BookingsController extends Controller
         $f = $this->flow->pageFlow($page);
 
         return $f ? ['id' => $f->id, 'name' => (string) $f->name, 'url' => '/chatbot/flows/' . $f->id] : null;
+    }
+
+    /**
+     * Spec 419 amendment 2: $pages ({key, name}) kept to the teams the request picks (TeamScope::picked on the person's
+     * pages $visible, null for every page); as given when no team is picked.
+     *
+     * @param  list<array{key: string, name: string}>  $pages
+     * @return list<array{key: string, name: string}>
+     */
+    private static function pickedPages(array $pages, ?array $visible): array
+    {
+        $picked = \App\Support\OrgChart\TeamScope::picked($visible);
+        if ($picked === $visible) return $pages;
+        $keys = array_flip(array_map(fn ($n) => Company::pageKey((string) $n), (array) $picked));
+
+        return array_values(array_filter($pages, fn ($p) => isset($keys[$p['key']])));
     }
 
     /** @return array{0: int, 1: ?string, 2: string} user id, role, company */

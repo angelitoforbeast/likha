@@ -59,7 +59,7 @@ class MacroOutputPageNameController extends Controller
             ->orderByDesc('id');
 
         // Spec 419: the team's pages while the company's "Page access follows the org chart" switch is on.
-        $rows = \App\Support\OrgChart\TeamScope::narrow($query, 'PAGE', \App\Support\OrgChart\TeamScope::byChart())->get();
+        $rows = \App\Support\OrgChart\TeamScope::narrow($query, 'PAGE', \App\Support\OrgChart\TeamScope::picked(\App\Support\OrgChart\TeamScope::byChart()))->get(); // spec 419 amendment 2: and the Team filter's teams
 
         return view('macro_output.page-fullname', compact('rows', 'date'));
     }

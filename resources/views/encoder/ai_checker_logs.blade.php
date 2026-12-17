@@ -41,6 +41,9 @@
     {{-- ════════ 🌙 Night run ════════ --}}
     @include('encoder._night_run')
 
+    {{-- Spec 419 amendment 2: the Team filter (the batches and the per-row fixes below). --}}
+    <x-team-filter screen="ai-checker-logs" />
+
     {{-- ════════ AI Checker batches (grouped by batch_id) ════════ --}}
     <div>
       <h2 class="text-base font-bold text-gray-800 mb-2">🤖 AI Checker — Batches</h2>

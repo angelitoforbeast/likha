@@ -70,7 +70,8 @@ class OrderEncodeFinalController extends Controller
 
         // Spec 368b: the orders of the user's company's pages; spec 415: of its team's pages when the company's "page access
         // follows the org chart" switch is on.
-        $team = \App\Support\OrgChart\TeamScope::byChart();
+        // Spec 419 amendment 2: and the teams picked in the Team filter (only narrows).
+        $team = \App\Support\OrgChart\TeamScope::picked(\App\Support\OrgChart\TeamScope::byChart());
         $scope = fn () => \App\Support\OrgChart\TeamScope::narrow(\App\Support\Company::scope(OrderEncode::whereIn('mode', [ImportShadow::MODE, 'shadow']), 'page'), 'page', $team)->whereNotNull('macro_output_id');
         $base = $scope()->where('created_at', '>=', $from->copy()->startOfDay())->where('created_at', '<=', $to->copy()->endOfDay())
             ->when($page !== '', fn ($q) => $q->where('page', $page));

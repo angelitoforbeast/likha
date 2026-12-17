@@ -62,6 +62,6 @@ class MacroOrdersController extends Controller
 
         // Spec 393: one query with the bot's page read (MacroOrdersRead); spec 419: the team's pages while the company's
         // "Page access follows the org chart" switch is on (null: every page, as before).
-        return view('macro.orders', \App\Services\SiteReads\Pages\Reports\MacroOrdersReport::build($startStr, $endStr, $q, $by, false, \App\Support\OrgChart\TeamScope::byChart()));
+        return view('macro.orders', \App\Services\SiteReads\Pages\Reports\MacroOrdersReport::build($startStr, $endStr, $q, $by, false, \App\Support\OrgChart\TeamScope::picked(\App\Support\OrgChart\TeamScope::byChart()))); // spec 419 amendment 2: and the Team filter's teams
     }
 }
