@@ -22,9 +22,9 @@
       <table class="table-auto w-full border text-sm">
         <thead>
           <tr class="bg-gray-100">
-            <th class="border px-3 py-2">User ID</th>
+            <th class="border px-3 py-2 hidden sm:table-cell">User ID</th>
             <th class="border px-3 py-2">Name</th>
-            <th class="border px-3 py-2">Email</th>
+            <th class="border px-3 py-2 hidden md:table-cell">Email</th>
             <th class="border px-3 py-2">Role</th>
           </tr>
         </thead>
@@ -37,9 +37,9 @@
               $options = collect($roles);
             @endphp
             <tr data-row="{{ $user->id }}">
-              <td class="border px-3 py-2 text-center">{{ $user->id }}</td>
-              <td class="border px-3 py-2 text-center">{{ $profile?->name ?: $user->name }}</td>
-              <td class="border px-3 py-2 text-center break-all">{{ $user->email }}</td>
+              <td class="border px-3 py-2 text-center hidden sm:table-cell">{{ $user->id }}</td>
+              <td class="border px-3 py-2 text-center">{{ $profile?->name ?: $user->name }}<div class="md:hidden text-xs text-gray-500 break-all">{{ $user->email }}</div></td>
+              <td class="border px-3 py-2 text-center break-all hidden md:table-cell">{{ $user->email }}</td>
               <td class="border px-3 py-2 text-center">
                 @if(\App\Support\AccountRoles::isOwner($role) && !($viewerIsOwner ?? false))
                   {{-- Spec 385: only the Owner changes the Owner's role. --}}
