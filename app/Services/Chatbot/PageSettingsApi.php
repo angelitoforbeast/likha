@@ -27,8 +27,12 @@ class PageSettingsApi
         'list' => 'GET', 'page' => 'GET', 'values' => 'GET', 'row' => 'GET', 'history' => 'GET', 'preview' => 'GET',
         'changes' => 'GET', 'connections' => 'GET', 'ad-groups' => 'GET',
         'save' => 'POST', 'active' => 'POST', 'provider' => 'POST', 'cells' => 'POST', 'column' => 'POST',
-        'upload' => 'POST',
+        'upload' => 'POST', 'generate' => 'POST', 'generate-estimate' => 'POST', 'generate-status' => 'GET',
     ];
+
+    /** Generate starts per person: at most this many in GENERATE_WINDOW seconds (each one is an AI question). */
+    public const GENERATE_MAX = 30;
+    public const GENERATE_WINDOW = 600;
 
     public function __construct(private PageSettingsScreen $screen)
     {
@@ -44,8 +48,8 @@ class PageSettingsApi
 
         try {
             return match ($action) {
-                'list' => [200, $this->screen->summaries()],
-                'page' => $this->withPage($params, fn (string $p) => [200, $this->screen->editor($p)]),
+                'list' => [200, $this->screen->summaries() + ['generate' => (bool) config('services.chatbot.generate', true)]],
+                'page' => $this->withPage($params, fn (string $p) => [200, $this->screen->editor($p) + ['generate' => (bool) config('services.chatbot.generate', true)]]),
                 'values' => $this->withPage($params, fn (string $p) => [200, $this->screen->values($p)]),
                 'row' => $this->withPage($params, fn (string $p) => [200, $this->screen->row($p)]),
                 'save' => $this->withPage($params, fn (string $p) => $this->screen->save($p, $params['changes'] ?? [], $params['flow'] ?? null, (bool) ($params['force'] ?? false))),
@@ -59,6 +63,9 @@ class PageSettingsApi
                 'column' => $this->old('column', ['name' => self::str($params, 'name', 100)], 'POST'),
                 'ad-groups' => $this->adGroups($params),
                 'upload' => $this->withPage($params, fn (string $p) => $this->upload($p, $params)),
+                'generate' => $this->withPage($params, fn (string $p) => $this->generate($p, $params)),
+                'generate-estimate' => $this->withPage($params, fn (string $p) => [200, app(PageGenerate::class)->estimate($p, is_array($params['form'] ?? null) ? $params['form'] : [])]),
+                'generate-status' => ($s = app(PageGenerate::class)->status(self::str($params, 'token', 40))) === null ? [404, ['error' => 'This result is gone. Generate again.']] : [200, $s],
             };
         } catch (HttpExceptionInterface $e) {
             return [$e->getStatusCode(), ['error' => match ($e->getStatusCode()) { 403 => "You can't do this.", 404 => 'This page is not on your list.', default => 'This could not be done.' }]];
@@ -129,6 +136,26 @@ class PageSettingsApi
         if (!$res['ok']) return [422, ['error' => $res['error']]];
 
         return [200, ['url' => $res['url'], 'key' => $key]];
+    }
+
+    /** Starts Generate (or Regenerate of some fields) for the page; the token to read its state with. */
+    private function generate(string $page, array $params): array
+    {
+        if (!config('services.chatbot.generate', true)) return [403, ['error' => 'Generate is turned off.']];
+        $form = is_array($params['form'] ?? null) ? $params['form'] : [];
+        if ($errors = PageGenerate::formErrors($form)) return [422, ['error' => 'Fill in the product first.', 'errors' => $errors]];
+        $only = null;
+        if (isset($params['only'])) {
+            $plan = app(PageGenerate::class)->plan($page, null);
+            $known = array_merge($plan['texts'], $plan['images'], ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'product_photos', 'selling_points', 'who_buys', 'promo']);
+            $only = is_array($params['only']) ? array_values(array_filter($params['only'], fn ($k) => is_string($k) && in_array($k, $known, true))) : [];
+            if (!$only || count($only) > 60) return [422, ['error' => 'Pick a field that Generate writes.']];
+        }
+        $key = 'page-generate:' . Auth::id();
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($key, self::GENERATE_MAX)) return [429, ['error' => 'Too many Generate runs. Try again in a few minutes.']];
+        \Illuminate\Support\Facades\RateLimiter::hit($key, self::GENERATE_WINDOW);
+
+        return [200, ['token' => app(PageGenerate::class)->start($page, $form, $only)]];
     }
 
     private function adGroups(array $params): array

@@ -19,5 +19,6 @@
 </div>
 <script src="{{ asset('js/chatbot-paste.js') }}?v={{ substr(md5_file(public_path('js/chatbot-paste.js')), 0, 10) }}"></script>
 <script src="{{ asset('js/chatbot-pages-ui.js') }}?v={{ substr(md5_file(public_path('js/chatbot-pages-ui.js')), 0, 10) }}"></script>
+<script src="{{ asset('js/chatbot-page-generate.js') }}?v={{ substr(md5_file(public_path('js/chatbot-page-generate.js')), 0, 10) }}"></script>
 <script src="{{ asset('js/chatbot-page-editor.js') }}?v={{ substr(md5_file(public_path('js/chatbot-page-editor.js')), 0, 10) }}"></script>
 @endsection

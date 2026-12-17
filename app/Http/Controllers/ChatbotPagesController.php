@@ -36,7 +36,7 @@ class ChatbotPagesController extends Controller
         $found = $this->screen->find(rawurldecode($page));
         if ($found === null) abort(404);
 
-        return view('chatbot.page', $this->common() + ['page' => $found, 'pageRef' => $page]);
+        return view('chatbot.page', $this->common() + ['page' => $found, 'pageRef' => $page, 'generate' => config('services.chatbot.generate', true) ? '1' : '0']);
     }
 
     public function api(Request $request, string $action)

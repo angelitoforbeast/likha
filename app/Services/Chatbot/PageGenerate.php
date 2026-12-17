@@ -1,0 +1,276 @@
+<?php
+
+namespace App\Services\Chatbot;
+
+use App\Services\ChatbotFields;
+use App\Services\PageSettings;
+use App\Support\Company;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Spec 421 Generate: from the product (name, price options, quantity, item name in J&T, photos, selling points, who
+ * buys, promo, language) the AI writes every text field of the page (messages, follow-ups, after order, comments, AI
+ * prompts) in one question, and the pictures (main picture, each follow-up's and after-order's) are made on the server
+ * from templates and the product photos (PageImages) and uploaded to the Image Host (folder = the page's Meta page ID).
+ * Nothing is saved: the result is Was / New per field for the editor's draft (Use N selected, then Save).
+ *
+ * start() answers at once with a token; the work runs after the response (a web request, or the bot's signed call, never
+ * waits on the AI), and status() is read until it is done. The result is kept 2 hours for the person who asked, in their
+ * company. Regenerate is start() with only some fields.
+ */
+class PageGenerate
+{
+    public const TTL = 7200;
+    public const LANGUAGES = ['Taglish', 'English', 'Filipino'];
+    public const MAX_OPTIONS = 10;
+    public const DEFAULT_STEPS = 8;
+    /** The text fields the AI writes, by group, besides the follow-ups and after-order texts. */
+    public const TEXTS = ['main_flow', 'main_flow_2', 'fill_up_form', 'loop_3_form', 'comment_reply_1', 'comment_reply_2', 'comment_reply_3', 'comment_pm', 'prompt_1', 'prompt_2', 'prompt_3'];
+    private const ABOUT = [
+        'main_flow' => 'the first reply to a new customer: greeting, the offer with every price option, and a question that asks how many they want',
+        'main_flow_2' => 'the second message: asks for the order details (name, mobile number, complete address)',
+        'fill_up_form' => 'the order form, one line per detail to fill in: Name, Mobile number, Complete address (house no., street, barangay, city, province), Landmark, Quantity',
+        'loop_3_form' => 'the order form sent again when a detail is missing: short, polite, the same lines',
+        'comment_reply_1' => 'a public reply to someone who comments on a post or ad (short, tells them to check their inbox)',
+        'comment_reply_2' => 'another public comment reply, worded differently',
+        'comment_reply_3' => 'a third public comment reply, worded differently',
+        'comment_pm' => 'the private message sent to someone who comments: the offer and how to order',
+        'prompt_1' => 'instructions for the AI that answers customers of this page: who it is, the product, every price, the promo, how to take an order; plain sentences',
+        'prompt_2' => 'instructions for the AI on answering questions (ingredients, use, delivery, COD, how long shipping takes) truthfully from the selling points only',
+        'prompt_3' => 'instructions for the AI on objections (price, trust, delivery) and on never inventing facts',
+    ];
+
+    public function __construct(private PageSettingsScreen $screen, private PageSettings $settings, private ImageHost $host, private PageImages $images)
+    {
+    }
+
+    /** The form's errors (empty when it can run). @return array<string, string> */
+    public static function formErrors(array $form): array
+    {
+        $e = [];
+        if (self::str($form, 'product_name', 120) === '') $e['product_name'] = 'Type the product name.';
+        if (!self::prices($form)) $e['prices'] = 'Add at least one price option with its price.';
+        if (!in_array(self::str($form, 'language', 20) ?: 'Taglish', self::LANGUAGES, true)) $e['language'] = 'Pick a language.';
+        foreach (self::photos($form) as $p) if (!preg_match('#^https?://#i', $p)) { $e['product_photos'] = 'Use photo links that start with https://.'; break; }
+
+        return $e;
+    }
+
+    /** The cost before it runs: the question's size and an answer of about 260 tokens per text field. */
+    public function estimate(string $page, array $form): array
+    {
+        [$provider, $model] = app(PageGenerateAi::class)->choice($page);
+        $plan = $this->plan($page, null);
+        [$system, $user] = $this->question($page, $form, $plan);
+        $in = (int) ceil((mb_strlen($system) + mb_strlen($user)) / 3.5);
+        $out = 260 * count($plan['texts']) + 40 * count($plan['images']);
+        [$micros] = ChatbotAiCost::of($model, $in, $out);
+
+        return ['provider' => $provider, 'model' => $model, 'usd' => $micros === null ? null : round($micros / 1e6, 4),
+            'php' => $micros === null ? null : round($micros / 1e6 * (float) config('services.chatbot.usd_php', 58), 2),
+            'texts' => count($plan['texts']), 'images' => count($plan['images']), 'image_host' => $this->host->hasKey()];
+    }
+
+    /** Starts the work after the response; the token for status(). */
+    public function start(string $page, array $form, ?array $only): string
+    {
+        $token = Str::random(32);
+        $co = Company::current();
+        $userId = (int) Auth::id();
+        Cache::put(self::key($co, $token), ['state' => 'running', 'page' => $page, 'user' => $userId, 'at' => now()->toIso8601String()], self::TTL);
+        // Once: a long-lived app (tests, a worker) runs its terminating callbacks again at every later request.
+        $done = false;
+        app()->terminating(function () use (&$done, $co, $token, $page, $form, $only, $userId) {
+            if ($done) return;
+            $done = true;
+            // After the answer was sent (fastcgi_finish_request): the AI and the uploads may take a few minutes.
+            @set_time_limit(600);
+            Company::as($co, function () use ($co, $token, $page, $form, $only, $userId) {
+                try {
+                    $result = $this->run($page, $form, $only);
+                } catch (Throwable $e) {
+                    report($e);
+                    $result = ['state' => 'failed', 'error' => 'Generate stopped on an error. Try again.'];
+                }
+                Cache::put(self::key($co, $token), $result + ['page' => $page, 'user' => $userId], self::TTL);
+            });
+        });
+
+        return $token;
+    }
+
+    /** The work of a token, for the person who started it only; null when unknown, expired or someone else's. */
+    public function status(string $token): ?array
+    {
+        if (!preg_match('/^[A-Za-z0-9]{32}$/', $token)) return null;
+        $r = Cache::get(self::key(Company::current(), $token));
+        if (!is_array($r) || (int) ($r['user'] ?? 0) !== (int) Auth::id()) return null;
+        unset($r['user']);
+
+        return $r;
+    }
+
+    /** @return array<string, mixed> state done with the fields and the cost, or failed with the error */
+    public function run(string $page, array $form, ?array $only): array
+    {
+        $plan = $this->plan($page, $only);
+        $was = $this->screen->values($page)['values'];
+        $fields = [];
+        $labels = array_column($this->screen->fields(), 'label', 'key');
+        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels) {
+            $fields[] = ['key' => $key, 'label' => $labels[$key] ?? $key, 'group' => PageSettingsScreen::group($key), 'kind' => $kind,
+                'was' => (string) ($was[$key] ?? ''), 'new' => $new, 'error' => $error];
+        };
+
+        // The product itself: the form's values, as typed.
+        foreach ($this->inputs($form) as $key => $value) {
+            if (isset($labels[$key]) && ($only === null || in_array($key, $only, true))) $row($key, 'text', $value);
+        }
+
+        $cost = ['provider' => null, 'model' => null, 'tokens_in' => null, 'tokens_out' => null, 'usd' => null, 'php' => null];
+        $imageText = [];
+        if ($plan['texts'] || $plan['images']) {
+            [$system, $user] = $this->question($page, $form, $plan);
+            $ai = app(PageGenerateAi::class)->ask($page, $system, $user);
+            [$micros] = ChatbotAiCost::of($ai['model'], $ai['tokens_in'], $ai['tokens_out']);
+            $cost = ['provider' => $ai['provider'], 'model' => $ai['model'], 'tokens_in' => $ai['tokens_in'], 'tokens_out' => $ai['tokens_out'],
+                'usd' => $micros === null ? null : round($micros / 1e6, 4), 'php' => $micros === null ? null : round($micros / 1e6 * (float) config('services.chatbot.usd_php', 58), 2)];
+            if (!$ai['ok']) return ['state' => 'failed', 'error' => $ai['error'] ?? 'The AI did not answer.', 'cost' => $cost, 'fields' => $fields];
+            $texts = is_array($ai['answer']['texts'] ?? null) ? $ai['answer']['texts'] : [];
+            $imageText = is_array($ai['answer']['images'] ?? null) ? $ai['answer']['images'] : [];
+            foreach ($plan['texts'] as $key) {
+                $v = trim(str_replace("\r\n", "\n", is_scalar($texts[$key] ?? null) ? (string) $texts[$key] : ''));
+                $row($key, 'text', mb_substr($v, 0, ChatbotFields::MAX_VALUE), $v === '' ? 'The AI wrote nothing for this field.' : null);
+            }
+        }
+
+        // The pictures: a template each, with the product photos in turn, uploaded to the Image Host.
+        $photos = self::photos($form) ?: self::photos(['product_photos' => (string) ($was['product_photos'] ?? '')]);
+        $folder = ImageHost::folder($this->screen->pageId($page) ?: $page);
+        $missing = !$this->host->hasKey();
+        foreach ($plan['images'] as $i => $key) {
+            $t = is_array($imageText[$key] ?? null) ? $imageText[$key] : [];
+            $title = self::clip((string) ($t['title'] ?? ''), 60) ?: self::str($form, 'product_name', 120);
+            $sub = self::clip((string) ($t['sub'] ?? ''), 90);
+            if ($missing) { $row($key, 'image', '', 'Not uploaded: ' . ImageHost::MISSING); continue; }
+            if (!PageImages::available()) { $row($key, 'image', '', 'Not made: the server has no image library (GD).'); continue; }
+            $badge = preg_match('/^seq_img_(\d+)$/', $key, $m) ? 'Step ' . $m[1] : (preg_match('/^after_order_img_(\d+)$/', $key, $m) ? 'Update ' . $m[1] : '');
+            $photo = $photos ? $photos[$i % count($photos)] : null;
+            $png = $this->images->make($photo, $title, $sub, $badge, self::str($form, 'product_name', 120));
+            $up = $this->host->upload($png, Str::slug($key) . '.png', $folder);
+            $row($key, 'image', $up['ok'] ? $up['url'] : '', $up['ok'] ? null : 'Not uploaded: ' . $up['error']);
+        }
+
+        return ['state' => 'done', 'fields' => $fields, 'cost' => $cost, 'photos_read' => $photos ? count(array_filter($photos, [PageImages::class, 'readable'])) : 0];
+    }
+
+    /**
+     * The fields this Generate writes: every AI text field and picture of the page (the follow-ups: as many steps as the
+     * page uses, else DEFAULT_STEPS), or only those asked (Regenerate).
+     * @return array{texts: array<int, string>, images: array<int, string>, steps: int}
+     */
+    public function plan(string $page, ?array $only): array
+    {
+        $keys = array_column($this->screen->fields(), 'key');
+        $values = $this->screen->values($page)['values'];
+        $steps = 0;
+        for ($i = 1; $i <= 20; $i++) if (trim(($values['seq_' . $i] ?? '') . ($values['seq_img_' . $i] ?? '')) !== '') $steps = $i;
+        $steps = $steps ?: self::DEFAULT_STEPS;
+        $texts = self::TEXTS;
+        $images = ['picture'];
+        for ($i = 1; $i <= $steps; $i++) { $texts[] = 'seq_' . $i; $images[] = 'seq_img_' . $i; }
+        for ($i = 1; $i <= 4; $i++) { $texts[] = 'after_order_' . $i; $images[] = 'after_order_img_' . $i; }
+        $in = fn (array $list) => array_values(array_filter($list, fn ($k) => in_array($k, $keys, true) && ($only === null || in_array($k, $only, true))));
+
+        return ['texts' => $in($texts), 'images' => $in($images), 'steps' => $steps];
+    }
+
+    /** @return array{0: string, 1: string} the system and user parts of the question */
+    private function question(string $page, array $form, array $plan): array
+    {
+        $lang = self::str($form, 'language', 20) ?: 'Taglish';
+        $about = [];
+        foreach ($plan['texts'] as $k) {
+            $about[$k] = self::ABOUT[$k] ?? (preg_match('/^seq_(\d+)$/', $k, $m)
+                ? 'follow-up ' . $m[1] . ' of ' . $plan['steps'] . ', sent when the customer stopped replying (earlier ones gentle, later ones with urgency: promo, limited stocks); one short message'
+                : (preg_match('/^after_order_(\d+)$/', $k, $m) ? ['', 'thanks for the order and what happens next', 'the order is being prepared and packed', 'the order was shipped; how to track it', 'asks if the order arrived and invites a review'][(int) $m[1]] ?? 'a message after the order' : $k));
+        }
+        $imgs = [];
+        foreach ($plan['images'] as $k) {
+            $imgs[$k] = $k === 'picture' ? 'the main product picture' : (str_starts_with($k, 'seq_img_') ? 'the picture sent with follow-up ' . substr($k, 8) : 'the picture sent with after-order message ' . substr($k, 16));
+        }
+        $system = "You write the Messenger bot texts of an online shop in the Philippines that sells by cash on delivery.\n"
+            . "Language: {$lang}" . ($lang === 'Taglish' ? ' (casual Filipino mixed with English, polite with po/opo)' : '') . ".\n"
+            . "Write only from the product facts given; never invent claims, prices, stocks or deadlines that are not in them. Use {name} where the customer's first name fits. Keep each message under 900 characters; no markdown, no hashtags.\n"
+            . "Answer with one JSON object: {\"texts\": {<field key>: <text>}, \"images\": {<field key>: {\"title\": <2 to 6 words for the picture>, \"sub\": <one short line or empty>}}} with exactly the keys asked.";
+        $user = "Product: " . self::str($form, 'product_name', 120) . "\n"
+            . "Price options: " . implode('; ', array_map(fn ($o) => $o[0] . ' = PHP ' . $o[1], self::prices($form))) . "\n"
+            . "Quantity per order: " . (self::str($form, 'quantity', 120) ?: '-') . "\n"
+            . "Selling points: " . (self::str($form, 'selling_points', 2000) ?: '-') . "\n"
+            . "Who buys: " . (self::str($form, 'who_buys', 1000) ?: '-') . "\n"
+            . "Promo: " . (self::str($form, 'promo', 1000) ?: 'none') . "\n\n"
+            . "Texts to write:\n" . implode("\n", array_map(fn ($k, $a) => "- {$k}: {$a}", array_keys($about), $about)) . "\n\n"
+            . "Pictures to word:\n" . implode("\n", array_map(fn ($k, $a) => "- {$k}: {$a}", array_keys($imgs), $imgs));
+
+        return [$system, $user];
+    }
+
+    /** The product fields straight from the form (stored as the page's values). @return array<string, string> */
+    private function inputs(array $form): array
+    {
+        $prices = self::prices($form);
+
+        return array_filter([
+            'product_name' => self::str($form, 'product_name', 120),
+            'price' => implode(' / ', array_map(fn ($o) => $o[0] . ' - ' . $o[1], $prices)),
+            'quantity' => self::str($form, 'quantity', 120),
+            'item_name_in_jnt_dashboard' => self::str($form, 'item_name', 120),
+            'product_photos' => implode("\n", self::photos($form)),
+            'selling_points' => self::str($form, 'selling_points', 2000),
+            'who_buys' => self::str($form, 'who_buys', 1000),
+            'promo' => self::str($form, 'promo', 1000),
+        ], fn ($v) => $v !== '');
+    }
+
+    /** @return array<int, array{0: string, 1: string}> [label, price] of each filled option */
+    public static function prices(array $form): array
+    {
+        $out = [];
+        foreach (array_slice(is_array($form['prices'] ?? null) ? $form['prices'] : [], 0, self::MAX_OPTIONS) as $o) {
+            $label = is_array($o) ? self::clip((string) ($o['label'] ?? ''), 60) : '';
+            $price = is_array($o) ? preg_replace('/[^0-9.,]/', '', (string) ($o['price'] ?? '')) : '';
+            if ($label !== '' && $price !== '') $out[] = [$label, $price];
+        }
+
+        return $out;
+    }
+
+    /** @return array<int, string> */
+    private static function photos(array $form): array
+    {
+        $raw = $form['product_photos'] ?? '';
+        $list = is_array($raw) ? $raw : explode("\n", is_string($raw) ? $raw : '');
+
+        return array_slice(array_values(array_filter(array_map(fn ($p) => is_string($p) ? trim($p) : '', $list), fn ($p) => $p !== '')), 0, PageSettingsScreen::MAX_PHOTOS);
+    }
+
+    private static function str(array $form, string $key, int $max): string
+    {
+        $v = $form[$key] ?? '';
+
+        return is_scalar($v) ? self::clip(str_replace("\r\n", "\n", (string) $v), $max) : '';
+    }
+
+    private static function clip(string $v, int $max): string
+    {
+        return mb_substr(trim($v), 0, $max);
+    }
+
+    private static function key(string $co, string $token): string
+    {
+        return 'page-generate:' . $co . ':' . $token;
+    }
+}

@@ -24,6 +24,7 @@
     return api('list', 'GET').then(function (r) {
       if (!r.ok) { st.error = r.data.error || 'The pages could not be loaded (' + r.status + ').'; render(); return; }
       st.data = r.data; st.error = '';
+      if (typeof r.data.generate === 'boolean') cfg.generate = r.data.generate && window.CbGenerate ? '1' : '0';
       var known = new Set(r.data.pages.map(function (p) { return p.page; }));
       st.selected.forEach(function (p) { if (!known.has(p)) st.selected.delete(p); });
       render();

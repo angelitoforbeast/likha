@@ -17,7 +17,7 @@
     @endunless
     @include('chatbot.partials.send-lag-alarm', ['sendLagAlarm' => $sendLagAlarm ?? null])
     <div id="cbp-list"
-         data-api="{{ url('/chatbot/pages-api') }}" data-base="{{ url('/chatbot/pages') }}" data-table-url="{{ route('chatbot.pages.table') }}"
+         data-api="{{ url('/chatbot/pages-api') }}" data-base="{{ url('/chatbot/pages') }}" data-table-url="{{ route('chatbot.pages.table') }}" data-generate="{{ config('services.chatbot.generate', true) ? '1' : '0' }}"
          data-team-scoped="{{ \App\Support\OrgChart\TeamScope::byChart() !== null ? '1' : '0' }}"
          @if($ceoTools) data-ai-keys-url="{{ route('chatbot.ai-keys') }}" data-promos="1" @endif
          @if($webhooksAllowed) data-webhooks-url="{{ route('chatbot.webhooks') }}" @endif
@@ -28,5 +28,6 @@
 </div>
 <script src="{{ asset('js/chatbot-paste.js') }}?v={{ substr(md5_file(public_path('js/chatbot-paste.js')), 0, 10) }}"></script>
 <script src="{{ asset('js/chatbot-pages-ui.js') }}?v={{ substr(md5_file(public_path('js/chatbot-pages-ui.js')), 0, 10) }}"></script>
+<script src="{{ asset('js/chatbot-page-generate.js') }}?v={{ substr(md5_file(public_path('js/chatbot-page-generate.js')), 0, 10) }}"></script>
 <script src="{{ asset('js/chatbot-pages-list.js') }}?v={{ substr(md5_file(public_path('js/chatbot-pages-list.js')), 0, 10) }}"></script>
 @endsection

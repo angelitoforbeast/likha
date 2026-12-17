@@ -70,6 +70,45 @@ class PageSettingsIdentity421Test extends Org389TestCase
         $this->assertSame(404, $this->ps('GET', 'nope', [], $ceo)['status']);
     }
 
+    public function test_generate_runs_through_the_bot_and_its_result_is_read_by_the_same_person_only(): void
+    {
+        $this->app->instance(\App\Services\Chatbot\PageGenerateAi::class, new class extends \App\Services\Chatbot\PageGenerateAi {
+            public function __construct()
+            {
+            }
+
+            public function choice(string $page): array
+            {
+                return ['openai', 'gpt-4.1-mini'];
+            }
+
+            public function ask(string $page, string $system, string $user): array
+            {
+                preg_match_all('/^- ([a-z0-9_]+):/m', explode('Pictures to word:', $user)[0], $m);
+
+                return ['ok' => true, 'provider' => 'openai', 'model' => 'gpt-4.1-mini', 'tokens_in' => 100, 'tokens_out' => 200,
+                    'answer' => ['texts' => array_fill_keys($m[1], 'Bago {name}'), 'images' => []]];
+            }
+        });
+        config(['services.image_host.key' => null]);
+        $ceo = $this->person('likha', 'CEO');
+        $form = ['product_name' => 'Luna Serum', 'prices' => [['label' => '1 bottle', 'price' => '399']], 'language' => 'Taglish'];
+
+        $start = $this->ps('POST', 'generate', ['page' => '5001', 'form' => $form], $ceo);
+        $this->assertSame(200, $start['status']);
+        $token = $start['body']['token'];
+        $done = $this->ps('GET', 'generate-status', ['token' => $token], $ceo);
+        $this->assertSame('done', $done['body']['state']);
+        $main = collect($done['body']['fields'])->firstWhere('key', 'main_flow');
+        $this->assertSame(['Hello po {name}!', 'Bago {name}'], [$main['was'], $main['new']]);
+        $this->assertSame('Not uploaded: Image Host key missing', collect($done['body']['fields'])->firstWhere('key', 'picture')['error']);
+        // Not saved; another person (even of the same company) cannot read it.
+        $this->assertSame('Hello po {name}!', DB::table('page_settings')->where('page_name', 'Luna Skin')->where('key', 'main_flow')->where('active', true)->value('value'));
+        $this->assertSame(404, $this->ps('GET', 'generate-status', ['token' => $token], $this->person('likha', 'CEO', 'ceo2@example.test'))['status']);
+        // Another company's page: not there.
+        $this->assertSame(404, $this->ps('POST', 'generate', ['page' => '6001', 'form' => $form], $ceo)['status']);
+    }
+
     public function test_a_role_without_the_screen_gets_403_in_the_envelope(): void
     {
         $enc = $this->person('likha', 'Data Encoder');

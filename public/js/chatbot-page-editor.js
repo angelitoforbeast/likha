@@ -43,6 +43,8 @@
   }
   function take(data) {
     st.data = data;
+    // The site says whether Generate is on (the bot's copy of this screen cannot know).
+    if (typeof data.generate === 'boolean') cfg.generate = data.generate && window.CbGenerate ? '1' : '0';
     st.saved = {};
     data.fields.forEach(function (f) { st.saved[f.key] = f.value || ''; });
     st.draft = {}; st.flow = null; st.active = null; st.via = null;

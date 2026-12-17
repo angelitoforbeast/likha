@@ -1,0 +1,284 @@
+// Spec 421 Generate: the product form, the AI's Was / New per field with a tick each, Regenerate per field and
+// "Use N selected" into the editor's draft (nothing is saved until Save). Bulk Generate from the list starts one page at
+// a time and links each result to its editor (?generate=<token>). The work runs on the server (PageGenerate); this
+// screen starts it and reads its state every few seconds. Plain script: one name on the page, CbGenerate.
+(function () {
+  'use strict';
+  var U = function () { return window.CbUi; };
+  var POLL_MS = 2500, MAX_POLLS = 160;
+  var GROUPS = [['product', 'Product'], ['messages', 'Messages'], ['followups', 'Follow-ups'], ['after_order', 'After order'], ['comments', 'Comments'], ['ai', 'AI'], ['overview', 'Other']];
+
+  /** The form from a page's values (saved or draft). */
+  function formFrom(val) {
+    var prices = String(val('price') || '').split(/\s*\/\s*/).map(function (p) {
+      var m = p.match(/^(.*?)\s*[-=:]\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*$/i);
+      return m ? {label: m[1].trim(), price: m[2]} : null;
+    }).filter(Boolean);
+    return {
+      product_name: val('product_name') || titleCase(val('item_name_in_jnt_dashboard')),
+      prices: prices.length ? prices : [{label: '1 box', price: ''}],
+      quantity: val('quantity'), item_name: val('item_name_in_jnt_dashboard'),
+      product_photos: String(val('product_photos') || '').split('\n').filter(function (l) { return l.trim(); }),
+      selling_points: val('selling_points'), who_buys: val('who_buys'), promo: val('promo'), language: 'Taglish'
+    };
+  }
+  function titleCase(s) { return String(s || '').toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
+  function money(c) {
+    if (!c || c.usd == null) return null;
+    return (c.php != null ? '₱' + Number(c.php).toFixed(2) + ' ' : '') + '($' + Number(c.usd).toFixed(4) + ')';
+  }
+
+  /** Reads a started Generate until it is done or failed. */
+  function poll(api, token, onState) {
+    var n = 0, stopped = false;
+    var tick = function () {
+      if (stopped) return;
+      api('generate-status', 'GET', {token: token}).then(function (r) {
+        if (stopped) return;
+        if (!r.ok) { onState({state: 'failed', error: r.data.error || 'The result could not be read.'}); return; }
+        onState(r.data);
+        if (r.data.state === 'running' && ++n < MAX_POLLS) setTimeout(tick, POLL_MS);
+        else if (r.data.state === 'running') onState({state: 'failed', error: 'Generate is taking too long. Try again.'});
+      });
+    };
+    setTimeout(tick, 600);
+    return function () { stopped = true; };
+  }
+
+  /**
+   * The Generate dialog of one page. ctx: the editor (st, set, render, api, F, val, cfg). opts.only: Regenerate of these
+   * fields; opts.token: open on a result started elsewhere (bulk Generate).
+   */
+  function open(ctx, opts) {
+    opts = opts || {};
+    var u = U(), esc = u.esc, ic = u.ic, D = u.D, pg = ctx.st.data.page;
+    var form = formFrom(ctx.val), result = null, state = opts.token ? 'running' : 'form', error = '', estimate = null, off = {}, filter = 'all', stopPoll = null, regen = {};
+    var d = u.dialog('<div class="flex items-center gap-3 px-4 sm:px-6 h-16 border-b border-gray-200 shrink-0">'
+      + '<span class="w-9 h-9 rounded-lg bg-gradient-to-br from-violet-600 to-blue-600 grid place-items-center text-white text-lg" aria-hidden="true">✨</span>'
+      + '<div class="min-w-0"><h2 class="text-base font-semibold">Generate page content</h2><p class="truncate text-[13px] text-gray-500">' + esc(pg.page) + ' · fill in the product, AI writes every field, you pick what to keep.</p></div>'
+      + '<button type="button" data-close aria-label="Close" class="ml-auto w-9 h-9 grid place-items-center rounded-lg text-gray-500 hover:bg-gray-100">' + ic(D.x, 'w-5 h-5') + '</button></div>'
+      + '<div class="flex flex-col lg:flex-row flex-1 min-h-0 overflow-y-auto lg:overflow-hidden"><div data-gform class="w-full lg:w-[400px] shrink-0 lg:border-r border-b lg:border-b-0 border-gray-200 bg-gray-50/60 lg:overflow-y-auto p-4 sm:p-6 space-y-4"></div>'
+      + '<div data-gres class="flex-1 min-w-0 flex flex-col min-h-[420px]"></div></div>'
+      + '<div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 sm:px-6 py-3 sm:h-16 border-t border-gray-200 bg-white shrink-0"><span data-gcost class="text-[13px] text-gray-500"></span>'
+      + '<span class="hidden md:inline ml-auto text-[13px] text-gray-500">Nothing is saved until you press Save on the page.</span>'
+      + '<button type="button" data-close class="' + u.btn.ghost + ' ml-auto md:ml-0">Cancel</button><button type="button" data-guse class="' + u.btn.primary + '" disabled>' + ic(D.check) + 'Use selected</button></div>',
+      {width: 'max-w-[1320px]', height: 'h-[100dvh] sm:h-[min(836px,94vh)]', beforeClose: function () { if (stopPoll) stopPoll(); return true; }});
+    var box = d.box;
+
+    var field = function (label, inner, id) { return '<div><label ' + (id ? 'for="' + id + '" ' : '') + 'class="block text-[13px] font-medium text-gray-700 mb-1.5">' + label + '</label>' + inner + '</div>'; };
+    var input = function (name, v, id) { return '<input id="' + id + '" data-gf="' + name + '" value="' + esc(v) + '" class="w-full h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30">'; };
+    var area = function (name, v, rows, id) { return '<textarea id="' + id + '" data-gf="' + name + '" rows="' + rows + '" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/30">' + esc(v) + '</textarea>'; };
+    function paintForm() {
+      var busy = state === 'running';
+      box.querySelector('[data-gform]').innerHTML = '<div class="text-xs font-semibold uppercase tracking-wide text-gray-400">Your product</div>'
+        + field('Product name', input('product_name', form.product_name, 'g-name'), 'g-name')
+        + field('Price options', '<div class="space-y-2">' + form.prices.map(function (o, i) {
+          return '<div class="flex gap-2"><input data-gp="' + i + '" data-k="label" value="' + esc(o.label) + '" aria-label="Option ' + (i + 1) + '" placeholder="1 box" class="flex-1 min-w-0 h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm">'
+            + '<div class="relative w-28"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₱</span><input data-gp="' + i + '" data-k="price" value="' + esc(o.price) + '" inputmode="decimal" aria-label="Price of option ' + (i + 1) + '" class="w-full h-9 rounded-lg border border-gray-300 bg-white pl-7 pr-3 text-sm"></div>'
+            + (form.prices.length > 1 ? '<button type="button" data-gpdel="' + i + '" aria-label="Remove option ' + (i + 1) + '" class="w-9 h-9 grid place-items-center rounded-lg text-gray-400 hover:bg-gray-100">' + ic(D.x) + '</button>' : '') + '</div>';
+        }).join('') + (form.prices.length < 10 ? '<button type="button" data-gpadd class="inline-flex items-center gap-1 text-[13px] font-medium text-blue-700">' + ic(D.plus, 'w-3.5 h-3.5') + 'Add option</button>' : '') + '</div>')
+        + '<div class="grid grid-cols-2 gap-3">' + field('Quantity', input('quantity', form.quantity, 'g-qty'), 'g-qty') + field('Item name in J&amp;T', input('item_name', form.item_name, 'g-item'), 'g-item') + '</div>'
+        + field('Product photos', '<div class="flex flex-wrap gap-2">' + form.product_photos.map(function (p, i) {
+          return '<div class="relative"><img src="' + esc(p) + '" alt="Product photo ' + (i + 1) + '" class="w-16 h-16 rounded-lg object-cover ring-1 ring-black/10"><button type="button" data-gphdel="' + i + '" aria-label="Remove photo ' + (i + 1) + '" class="absolute -top-1.5 -right-1.5 w-5 h-5 grid place-items-center rounded-full bg-white text-gray-500 shadow ring-1 ring-gray-200">' + ic(D.x, 'w-3 h-3') + '</button></div>';
+        }).join('') + (form.product_photos.length < 5 ? '<button type="button" data-gphadd aria-label="Upload a product photo" class="w-16 h-16 rounded-lg border-2 border-dashed border-gray-300 grid place-items-center text-gray-400 hover:border-gray-400">' + ic(D.plus) + '</button>' : '') + '</div>')
+        + field('Selling points', area('selling_points', form.selling_points, 3, 'g-sp'), 'g-sp')
+        + field('Who buys', area('who_buys', form.who_buys, 2, 'g-who'), 'g-who')
+        + field('Promo', area('promo', form.promo, 2, 'g-promo'), 'g-promo')
+        + field('Language', '<select id="g-lang" data-gf="language" class="w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm">' + ['Taglish', 'English', 'Filipino'].map(function (l) { return '<option' + (l === form.language ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select>', 'g-lang')
+        + '<p data-gerr class="text-[13px] text-red-600">' + esc(error) + '</p>'
+        + '<button type="button" data-grun class="' + (result ? u.btn.ghost : u.btn.gen) + ' w-full justify-center" ' + (busy ? 'disabled' : '') + '>' + (result ? ic(D.refresh) + 'Generate again' : '<span aria-hidden="true">✨</span>Generate') + '</button>';
+    }
+
+    var changed = function () { return (result && result.fields || []).filter(function (f) { return f.new !== f.was && f.new !== '' && !f.error; }); };
+    var picked = function () { return changed().filter(function (f) { return !off[f.key]; }); };
+    function paintRes() {
+      var el = box.querySelector('[data-gres]');
+      if (state === 'form') {
+        el.innerHTML = '<div class="flex-1 grid place-items-center p-8 text-center"><div class="max-w-sm"><div class="mx-auto w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-100 to-blue-100 grid place-items-center text-2xl" aria-hidden="true">✨</div>'
+          + '<h3 class="mt-4 text-[15px] font-semibold text-gray-900">' + (opts.only ? 'Regenerate ' + esc(opts.only.map(function (k) { return (ctx.F(k) || {label: k}).label; }).join(', ')) : 'AI writes every field of this page') + '</h3>'
+          + '<p class="mt-1.5 text-[13px] leading-relaxed text-gray-500">' + (estimate ? estimate.texts + ' texts and ' + estimate.images + ' pictures (made from your product photos). You see each one next to what the page has now and pick what to keep.' : 'Fill in the product, then press Generate.') + '</p>'
+          + (estimate && !estimate.image_host ? '<p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800">The pictures will not be uploaded: Image Host key missing. The texts are still written.</p>' : '') + '</div></div>';
+        return;
+      }
+      if (state === 'running') {
+        el.innerHTML = '<div class="flex-1 grid place-items-center p-8 text-center" role="status"><div><div class="mx-auto w-10 h-10 rounded-full border-4 border-blue-100 border-t-blue-600 animate-spin"></div><p class="mt-4 text-sm font-medium text-gray-800">Writing the page…</p><p class="mt-1 text-[13px] text-gray-500">This takes about a minute. You can keep this open.</p></div></div>';
+        return;
+      }
+      if (state === 'failed') {
+        el.innerHTML = '<div class="flex-1 grid place-items-center p-8"><p class="max-w-md rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">' + esc(error || 'Generate did not finish.') + '</p></div>';
+        return;
+      }
+      var all = changed(), texts = all.filter(function (f) { return f.kind === 'text'; }), imgs = all.filter(function (f) { return f.kind === 'image'; });
+      var failed = (result.fields || []).filter(function (f) { return f.error; });
+      var list = filter === 'text' ? texts : filter === 'image' ? imgs : all;
+      var seg = function (k, l, n) { return '<button type="button" data-gfilter="' + k + '" class="rounded-md px-2.5 py-1 ' + (filter === k ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100') + '">' + l + ' ' + n + '</button>'; };
+      var allOn = all.length && all.every(function (f) { return !off[f.key]; });
+      var html = '<div class="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200">'
+        + '<button type="button" data-gall class="flex items-center gap-2 text-sm font-medium">' + u.cbx(allOn, !allOn && picked().length > 0) + 'Select all</button>'
+        + '<span class="text-sm text-gray-500">' + u.plural(all.length, 'field') + ' changed</span>'
+        + '<div class="flex rounded-lg border border-gray-200 p-0.5 text-xs font-medium">' + seg('all', 'All', all.length) + seg('text', 'Text', texts.length) + seg('image', 'Images', imgs.length) + '</div>'
+        + '<div class="ml-auto hidden xl:flex items-center gap-3 text-xs text-gray-500"><span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-red-100 ring-1 ring-red-200"></span>Removed</span><span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-green-100 ring-1 ring-green-200"></span>Added</span></div></div>'
+        + '<div class="hidden md:grid grid-cols-[20px_150px_1fr_1fr_32px] gap-4 px-5 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-400 border-b border-gray-200"><span></span><span>Field</span><span>Was</span><span>New</span><span></span></div>'
+        + '<div class="flex-1 lg:overflow-y-auto">';
+      GROUPS.forEach(function (g) {
+        var rows = list.filter(function (f) { return (f.group || 'overview') === g[0]; });
+        if (!rows.length) return;
+        html += '<div class="sticky top-0 z-[1] bg-gray-50 px-4 sm:px-5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 border-b border-gray-100">' + g[1] + ' <span class="font-medium normal-case tracking-normal text-gray-400">· ' + u.plural(rows.length, 'field') + '</span></div>' + rows.map(row).join('');
+      });
+      if (!list.length) html += '<p class="px-5 py-8 text-sm text-gray-500">Nothing new here: every field is already the same.</p>';
+      if (failed.length) {
+        html += '<div class="px-4 sm:px-5 py-3 border-t border-gray-100"><div class="text-[12px] font-semibold uppercase tracking-wide text-gray-500">Not done</div>' + failed.map(function (f) {
+          return '<div class="mt-1 text-[13px]"><span class="font-medium text-gray-800">' + esc(f.label) + ':</span> <span class="text-red-600">' + esc(f.error) + '</span></div>';
+        }).join('') + '</div>';
+      }
+      el.innerHTML = html + '</div>';
+    }
+    function cell(f, side) {
+      var v = side === 'was' ? f.was : f.new;
+      if (f.kind === 'image') return v ? '<button type="button" data-genlarge="' + esc(v) + '" class="block"><img src="' + esc(v) + '" alt="" loading="lazy" class="w-24 h-24 rounded-lg object-cover ring-1 ring-black/10 ' + (side === 'was' ? 'opacity-70' : '') + '"></button>' : '<span class="text-gray-300">(none)</span>';
+      return u.diffHtml(u.diff(f.was, f.new), side) || '<span class="text-gray-300">(empty)</span>';
+    }
+    function row(f) {
+      var on = !off[f.key], busy = !!regen[f.key];
+      return '<div class="grid grid-cols-[20px_1fr_32px] md:grid-cols-[20px_150px_1fr_1fr_32px] gap-x-4 gap-y-1.5 items-start px-4 sm:px-5 py-3 border-b border-gray-100 ' + (on ? '' : 'opacity-55') + '">'
+        + '<button type="button" data-gpick="' + esc(f.key) + '" aria-pressed="' + on + '" aria-label="Use ' + esc(f.label) + '" class="pt-0.5">' + u.cbx(on) + '</button>'
+        + '<div class="text-[13px] font-medium text-gray-900">' + esc(f.label) + '</div>'
+        + '<button type="button" data-gregen="' + esc(f.key) + '" ' + (busy ? 'disabled' : '') + ' title="Regenerate" aria-label="Regenerate ' + esc(f.label) + '" class="md:order-last w-8 h-8 -mt-1 grid place-items-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 disabled:animate-spin">' + ic(D.refresh) + '</button>'
+        + '<div class="col-start-2 md:col-start-auto text-[13px] leading-[1.5] text-gray-500 whitespace-pre-wrap max-h-40 overflow-y-auto">' + cell(f, 'was') + '</div>'
+        + '<div class="col-start-2 md:col-start-auto text-[13px] leading-[1.5] text-gray-800 whitespace-pre-wrap max-h-40 overflow-y-auto">' + cell(f, 'new') + '</div></div>';
+    }
+    function paintFoot() {
+      var c = result && result.cost;
+      box.querySelector('[data-gcost]').innerHTML = c && money(c) ? 'AI cost ' + money(c) + ' <span class="text-gray-400">· ' + esc(c.model || '') + '</span>'
+        : estimate && estimate.usd != null ? 'AI cost about ' + money(estimate) + ' per page <span class="text-gray-400">(estimated)</span>' : '';
+      var n = picked().length, b = box.querySelector('[data-guse]');
+      b.disabled = !n || state !== 'done';
+      b.innerHTML = ic(D.check) + 'Use ' + n + ' selected';
+    }
+    var paint = function () { paintForm(); paintRes(); paintFoot(); };
+
+    var read = function () {
+      box.querySelectorAll('[data-gf]').forEach(function (e) { form[e.dataset.gf] = e.value; });
+      box.querySelectorAll('[data-gp]').forEach(function (e) { form.prices[+e.dataset.gp][e.dataset.k] = e.value; });
+    };
+    var payload = function (only) { return {page: pg.page_id || pg.page, form: form, only: only || null}; };
+    // run(only, false): a whole run (only: Regenerate opened from one field); run([key], true): one row again.
+    function run(only, again) {
+      read();
+      error = '';
+      if (!again) { state = 'running'; off = {}; paint(); }
+      ctx.api('generate', 'POST', payload(only)).then(function (r) {
+        if (!r.ok) {
+          if (again) { only.forEach(function (k) { delete regen[k]; }); paintRes(); u.toast(r.data.error || 'Regenerate did not start.', 'error'); return; }
+          state = result ? 'done' : 'form'; error = r.data.error || 'Generate did not start.';
+          if (r.data.errors) error = Object.keys(r.data.errors).map(function (k) { return r.data.errors[k]; }).join(' ');
+          paint(); return;
+        }
+        follow(r.data.token, again ? only : null);
+      });
+    }
+    function follow(token, only) {
+      if (stopPoll && !only) stopPoll();
+      var stop = poll(ctx.api, token, function (s) {
+        if (s.state === 'running') return;
+        if (only) {
+          only.forEach(function (k) { delete regen[k]; });
+          if (s.state === 'done' && result) {
+            (s.fields || []).forEach(function (nf) {
+              var i = result.fields.findIndex(function (f) { return f.key === nf.key; });
+              if (i === -1) result.fields.push(nf); else result.fields[i] = nf;
+              delete off[nf.key];
+            });
+            if (s.cost && s.cost.usd != null && result.cost) result.cost.usd = (result.cost.usd || 0) + s.cost.usd, result.cost.php = (result.cost.php || 0) + (s.cost.php || 0);
+          } else if (s.state !== 'done') u.toast(s.error || 'Regenerate did not finish.', 'error');
+          paintRes(); paintFoot();
+          return;
+        }
+        if (s.state === 'done') { result = s; state = 'done'; } else { state = 'failed'; error = s.error || 'Generate did not finish.'; result = result || (s.fields ? s : null); }
+        paint();
+      });
+      if (!only) stopPoll = stop;
+    }
+
+    box.addEventListener('input', function (e) { if (e.target.matches('[data-gf],[data-gp]')) read(); });
+    box.addEventListener('change', function (e) { if (e.target.matches('[data-gf],[data-gp]')) read(); });
+    box.addEventListener('click', function (e) {
+      var x, t = e.target;
+      if (t.closest('[data-grun]')) { run(!result && opts.only ? opts.only : null, false); return; }
+      if (t.closest('[data-gpadd]')) { read(); form.prices.push({label: '', price: ''}); paintForm(); return; }
+      if ((x = t.closest('[data-gpdel]'))) { read(); form.prices.splice(+x.dataset.gpdel, 1); paintForm(); return; }
+      if ((x = t.closest('[data-gphdel]'))) { read(); form.product_photos.splice(+x.dataset.gphdel, 1); paintForm(); return; }
+      if (t.closest('[data-gphadd]')) { read(); ctx.pick('product_photos', function (url) { form.product_photos.push(url); paintForm(); }); return; }
+      if ((x = t.closest('[data-gfilter]'))) { filter = x.dataset.gfilter; paintRes(); return; }
+      if (t.closest('[data-gall]')) { var allOn = changed().every(function (f) { return !off[f.key]; }); changed().forEach(function (f) { if (allOn) off[f.key] = true; else delete off[f.key]; }); paintRes(); paintFoot(); return; }
+      if ((x = t.closest('[data-gpick]'))) { var k = x.dataset.gpick; if (off[k]) delete off[k]; else off[k] = true; paintRes(); paintFoot(); return; }
+      if ((x = t.closest('[data-gregen]'))) { regen[x.dataset.gregen] = true; paintRes(); run([x.dataset.gregen], true); return; }
+      if ((x = t.closest('[data-genlarge]'))) { u.dialog('<div class="relative bg-gray-900"><button type="button" data-close aria-label="Close" class="absolute top-3 right-3 w-9 h-9 grid place-items-center rounded-lg bg-white/90 text-gray-700">' + ic(D.x, 'w-5 h-5') + '</button><img src="' + esc(x.dataset.genlarge) + '" alt="" class="max-h-[85vh] w-full object-contain"></div>', {width: 'max-w-[900px]'}); return; }
+    });
+    box.querySelector('[data-guse]').addEventListener('click', function () {
+      var list = picked();
+      list.forEach(function (f) { ctx.set(f.key, f.new); });
+      if (stopPoll) stopPoll();
+      d.close();
+      ctx.render();
+      u.toast(u.plural(list.length, 'field') + ' put in the page. Press Save to keep them.');
+    });
+
+    paint();
+    ctx.api('generate-estimate', 'POST', payload(opts.only)).then(function (r) { if (r.ok) { estimate = r.data; paintRes(); paintFoot(); } });
+    if (opts.token) follow(opts.token, null);
+    else if (opts.only) { state = 'form'; paint(); }
+    return d;
+  }
+
+  /**
+   * Bulk Generate from the list: each ticked page with its saved product (name and price), one at a time; each result
+   * opens in its page's editor to pick and Save.
+   */
+  function bulk(api, pages, editorUrl) {
+    var u = U(), esc = u.esc, ic = u.ic, D = u.D;
+    var rows = pages.map(function (p) { return {p: p, state: 'waiting', note: '', token: null}; });
+    var stopped = false;
+    var d = u.dialog(u.dialogHead('<span aria-hidden="true">✨</span>', 'Generate ' + u.plural(pages.length, 'page'), 'From each page\'s saved product. Nothing is saved: open each result to pick what to keep.', 'bg-gradient-to-br from-violet-600 to-blue-600 text-white')
+      + '<div data-brows class="flex-1 min-h-0 overflow-y-auto divide-y divide-gray-100"></div>'
+      + '<div class="flex items-center gap-3 px-6 h-16 border-t border-gray-200 shrink-0"><span data-bnote class="text-[13px] text-gray-500"></span><button type="button" data-close class="' + u.btn.ghost + ' ml-auto">Close</button></div>',
+      {width: 'max-w-[720px]', height: 'max-h-[85vh]', beforeClose: function () { stopped = true; return true; }});
+    var paint = function () {
+      d.box.querySelector('[data-brows]').innerHTML = rows.map(function (r) {
+        var badge = {waiting: ['bg-gray-100 text-gray-600', 'Waiting'], running: ['bg-blue-50 text-blue-700', 'Writing…'], done: ['bg-emerald-50 text-emerald-700', 'Done'], failed: ['bg-red-50 text-red-700', 'Not done'], skipped: ['bg-amber-50 text-amber-800', 'Skipped']}[r.state];
+        return '<div class="flex items-center gap-3 px-6 py-3">' + u.avatar(r.p.page, 'w-8 h-8 text-[11px] rounded-lg') + '<div class="min-w-0 flex-1"><div class="truncate text-[14px] font-medium text-gray-900">' + esc(r.p.page) + '</div>'
+          + (r.note ? '<div class="truncate text-[12.5px] ' + (r.state === 'done' ? 'text-gray-500' : 'text-red-600') + '">' + esc(r.note) + '</div>' : '') + '</div>'
+          + '<span class="rounded-full px-2 py-0.5 text-[12px] font-medium ' + badge[0] + '">' + badge[1] + '</span>'
+          + (r.state === 'done' ? '<a href="' + esc(editorUrl(r.p) + '?generate=' + r.token) + '" class="' + u.btn.ghost + ' h-8">Review' + ic(D.right) + '</a>' : '') + '</div>';
+      }).join('');
+      var cost = rows.reduce(function (s, r) { return s + (r.usd || 0); }, 0);
+      d.box.querySelector('[data-bnote]').textContent = rows.filter(function (r) { return r.state === 'done'; }).length + ' of ' + rows.length + ' done' + (cost ? ' · AI cost $' + cost.toFixed(4) : '');
+    };
+    var next = function (i) {
+      if (stopped || i >= rows.length) return;
+      var r = rows[i];
+      api('values', 'GET', {page: r.p.page_id || r.p.page}).then(function (v) {
+        if (!v.ok) { r.state = 'failed'; r.note = v.data.error || 'The page could not be read.'; paint(); next(i + 1); return; }
+        var form = formFrom(function (k) { return (v.data.values || {})[k] || ''; });
+        if (!form.product_name || !form.prices.some(function (o) { return o.price; })) { r.state = 'skipped'; r.note = 'Fill in the product name and price first (open the page, then Generate).'; paint(); next(i + 1); return; }
+        r.state = 'running'; paint();
+        api('generate', 'POST', {page: r.p.page_id || r.p.page, form: form}).then(function (s) {
+          if (!s.ok) { r.state = 'failed'; r.note = s.data.error || 'Generate did not start.'; paint(); next(i + 1); return; }
+          r.token = s.data.token;
+          poll(api, r.token, function (st) {
+            if (st.state === 'running') return;
+            if (st.state === 'done') {
+              var n = (st.fields || []).filter(function (f) { return f.new !== f.was && f.new && !f.error; }).length;
+              r.state = 'done'; r.usd = st.cost && st.cost.usd || 0; r.note = u.plural(n, 'field') + ' changed' + ((st.fields || []).some(function (f) { return f.error; }) ? ' · some not done' : '');
+            } else { r.state = 'failed'; r.note = st.error || 'Generate did not finish.'; }
+            paint(); next(i + 1);
+          });
+        });
+      });
+    };
+    paint();
+    next(0);
+  }
+
+  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom};
+})();
