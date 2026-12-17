@@ -240,7 +240,7 @@ class PageSettingsScreen
         $problems = $this->problems();
         $teams = $this->teams();
 
-        $types = PageType::ofPages($pages);
+        $types = PageType::ofPages($pages, Company::current()); // the listed pages are the company's: one read, no per-page company lookup
         $out = [];
         foreach ($pages as $page) {
             $k = $this->settings->pageKey($page);
