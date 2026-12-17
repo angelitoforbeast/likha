@@ -166,8 +166,8 @@ test('413 people: holder, labels, where a box can go, who can fill a box', () =>
     assert.equal(L.holderOf(boxes[2], people), null);
     assert.equal(L.boxLabel(boxes[0], people), 'A (Ana Reyes)');
     assert.equal(L.boxLabel(boxes[2], people), 'C (vacant)');
-    assert.deepEqual(L.parentChoices(boxes, 'b', people).map((c) => c.id), [null, 'a'], 'never itself or below it');
-    assert.deepEqual(L.parentChoices(boxes, null, people).map((c) => c.id), [null, 'a', 'b', 'c', 'd']);
+    assert.deepEqual(L.underChoices(boxes, 'b', people), [{id: '', label: 'Not connected'}, {id: 'a', label: 'A (Ana Reyes)'}], 'never itself or below it');
+    assert.deepEqual(L.underChoices(boxes, 'd', people).map((c) => c.label), ['Not connected', 'A (Ana Reyes)', 'B', 'C'], 'a box whose person left: its title');
     assert.deepEqual(L.unplaced(people, boxes).map((p) => p.name), ['Ben Ong', 'Cara Lim']);
     assert.match(L.newAddKey((a) => a.fill(171)), /^(ab){16}$/);
 });
@@ -324,7 +324,7 @@ test('417 a move says what it does to the box\'s team', () => {
     assert.equal(L.moveTeamNote(two, ceoKid, 'x', 'a1'), 'It joins the team "Glow".');
 });
 
-// ---- Spec 417 amendment 1: each team is one card (its OICs, its staff, its pages). ----
+// ---- A chart with people (spec 417 amendment 1 drew each team as one card; spec 419 draws every box again). ----
 const people417 = {11: 'Ana', 12: 'Bea', 21: 'Mia', 22: 'Ben', 23: 'Kai', 24: 'Ria'};
 const cardChart = [
     {...t('ceo'), user_id: null}, {...t('a', 'ceo'), user_id: 11}, {...t('a1', 'a'), user_id: 21}, {...t('a2', 'a1'), user_id: 22},
@@ -332,29 +332,7 @@ const cardChart = [
 ];
 const nameOf417 = (box) => (box.user_id === null || box.user_id === undefined ? null : people417[box.user_id] || null);
 
-test('417-1 the canvas draws each team as one card: its first box stands for every box of the team', () => {
-    assert.deepEqual(L.canvasBoxes(org417, cardChart).map((b) => b.id), ['ceo', 'a', 'c']);
-    assert.deepEqual([...L.teamBoxIds(org417, cardChart, 'a')].sort(), ['a', 'a1', 'a2', 'b', 'b1', 'b2']);
-    assert.equal(L.canvasBoxes(null, cardChart).length, 8);
-});
-
-test('417-1 a card: OICs, staff (vacant places counted), pages, and its height from its rows', () => {
-    const card = L.teamCard(org417, cardChart, 'a', nameOf417);
-    assert.deepEqual(card.oics.map((p) => p.name), ['Ana', 'Bea']);
-    assert.deepEqual(card.staff.map((p) => p.name), ['Mia', 'Ben', 'Kai']);
-    assert.equal(card.vacant, 1);
-    assert.deepEqual(card.text, {oics: 'Ana and Bea', staff: ['Mia, Ben, Kai,', '1 vacant place'], pagesTitle: 'Facebook Pages assigned to Glow', pages: ['P1']});
-    assert.equal(L.cardHeight(card), 204 + 2 * 20 + 1 * 20);
-    assert.deepEqual(L.cardSizes(org417, cardChart, nameOf417), {a: {w: L.CARD_W, h: 264}});
-    const many = {...org417, boxes: {...org417.boxes, a: {level: 'team-leader', team: {name: 'Glow', pages: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7']}}}};
-    assert.deepEqual(L.teamCard(many, cardChart, 'a', nameOf417).text.pages, ['P1', 'P2', 'P3', 'P4', 'P5', 'and 2 more']);
-    const all = {...org417, boxes: {...org417.boxes, a: {level: 'team-leader', team: {name: 'Glow', pages: 'all'}}}};
-    assert.deepEqual(L.teamCard(all, cardChart, 'a', nameOf417).text.pages, ['All pages']);
-    assert.equal(L.andList(['Ana']), 'Ana');
-    assert.equal(L.andList(['Ria', 'Luis', 'Joy']), 'Ria, Luis and Joy');
-});
-
-test('417-1 the layout gives a card its own size and never stacks cards', () => {
+test('417-1 the layout gives a box of its own size its place and never stacks it', () => {
     const boxes = [t('m'), t('t1', 'm'), t('t2', 'm'), t('t3', 'm'), t('t4', 'm')];
     const sizes = {t1: {w: 300, h: 260}, t2: {w: 300, h: 300}, t3: {w: 300, h: 260}, t4: {w: 300, h: 260}};
     const places = L.layoutChart(boxes, sizes);
@@ -364,19 +342,104 @@ test('417-1 the layout gives a card its own size and never stacks cards', () => 
     assert.equal(L.layoutChart(boxes).t2.stacked, true, 'boxes still stack');
 });
 
-test('417-1 the form: 1 or 2 OICs, up to 6 staff, nobody twice; the body the server takes', () => {
-    assert.equal(L.rosterProblem('Team A', [11], [21, 22]), null);
-    assert.equal(L.rosterProblem(' ', [11], []), 'Give the team a name.');
-    assert.equal(L.rosterProblem('A', [], []), 'Choose 1 or 2 Marketing OICs.');
-    assert.equal(L.rosterProblem('A', [1, 2, 3], []), 'Choose 1 or 2 Marketing OICs.');
-    assert.equal(L.rosterProblem('A', [1], [2, 3, 4, 5, 6, 7, 8]), 'A team has up to 6 marketing staff. Take one out first.');
-    assert.equal(L.rosterProblem('A', [1], [1]), 'A person can be in the team only once.');
-    assert.deepEqual(L.rosterBody('Team A', false, new Set(['p1']), ['11'], [21], true), {name: 'Team A', pages: ['p1'], oics: [11], staff: [21], under: true});
-    assert.deepEqual(L.rosterBody('Team A', true, new Set(), [11], [], false), {name: 'Team A', pages: 'all', oics: [11], staff: []});
+// ---- Spec 419 (the bot's 108): the org chart made easy. The same cases as the bot's library. ----
+
+test('419 a Team Leader box shows its team: up to 3 pages, then "+N more"; "All pages"; "No pages yet"', () => {
+    assert.equal(L.BOX_PAGES, 3);
+    assert.equal(L.teamPagesLine({name: 'Glow', pages: ['Alpha FB', 'Beta FB']}), 'Alpha FB, Beta FB');
+    assert.equal(L.teamPagesLine({name: 'Glow', pages: ['P1', 'P2', 'P3', 'P4', 'P5']}), 'P1, P2, P3 +2 more');
+    assert.equal(L.teamPagesLine({name: 'Glow', pages: 'all'}), 'All pages');
+    assert.equal(L.teamPagesLine({name: 'Glow', pages: []}), 'No pages yet');
+    assert.equal(L.teamPagesLine(null), null);
+    // Every box of the team is drawn (no team card): the leader boxes hold the team, the boxes under them are in it.
+    assert.deepEqual(L.heldTeam(org417, chart417, 'b'), org417.teams[0], 'a joined Team Leader box holds the team too');
+    assert.equal(L.heldTeam(org417, chart417, 'a1'), null);
+    assert.equal(L.memberCount(org417, chart417, 'a'), 3, 'a1, a2 and b1: the boxes under both Team Leader boxes');
+    assert.equal(L.MAX_STAFF, 6);
+    assert.equal(L.canvasBoxes, undefined, 'spec 417 amendment 1 card drawing is gone');
 });
 
-test('417-1 the people offered say where each one is now', () => {
-    const rows = L.rosterPeople(org417, cardChart, {...people417, 30: 'Zed'}, 'a');
-    assert.deepEqual(rows.map((r) => [r.name, r.where]), [['Ana', null], ['Bea', null], ['Ben', null], ['Kai', null], ['Mia', null], ['Ria', 'in C'], ['Zed', null]]);
-    assert.equal(L.rosterPeople(org417, cardChart, people417, null).find((r) => r.name === 'Ana').where, 'in Glow');
+test('419 "Not connected" boxes come from the server', () => {
+    assert.equal(L.isUnconnected({unconnected: ['x']}, 'x'), true);
+    assert.equal(L.isUnconnected({unconnected: ['x']}, 'y'), false);
+    assert.equal(L.isUnconnected({}, 'x'), false, 'an answer from before 419');
+    assert.equal(L.isUnconnected(null, 'x'), false);
+    assert.deepEqual(L.childrenIds(chart417, 'ceo'), ['a', 'b', 'c']);
+});
+
+test('419 the box panel: one form, one Save with only the changed fields', () => {
+    const box = {id: 'a1', parent_id: 'a', title: 'Staff', user_id: 21};
+    const now = L.boxForm(box, 'staff', '21');
+    assert.deepEqual(now, {title: 'Staff', parent: 'a', level: 'staff', person: '21'});
+    assert.deepEqual(L.saveBody(now, now), {}, 'nothing changed: no Save');
+    assert.deepEqual(L.saveBody({...now, title: ' Staff '}, now), {}, 'the title is compared trimmed');
+    assert.deepEqual(L.saveBody({...now, title: ' Senior Staff '}, now), {title: 'Senior Staff'});
+    assert.deepEqual(L.saveBody({...now, parent: ''}, now), {parent_id: null}, 'Not connected');
+    assert.deepEqual(L.saveBody({...now, parent: 'b', level: '', person: ''}, now), {parent_id: 'b', level: null, user_id: null});
+    assert.deepEqual(L.saveBody({...now, person: '30'}, now), {user_id: 30});
+    assert.deepEqual(L.saveBody({...now, level: 'ceo'}, now, false), {}, 'no levels: the level is never sent');
+    assert.deepEqual(L.boxForm({id: 'x', parent_id: null, title: 'X'}, null, ''), {title: 'X', parent: '', level: '', person: ''});
+});
+
+test('419 the Person choices: the current person, people in no box, then people in other boxes, and the move hint', () => {
+    const people = {...people417, 30: 'Zed', 31: 'Abe'};
+    const {current, choices} = L.personChoices(cardChart, 'a1', people);
+    assert.equal(current, '21');
+    assert.deepEqual(choices.map((c) => c.label), ['Mia', 'Abe', 'Zed', 'Ana (in A)', 'Bea (in B)', 'Ben (in A2)', 'Kai (in B1)', 'Ria (in C)']);
+    assert.equal(L.personMoveHint(choices, '24'), 'Ria moves here; C becomes vacant.');
+    assert.equal(L.personMoveHint(choices, '30'), null, 'someone in no box');
+    assert.equal(L.personMoveHint(choices, ''), null, 'Vacant');
+    // A vacant box: no current person. Boxes this person may not change are left out; someone who left is never offered.
+    const vacant = L.personChoices(cardChart, 'b2', people, (box) => box.id !== 'c');
+    assert.equal(vacant.current, '');
+    assert.ok(!vacant.choices.some((c) => c.value === '24'));
+    const left = L.personChoices([{id: 'p', parent_id: null, title: 'P', user_id: 99}, {id: 'q', parent_id: 'p', title: 'Q', user_id: 98}], 'p', {});
+    assert.deepEqual(left, {current: '99', choices: [{value: '99', label: 'Left the company', name: 'Left the company', from: null}]});
+});
+
+test('419 Remove the box: what moves up, and what happens to its team', () => {
+    // CEO > (A > (A1 > A2), B > B1, C); team Glow on A and B (joined).
+    assert.deepEqual(L.removeQuestion(org417, chart417, 'a1'), {title: 'Remove the box A1?', text: 'The 1 box under it moves up under A.'});
+    assert.deepEqual(L.removeQuestion(org417, chart417, 'ceo'), {title: 'Remove the box CEO?', text: 'The 3 boxes under it become not connected.'});
+    assert.deepEqual(L.removeQuestion(org417, chart417, 'c'), {title: 'Remove the box C?', text: ''});
+    assert.equal(L.removeQuestion(org417, chart417, 'a').text, 'The 1 box under it moves up under CEO. The team Glow stays with the other Team Leader.');
+    const alone = {...org417, boxes: {...org417.boxes, b: {level: 'team-leader', team: null}}, teams: [{...org417.teams[0], leaders: ['a']}]};
+    assert.equal(L.removeQuestion(alone, chart417, 'a').text, 'The 1 box under it moves up under CEO. The team Glow is removed and its pages become unassigned.');
+    const two = [...chart417, t('a3', 'a')];
+    assert.equal(L.removeQuestion(alone, two, 'a').text, 'The 2 boxes under it move up under CEO. The team Glow is removed and its pages become unassigned.');
+});
+
+test('419 Delete line: its question; the line bar sits at the middle of the line', () => {
+    assert.deepEqual(L.deleteLineQuestion('Chief Executive Officer', 'Design Lead'), {
+        title: 'Delete the line above Design Lead?',
+        text: 'Design Lead is no longer under Chief Executive Officer. It stays on the chart, not connected, and sees no pages until it is connected again.',
+    });
+    assert.deepEqual(L.lineMiddle(100, 112, 300, 200, false), {x: 200, y: 156});
+    assert.deepEqual(L.lineMiddle(20, 112, 40, 260, true), {x: 30, y: 260}, 'a stacked box: the middle of its line in');
+    assert.equal(L.leaderLabel({title: 'Team Leader'}, 'Ana Reyes'), 'Ana Reyes');
+    assert.equal(L.leaderLabel({title: 'Team Leader'}, null), 'Team Leader', 'a vacant Team Leader box: its title');
+});
+
+test('419 the roles panel: every role with "Sees all pages"; only the changed ticks are sent', () => {
+    const view = {roles: {CEO: 'ceo', Marketing: 'staff'}, roles_see_all: [
+        {role: 'Owner', sees_all: true, fixed: true}, {role: 'CEO', sees_all: true, fixed: true},
+        {role: 'Admin', sees_all: true, fixed: false}, {role: 'Marketing Staff 1', sees_all: false, fixed: false}]};
+    assert.deepEqual(L.roleNames(view), ['Owner', 'CEO', 'Admin', 'Marketing Staff 1', 'Marketing']);
+    assert.deepEqual(L.roleNames({roles: {CEO: 'ceo'}}), ['CEO'], 'an answer from before 419');
+    assert.deepEqual(L.seeAllChanges(view.roles_see_all, {}), {});
+    assert.deepEqual(L.seeAllChanges(view.roles_see_all, {Admin: true, 'Marketing Staff 1': true, CEO: false}), {'Marketing Staff 1': true},
+        'unchanged and fixed roles are never sent');
+    assert.deepEqual(L.seeAllChanges(view.roles_see_all, {Admin: false}), {Admin: false});
+});
+
+test('419 the History: the filter in order, its address, the change and the time', () => {
+    assert.deepEqual(L.HISTORY_KINDS.map((k) => [k.kind, k.label]), [['', 'All changes'], ['chart', 'Chart'], ['role', 'Roles'],
+        ['switch', 'Page access'], ['role_access', 'Sees all pages']]);
+    assert.equal(L.historyUrl(''), '/org-chart/history');
+    assert.equal(L.historyUrl('role_access'), '/org-chart/history?kind=role_access');
+    assert.equal(L.historyChange({before: 'Off', after: 'On'}), 'Off -> On');
+    assert.equal(L.historyChange({before: null, after: 'Mae Ramos'}), 'Mae Ramos');
+    assert.equal(L.historyChange({before: 'Liza Tan', after: ''}), 'Liza Tan');
+    assert.equal(L.historyChange({before: null, after: null}), null);
+    assert.equal(L.historyTime('2026-12-17T01:40:00+00:00', 'Asia/Manila'), 'Dec 17, 2026, 9:40 AM');
 });

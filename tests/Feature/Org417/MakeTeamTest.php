@@ -219,9 +219,14 @@ class MakeTeamTest extends Org411TestCase
         $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
 
         $html = $this->actingAs($ceo)->get('/org-chart')->assertOk()->getContent();
-        // Spec 417 amendment 1: the team card and its one form.
-        foreach (['Make team', 'Edit team', 'Marketing OICs', 'Marketing staff', 'Facebook Pages assigned to ', 'Commission (off)', 'Remove team', 'No second OIC'] as $text) {
-            $this->assertStringContainsString($text, $html . file_get_contents(public_path('js/org-chart-lib.js')), $text);
+        // Spec 419: Make team with the Team Leader and its pages only; the members are the boxes under it (the spec 417
+        // amendment 1 card and its people form are gone).
+        foreach (['Make team', 'Edit team', 'Join an existing team', 'Team Leader: ', 'Team members are the boxes under the Team Leader', 'Commission (off)', 'Remove team',
+            'Save team', 'Join team'] as $text) {
+            $this->assertStringContainsString($text, $html, $text);
+        }
+        foreach (['No second OIC', 'Facebook Pages assigned to ', 'Marketing staff'] as $gone) {
+            $this->assertStringNotContainsString($gone, $html . file_get_contents(public_path('js/org-chart-lib.js')), $gone);
         }
 
         $this->actingAs($ceo)->json('PATCH', "/org-chart/boxes/{$a}", ['team' => ['name' => 'Glow', 'pages' => ['alpha fb']], 'version' => $this->ver()])->assertOk();

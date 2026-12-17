@@ -25,7 +25,7 @@ class OrgChartPageTeamsTest extends Org389TestCase
 
         $html = $this->get('/org-chart')->assertOk()->getContent();
         // Spec 413: the same editors on the canvas's panels (the levels and roles panel, the team pages picker).
-        foreach (['Levels', 'Save levels', 'Add level', 'Team level', 'Roles and levels', 'Save roles', 'Save team', 'Search pages',
+        foreach (['Levels', 'Save levels', 'Add level', 'Team level', 'Sees all pages', 'Save roles', 'Save team', 'Search pages',
             'All pages (includes pages added later)', 'Move them', 'Move the pages to this team?', 'Page One', 'Marketing Staff'] as $text) {
             $this->assertStringContainsString($text, $html, $text);
         }

@@ -382,6 +382,12 @@
         {{ $slot }}
       </div>
 
+    @elseif (request()->is('org-chart'))
+      {{-- Spec 419: the org chart is full width; its canvas takes the rest of the screen height. --}}
+      <div class="w-full px-3 py-3 sm:px-4">
+        {{ $slot }}
+      </div>
+
     @else
       <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         {{ $slot }}

@@ -91,13 +91,13 @@ class OrgChartCanvasTest extends Org411TestCase
 
         // The canvas and its panels, as the bot's 104 (texts), and no old form.
         foreach (['data-org-canvas', 'Add a box', 'Levels and roles', 'Zoom in', 'Zoom out', 'Fit to screen', 'oc-minimap',
-            'Boxes from the top down.', 'Or drag the box onto another box on the chart.', 'Move this person to…', 'Empty the box', 'Remove the box',
+            'Boxes from the top down.', "Or drag from a box's bottom dot to this box.", 'Take the person out first.', 'Remove the box', 'History', 'Delete line', 'Not connected',
             'Add a box under this one', 'All pages (includes pages added later)', 'Search pages', 'Select shown', 'Clear shown', 'no Facebook id',
-            'Save team', 'Remove team', 'Move them', 'Save levels', 'Add level', 'Team level', 'Roles and levels', 'Save roles',
+            'Save team', 'Remove team', 'Move them', 'Save levels', 'Add level', 'Team level', 'Sees all pages', 'Save roles',
             'Someone else changed the chart. Reload.', 'The box and every box under it move together.'] as $text) {
             $this->assertStringContainsString($text, $html, $text);
         }
-        foreach (['orgChartUI', 'Teams sit on this level', 'Make a team', 'Directly under the company'] as $old) {
+        foreach (['orgChartUI', 'Teams sit on this level', 'Make a team', 'Directly under the company', 'Move this person to', "'Empty the box'", 'Roles and levels'] as $old) {
             $this->assertStringNotContainsString($old, $html, $old);
         }
         $this->assertStringContainsString('/js/org-chart-lib.js?v=', $html);
@@ -150,7 +150,8 @@ class OrgChartCanvasTest extends Org411TestCase
 
         // The bot's text-sm (14/20), text-xs (12/16) and text-base (16/24), not the layout's 1.5 line height: the picker
         // rows, the panels and "Not in a box" stand at the same heights on both.
-        $this->assertStringContainsString('.oc { display: grid; gap: 16px; min-width: 0; color: #111827; font-size: 14px; line-height: 20px; }', $html);
+        // Spec 419: 12 px between the line above the chart and the canvas, as the bot's gap-3.
+        $this->assertStringContainsString('.oc { display: grid; gap: 12px; min-width: 0; color: #111827; font-size: 14px; line-height: 20px; }', $html);
         $this->assertStringContainsString('.oc-held { margin-left: 4px; font-size: 12px; line-height: 16px; color: #b45309; }', $html);
         $this->assertStringContainsString('.oc-nofb { margin-left: 4px; font-size: 12px; line-height: 16px; color: #6b7280; }', $html);
         $this->assertStringContainsString('.oc-warn { margin: 0; font-size: 12px; line-height: 16px; color: #92400e; }', $html);

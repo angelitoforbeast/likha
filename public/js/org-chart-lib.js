@@ -234,14 +234,6 @@
         return out;
     }
 
-    /** Where a box can go: the top of the chart, or any box but itself and the boxes below it. */
-    function parentChoices(boxes, boxId, people) {
-        const below = boxId === null ? new Set() : descendantsOf(boxes, boxId);
-        return [{id: null, label: 'Top of the chart'}].concat(treeRows(boxes)
-            .filter((row) => row.box.id !== boxId && !below.has(row.box.id))
-            .map((row) => ({id: row.box.id, label: '\u00a0\u00a0'.repeat(row.depth) + boxLabel(row.box, people)})));
-    }
-
     /** The company's active people in no box, by name (who can fill a vacant box). */
     function unplaced(people, boxes) {
         const placed = new Set(boxes.map((box) => String(box.user_id)));
@@ -440,128 +432,184 @@
         ];
     }
 
-    // ---- Spec 417 amendment 1: each team is one card (its OICs, its staff, its pages) ----
+    // ---- Spec 419 (the bot's 108): the org chart made easy. Members are the boxes under the Team Leader's box. ----
 
-    const CARD_W = 300;
-    const MAX_OICS = 2;
+    /** A team has up to this many boxes under its Team Leader box (its marketing staff); the server refuses a 7th. */
     const MAX_STAFF = 6;
-    const STAFF_PER_ROW = 3;
-    const CARD_PAGES = 6;
+    /** Page names shown on a Team Leader box before "+N more". */
+    const BOX_PAGES = 3;
 
-    /** Every box of a team (its OIC boxes and every box under them); drawn as the one card. */
-    function teamBoxIds(org, boxes, lead) {
+    /** The pages line on a Team Leader box: up to 3 page names then "+N more"; "All pages"; "No pages yet". */
+    function teamPagesLine(team) {
+        if (!team) return null;
+        if (team.pages === 'all') return 'All pages';
+        if (team.pages.length === 0) return 'No pages yet';
+        const more = team.pages.length - BOX_PAGES;
+        return team.pages.slice(0, BOX_PAGES).join(', ') + (more > 0 ? ' +' + more + ' more' : '');
+    }
+
+    /** A box drawn "Not connected": the server's list (no box above it, not the real top). */
+    const isUnconnected = (org, id) => !!(org && Array.isArray(org.unconnected) && org.unconnected.includes(id));
+
+    /** The boxes directly under a box. */
+    const childrenIds = (boxes, id) => boxes.filter((box) => box.parent_id === id).map((box) => box.id);
+
+    /** "Under": "Not connected" ('') and every box that is not this box or below it, as "title (person)". */
+    function underChoices(boxes, id, people) {
+        const below = descendantsOf(boxes, id);
+        return [{id: '', label: 'Not connected'}].concat(treeRows(boxes)
+            .filter((row) => row.box.id !== id && !below.has(row.box.id))
+            .map((row) => {
+                const h = holderOf(row.box, people);
+                return {id: row.box.id, label: h !== null && !h.left ? row.box.title + ' (' + h.name + ')' : row.box.title};
+            }));
+    }
+
+    /**
+     * "Person": the current person, the people in no box, then the people in other boxes as "<Name> (in <box title>)".
+     * `people` {id: name} (the company's active people); `may(box)` whether this person may take someone out of that box.
+     * Answer {current: '' | id, choices: [{value, label, name, from: {id, title} | null}]}.
+     */
+    function personChoices(boxes, id, people, may) {
+        const here = boxes.find((box) => box.id === id);
+        const current = here && here.user_id !== null && here.user_id !== undefined ? String(here.user_id) : '';
+        const choices = [];
+        if (current !== '') {
+            const h = holderOf(here, people);
+            const name = h.left ? 'Left the company' : h.name;
+            choices.push({value: current, label: name, name, from: null});
+        }
+        const seen = new Set(choices.map((c) => c.value));
+        for (const person of unplaced(people, boxes)) {
+            if (seen.has(String(person.id))) continue;
+            seen.add(String(person.id));
+            choices.push({value: String(person.id), label: person.name, name: person.name, from: null});
+        }
+        const placed = [];
+        for (const box of boxes) {
+            if (box.id === id || box.user_id === null || box.user_id === undefined || seen.has(String(box.user_id))) continue;
+            const name = people[String(box.user_id)];
+            if (name === undefined || (may && !may(box))) continue; // someone who left, or a box this person can't change
+            seen.add(String(box.user_id));
+            placed.push({value: String(box.user_id), label: name + ' (in ' + box.title + ')', name, from: {id: box.id, title: box.title}});
+        }
+        placed.sort((a, b) => a.name.localeCompare(b.name));
+        return {current, choices: choices.concat(placed)};
+    }
+
+    /** The hint under "Person" when someone from another box is picked; null otherwise. */
+    function personMoveHint(choices, value) {
+        const picked = choices.find((c) => c.value === value);
+        return picked && picked.from ? picked.name + ' moves here; ' + picked.from.title + ' becomes vacant.' : null;
+    }
+
+    /** The fields of the box panel's one form, as the box is now ('' : not connected, no level, vacant). */
+    const boxForm = (box, level, person) => ({title: box.title, parent: box.parent_id || '', level: level || '', person});
+
+    /** The one Save's body: only the fields that differ from the box (the title compared trimmed). Empty: no Save button. */
+    function saveBody(form, now, withLevel) {
+        const body = {};
+        if (form.title.trim() !== now.title.trim()) body.title = form.title.trim();
+        if (form.parent !== now.parent) body.parent_id = form.parent === '' ? null : form.parent;
+        if (withLevel !== false && form.level !== now.level) body.level = form.level === '' ? null : form.level;
+        if (form.person !== now.person) body.user_id = form.person === '' ? null : Number(form.person);
+        return body;
+    }
+
+    /** The team a box holds as one of its Team Leader boxes (its own or joined), or null. */
+    function heldTeam(org, boxes, id) {
+        const lead = leadOf(org, id);
+        return lead === null ? null : (teamList(org, boxes).find((team) => team.box_id === lead) || null);
+    }
+
+    /**
+     * "Remove the box": its question. The boxes directly under it move up under its boss (or become not connected); a team
+     * it holds alone is removed (its pages unassigned), a team with a second Team Leader stays with that one.
+     */
+    function removeQuestion(org, boxes, id) {
+        const box = boxes.find((b) => b.id === id);
+        const n = childrenIds(boxes, id).length;
+        const boss = box && box.parent_id ? boxes.find((b) => b.id === box.parent_id) : undefined;
+        const lines = [];
+        if (n > 0) {
+            const head = n === 1 ? 'The 1 box under it' : 'The ' + n + ' boxes under it';
+            lines.push(boss ? head + (n === 1 ? ' moves' : ' move') + ' up under ' + boss.title + '.' : head + (n === 1 ? ' becomes' : ' become') + ' not connected.');
+        }
+        const team = heldTeam(org, boxes, id);
+        if (team) {
+            lines.push(team.leaders.some((leader) => leader !== id && boxes.some((b) => b.id === leader))
+                ? 'The team ' + team.name + ' stays with the other Team Leader.'
+                : 'The team ' + team.name + ' is removed and its pages become unassigned.');
+        }
+        return {title: 'Remove the box ' + (box ? box.title : '') + '?', text: lines.join(' ')};
+    }
+
+    /** "Delete line": its question, for the line above `lower` (from `upper`). */
+    const deleteLineQuestion = (upper, lower) => ({
+        title: 'Delete the line above ' + lower + '?',
+        text: lower + ' is no longer under ' + upper + '. It stays on the chart, not connected, and sees no pages until it is connected again.',
+    });
+
+    /** The Team Leader shown on the team form: the leader box's person, else its title. */
+    const leaderLabel = (box, person) => person || box.title;
+
+    /** "Members: <n> boxes under this box": every box under the team's Team Leader boxes. */
+    function memberCount(org, boxes, lead) {
         const entry = teamList(org, boxes).find((team) => team.box_id === lead);
+        const leaders = entry ? entry.leaders : [lead];
         const out = new Set();
-        for (const leader of entry ? entry.leaders : [lead]) {
-            out.add(leader);
-            for (const below of descendantsOf(boxes, leader)) out.add(below);
-        }
-        return out;
+        for (const leader of leaders) for (const below of descendantsOf(boxes, leader)) if (!leaders.includes(below)) out.add(below);
+        return out.size;
     }
 
-    /** The boxes drawn on the canvas: every box outside a team, and each team's first box (its card). */
-    function canvasBoxes(org, boxes) {
-        if (!org) return boxes;
-        const hidden = new Set();
-        for (const team of teamList(org, boxes)) {
-            for (const id of teamBoxIds(org, boxes, team.box_id)) if (id !== team.box_id) hidden.add(id);
-        }
-        return boxes.filter((box) => !hidden.has(box.id));
+    /** The roles panel's rows: every role of `roles_see_all`, then any role of the role map it does not list. */
+    function roleNames(org) {
+        const rows = Array.isArray(org.roles_see_all) ? org.roles_see_all.map((row) => row.role) : [];
+        return [...new Set(rows.concat(Object.keys(org.roles || {})))];
     }
 
-    /** "Ana", "Bea and Carlo". */
-    function andList(names) {
-        return names.length <= 1 ? (names[0] || '') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
-    }
-
-    /**
-     * A team's card: {box_id, name, color, oics: [{box_id, user_id, name}], staff: [...], vacant, pages: 'all' | [names],
-     * rows (the card's text)}. `nameOf(box)`: the person's name, or null for a vacant box.
-     */
-    function teamCard(org, boxes, lead, nameOf) {
-        const entry = teamList(org, boxes).find((team) => team.box_id === lead) || {box_id: lead, name: '', leaders: [lead], commission: null};
-        const byId = new Map(boxes.map((box) => [box.id, box]));
-        const leaders = entry.leaders.filter((id) => byId.has(id));
-        const person = (id) => ({box_id: id, user_id: byId.get(id).user_id === undefined ? null : byId.get(id).user_id, name: nameOf(byId.get(id))});
-        const oics = leaders.map(person).filter((p) => p.name !== null);
-        const staff = [];
-        let vacant = 0;
-        const inTeam = teamBoxIds(org, boxes, lead);
-        for (const box of boxes) {
-            if (!inTeam.has(box.id) || leaders.includes(box.id)) continue;
-            const p = person(box.id);
-            if (p.name === null) vacant++; else staff.push(p);
-        }
-        const team = metaOf(org, lead).team;
-        const pages = team ? team.pages : [];
-        const staffItems = staff.map((p) => p.name).concat(vacant ? [vacant === 1 ? '1 vacant place' : vacant + ' vacant places'] : []);
-        const rows = [];
-        for (let i = 0; i < staffItems.length; i += STAFF_PER_ROW) rows.push(staffItems.slice(i, i + STAFF_PER_ROW).join(', ') + (i + STAFF_PER_ROW < staffItems.length ? ',' : ''));
-        const pageLines = pages === 'all' ? ['All pages']
-            : pages.length === 0 ? ['No pages yet']
-            : pages.length <= CARD_PAGES ? pages.slice()
-            : pages.slice(0, CARD_PAGES - 1).concat(['and ' + (pages.length - CARD_PAGES + 1) + ' more']);
-        return {
-            box_id: lead, name: entry.name || (team ? team.name : ''), color: teamColor(org, boxes, lead), leaders, commission: entry.commission || null,
-            oics, staff, vacant, pages,
-            text: {
-                oics: oics.length ? andList(oics.map((p) => p.name)) : 'No OIC yet',
-                staff: rows.length ? rows : ['No staff yet'],
-                pagesTitle: 'Facebook Pages assigned to ' + (entry.name || (team ? team.name : '')),
-                pages: pageLines,
-            },
-        };
-    }
-
-    /** The card's height in px (the page and the bot draw it at exactly this height, so the layout is known first). */
-    function cardHeight(card) {
-        return 204 + card.text.staff.length * 20 + card.text.pages.length * 20;
-    }
-
-    /** {lead: {w, h}} for layoutChart. */
-    function cardSizes(org, boxes, nameOf) {
+    /** The changed "Sees all pages" of the roles panel (only those that differ; the fixed roles never). */
+    function seeAllChanges(rows, ticked) {
         const out = {};
-        for (const team of teamList(org, boxes)) {
-            if (boxes.some((box) => box.id === team.box_id)) out[team.box_id] = {w: CARD_W, h: cardHeight(teamCard(org, boxes, team.box_id, nameOf))};
+        for (const row of rows || []) {
+            if (!row.fixed && ticked[row.role] !== undefined && ticked[row.role] !== row.sees_all) out[row.role] = ticked[row.role];
         }
         return out;
     }
 
-    /**
-     * The form's people check, as the server's: 1 or 2 OICs, up to 6 staff, nobody twice. Answer the sentence to show,
-     * or null when it can be saved.
-     */
-    function rosterProblem(name, oics, staff) {
-        if (String(name || '').trim() === '') return 'Give the team a name.';
-        if (oics.length < 1 || oics.length > MAX_OICS) return 'Choose 1 or 2 Marketing OICs.';
-        if (staff.length > MAX_STAFF) return 'A team has up to 6 marketing staff. Take one out first.';
-        if (new Set([...oics, ...staff]).size !== oics.length + staff.length) return 'A person can be in the team only once.';
-        return null;
+    /** The History filter, in the contract's order: label and the `kind` sent ('' : every kind). */
+    const HISTORY_KINDS = [
+        {kind: '', label: 'All changes'},
+        {kind: 'chart', label: 'Chart'},
+        {kind: 'role', label: 'Roles'},
+        {kind: 'switch', label: 'Page access'},
+        {kind: 'role_access', label: 'Sees all pages'},
+    ];
+
+    /** The History's address for a filter. */
+    const historyUrl = (kind) => '/org-chart/history' + (kind ? '?kind=' + encodeURIComponent(kind) : '');
+
+    /** "<before> -> <after>", a missing side left out; null when both are missing. */
+    function historyChange(row) {
+        const sides = [row.before, row.after].filter((side) => side !== null && side !== undefined && side !== '');
+        if (sides.length === 0) return null;
+        return sides.length === 2 ? row.before + ' -> ' + row.after : sides[0];
     }
 
-    /** The form's body: the team (name, pages), its OICs and staff (site ids); `under` makes a new team under the box. */
-    function rosterBody(name, all, picked, oics, staff, under) {
-        return Object.assign(teamBody(name, all, picked), {oics: oics.map(Number), staff: staff.map(Number)}, under ? {under: true} : {});
-    }
-
-    /**
-     * The people the form offers: every active person, with where they are now ("in Team B", "in Encoder") so a choice
-     * that moves someone is seen. `people` {id: name}.
-     */
-    function rosterPeople(org, boxes, people, lead) {
-        const inThis = lead === null ? new Set() : teamBoxIds(org, boxes, lead);
-        const where = new Map();
-        for (const box of boxes) {
-            if (box.user_id === null || box.user_id === undefined) continue;
-            const team = teamOf(org, boxes, box.id);
-            const label = inThis.has(box.id) ? null
-                : team !== null ? 'in ' + ((teamList(org, boxes).find((t) => t.box_id === team) || {name: 'a team'}).name)
-                : 'in ' + box.title;
-            where.set(String(box.user_id), label);
+    /** A history row's time, as the bot's: "Dec 17, 2026, 9:40 AM" (in `timeZone`, else the browser's). */
+    function historyTime(iso, timeZone) {
+        const options = {day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit'};
+        let text;
+        try {
+            text = new Intl.DateTimeFormat('en', Object.assign({}, options, timeZone ? {timeZone} : {})).format(new Date(iso));
+        } catch (e) {
+            text = new Intl.DateTimeFormat('en', options).format(new Date(iso));
         }
-        return Object.entries(people).map(([id, name]) => ({id: Number(id), name, where: where.get(id) || null}))
-            .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+        return text.replace(/[\u202f\u00a0]/g, ' '); // newer browsers put a narrow space before AM/PM
     }
+
+    /** Where a line's "Delete line" bar sits: the middle of the line (as the bot's smooth-step label). */
+    const lineMiddle = (sx, sy, tx, ty, stacked) => (stacked ? {x: (sx + tx) / 2, y: ty} : {x: (sx + tx) / 2, y: (sy + ty) / 2});
 
     /** What a move does to the box's team, for the move's question; null when its team stays the same. */
     function moveTeamNote(org, boxes, id, parent) {
@@ -575,12 +623,13 @@
 
     const lib = {
         TEAM_COLORS, DEFAULT_COMMISSION, leadOf, teamList, teamOf, teamColor, isLeaderBox, canMakeTeam, joinChoices, teamMembers, commissionLines, moveTeamNote,
-        CARD_W, MAX_OICS, MAX_STAFF, teamBoxIds, canvasBoxes, andList, teamCard, cardHeight, cardSizes, rosterProblem, rosterBody, rosterPeople,
+        MAX_STAFF, BOX_PAGES, teamPagesLine, isUnconnected, childrenIds, underChoices, personChoices, personMoveHint, boxForm, saveBody, heldTeam,
+        removeQuestion, deleteLineQuestion, leaderLabel, memberCount, roleNames, seeAllChanges, HISTORY_KINDS, historyUrl, historyChange, historyTime, lineMiddle,
         VIEW_MS, ease, viewAt,
         SMALLEST_BOX_TEXT, READABLE_TEXT, READABLE_ZOOM, FIT_MAX_ZOOM, openingView, focusZoom,
         NODE_W, NODE_H, STACK_FROM, childrenOf, layoutChart, descendantsOf, canMoveUnder, boxAt, inScope, canAddUnder, metaOf,
         levelName, isTeamBox, levelChoices, teamSummary, teamNames, pageKey, teamKeys, withHolders, pageRows, heldElsewhere,
-        teamBody, levelRows, levelsBody, moveRow, usedLevels, holderOf, boxLabel, treeRows, parentChoices, unplaced, newAddKey,
+        teamBody, levelRows, levelsBody, moveRow, usedLevels, holderOf, boxLabel, treeRows, unplaced, newAddKey,
     };
     root.OrgChartLib = lib;
 })(typeof window !== 'undefined' ? window : globalThis);
