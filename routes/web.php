@@ -266,7 +266,8 @@ Route::get('/allowed-ips', function () {
 
 Route::post('/allowed-ips', function () {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Data Encoder - OIC', 'Marketing - OIC']))) abort(403);
+    // Spec 419-5: the OIC roles of the encoding and marketing departments (App\Support\Roles), as the two OICs before.
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !\App\Support\Roles::isEncodingOic($role) && !\App\Support\Roles::isMarketingOic($role))) abort(403);
 
     return app(AllowedIpController::class)->store(request());
 })->name('allowed_ips.store');
@@ -1283,7 +1284,8 @@ Route::delete('/macro/gsheet/delete-all', [MacroGsheetController::class, 'delete
     Route::get('/task/index', [TaskController::class, 'index'])->name('task.index');
     Route::get('/task/create', function () {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC']))) abort(403);
+    // Spec 419-5: the Marketing - OIC checks also let in the Marketing Manager and any "- OIC" role of Marketing.
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !\App\Support\Roles::isMarketingOic($role))) abort(403);
     return app(\App\Http\Controllers\TaskController::class)->showCreateForm();
 })->name('task.create.form');
 Route::post('/task/create', [TaskController::class, 'create'])->name('task.create');
@@ -1292,7 +1294,8 @@ Route::post('/task/create', [TaskController::class, 'create'])->name('task.creat
     Route::post('/task/update-creator-remarks', [TaskController::class, 'updateCreatorRemarks'])->name('task.updateCreatorRemarks');
     Route::get('/task/team-tasks', function () {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC']))) abort(403);
+    // Spec 419-5: the Marketing - OIC checks also let in the Marketing Manager and any "- OIC" role of Marketing.
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !\App\Support\Roles::isMarketingOic($role))) abort(403);
     return app(\App\Http\Controllers\TaskController::class)->teamTasks(request());
 })->name('task.team-tasks');
 
@@ -1315,7 +1318,8 @@ Route::post('/task/update-team-task', [TaskController::class, 'updateTeamTask'])
     
     Route::get('/cpp', function () {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing Staff 1', 'Marketing', 'Marketing - OIC']))) abort(403);
+    // Spec 419-5: every marketing role (App\Support\Roles), as Marketing Staff 1, Marketing and Marketing - OIC before.
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !\App\Support\Roles::isMarketing($role))) abort(403);
     return app(\App\Http\Controllers\CPPReportController::class)->index();
 });
 

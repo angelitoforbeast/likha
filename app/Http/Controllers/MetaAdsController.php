@@ -25,14 +25,14 @@ use Illuminate\Support\Str;
 class MetaAdsController extends Controller
 {
     public const NAV_URL = '/ads_manager/report';
-    /** Ang mga role na pumipili ng ad account (ang write mode ay CEO lang). */
-    /** Besides a CEO and the Owner (AccountRoles::isCeoOrOwner, mayChooseAccounts). */
-    public const ACCOUNT_ROLES = ['Marketing Staff 1', 'Marketing', 'Marketing - OIC'];
-
-    /** Spec 385: a CEO, the Owner or an ACCOUNT_ROLES role chooses the ad accounts that Sync and Compare read. */
+    /**
+     * Spec 385: a CEO, the Owner or a marketing role chooses the ad accounts that Sync and Compare read (the write mode
+     * is CEO only). Spec 419-5: every marketing role (App\Support\Roles), as "Marketing Staff 1", "Marketing" and
+     * "Marketing - OIC" before.
+     */
     private static function mayChooseAccounts(string $role): bool
     {
-        return \App\Support\AccountRoles::isCeoOrOwner($role) || in_array($role, self::ACCOUNT_ROLES, true);
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || \App\Support\Roles::isMarketing($role);
     }
 
     public function __construct(private Connections $connections)
@@ -346,7 +346,7 @@ class MetaAdsController extends Controller
         return $this->back()->with('status', 'Meta Ads write mode: ' . $data['write_mode']);
     }
 
-    /** Ang mga ad account na binabasa ng Sync at Compare (ACCOUNT_ROLES). Ang ID na wala sa connection ay tinatanggihan. */
+    /** Ang mga ad account na binabasa ng Sync at Compare (mayChooseAccounts). Ang ID na wala sa connection ay tinatanggihan. */
     public function accounts(Request $request, Sync $sync)
     {
         $this->checkAccess();

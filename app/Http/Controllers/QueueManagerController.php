@@ -30,7 +30,8 @@ class QueueManagerController extends Controller
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
         $isCEO  = \App\Support\AccountRoles::isCeoOrOwner($norm);
-        $isMOIC = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
+        // Spec 419-5: the Marketing - OIC checks also let in the Marketing Manager and any "- OIC" role of Marketing.
+        $isMOIC = \App\Support\Roles::isMarketingOic($norm);
         if (!($isCEO || $isMOIC)) abort(404);
     }
 

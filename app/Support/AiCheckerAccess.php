@@ -21,7 +21,8 @@ class AiCheckerAccess
     public static function roleAllowed(?string $role): bool
     {
         $r = preg_replace('/\s+/u', ' ', trim((string) $role));
-        return AccountRoles::isCeoOrOwner($r) || (bool) preg_match('/^(marketing(\s+staff\s+1)?|marketing\s*[-–—]\s*oic)$/iu', $r);
+        // Spec 419-5: every marketing role (Roles), as "Marketing", "Marketing Staff 1" and "Marketing - OIC" before.
+        return AccountRoles::isCeoOrOwner($r) || Roles::isMarketing($r);
     }
 
     /** Extra na pinayagang user IDs (bukod sa default roles). */

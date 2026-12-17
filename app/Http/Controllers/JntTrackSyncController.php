@@ -24,9 +24,8 @@ class JntTrackSyncController extends Controller
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
         $isCEO       = \App\Support\AccountRoles::isCeoOrOwner($norm);
-        $isMOIC      = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
-        $isMarketing = preg_match('/^marketing(\s+staff\s+1)?$/iu', $norm) === 1;
-        if (!($isCEO || $isMOIC || $isMarketing)) abort(404);
+        // Spec 419-5: every marketing role (App\Support\Roles), as Marketing - OIC and Marketing before.
+        if (!($isCEO || \App\Support\Roles::isMarketing($norm))) abort(404);
 
         return $isCEO;
     }

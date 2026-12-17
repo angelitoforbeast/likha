@@ -29,7 +29,10 @@ class ItemController extends Controller
     private function getNormalizedRole(): string
     {
         $raw = Auth::user()?->employeeProfile?->role ?? Auth::user()?->role ?? '';
-        return preg_replace('/\s+/u', ' ', trim((string) $raw));
+        $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
+
+        // Spec 419-5: every marketing role reads as the one whose access it gets ("Marketing - OIC" or "Marketing Staff 1").
+        return \App\Support\Roles::isMarketing($norm) ? \App\Support\Roles::accessAs($norm) : $norm;
     }
 
     /**

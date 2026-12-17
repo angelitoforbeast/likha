@@ -112,7 +112,7 @@ class SummaryOverallController extends Controller
         // role detection
         $userRoleRaw    = Auth::user()?->employeeProfile?->role ?? '';
         $roleNorm       = preg_replace('/\s+/u', ' ', trim((string)$userRoleRaw));
-        $isMarketingOIC = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $roleNorm) === 1;
+        $isMarketingOIC = \App\Support\Roles::isMarketingOic($roleNorm); // spec 419-5: and the Marketing Manager, any "- OIC" of Marketing
         $isCEO          = \App\Support\AccountRoles::isCeoOrOwner($roleNorm);
 
         return view('summary.overall', compact('pages', 'isCEO', 'isMarketingOIC'));

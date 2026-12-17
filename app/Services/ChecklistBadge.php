@@ -149,9 +149,10 @@ class ChecklistBadge
     {
         $dept = trim((string) $department);
         if ($dept === '') {
-            $dept = trim((string) preg_replace('/\s*-\s*OIC\b.*$/i', '', trim((string) $role)));
-            // Spec 419 amendment 2: "Marketing Staff 1" (the old "Marketing") is still of the "marketing" department.
-            if (\App\Support\AccountRoles::isMarketingStaff1($dept)) $dept = \App\Support\AccountRoles::MARKETING_BEFORE_419;
+            // Spec 419-5: a role with a department (App\Support\Roles: the 419 role list, the roles table) is of that one,
+            // so the whole marketing ladder is "marketing" and the marketing assistants are "marketing assistant", as
+            // their OICs. Any other role: the role without "- OIC", as before.
+            $dept = \App\Support\Roles::departmentOf($role) ?? trim((string) preg_replace('/\s*-\s*OIC\b.*$/i', '', trim((string) $role)));
         }
 
         return mb_strtolower($dept);

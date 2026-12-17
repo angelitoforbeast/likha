@@ -22,8 +22,6 @@ return [
         'cpp' => 'broken route: undefined $start in cpp.blade.php (follow-up bug)',
         'orders/tally/{date}' => 'broken route: undefined property all_user_input (follow-up bug)',
         // SQLite can't run their SQL (MySQL only).
-        'ads_manager/campaigns/assignments/log' => 'SQLite limit: REGEXP / REGEXP_REPLACE',
-        'ads_manager/employees' => 'SQLite limit: REGEXP / REGEXP_REPLACE',
         'ads_manager/insights/preview' => 'SQLite limit: DISTINCT aggregate with two arguments',
         'jnt/shipped' => 'SQLite limit: information_schema.columns',
         'system-monitor/data' => 'SQLite limit: information_schema.tables (server health, no company data)',

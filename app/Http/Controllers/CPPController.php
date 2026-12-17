@@ -42,10 +42,8 @@ class CPPController extends Controller
     {
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
         $isCEO       = \App\Support\AccountRoles::isCeoOrOwner($norm);
-        $isMOIC      = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
-        $isMarketing = preg_match('/^marketing(\s+staff\s+1)?$/iu', $norm) === 1;
-
-        return $isCEO || $isMOIC || $isMarketing;
+        // Spec 419-5: every marketing role (App\Support\Roles), as Marketing - OIC and Marketing before.
+        return $isCEO || \App\Support\Roles::isMarketing($norm);
     }
 
     /**

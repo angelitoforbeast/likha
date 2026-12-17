@@ -26,18 +26,18 @@ class JntUploadController extends Controller
     {
         $norm = $this->normalizedRole();
         $isCEO       = \App\Support\AccountRoles::isCeoOrOwner($norm);
-        $isMOIC      = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
-        $isMarketing = preg_match('/^marketing(\s+staff\s+1)?$/iu', $norm) === 1;
-        return $isCEO || $isMOIC || $isMarketing;
+        // Spec 419-5: every marketing role (App\Support\Roles), as Marketing - OIC and Marketing before.
+        return $isCEO || \App\Support\Roles::isMarketing($norm);
     }
 
     /**
      * Data Encoder at Data Encoder - OIC: tingin lang (page, status, history).
      * Sa upload sila ay 403, hindi 404, dahil alam na nila na may page ito.
+     * Spec 419-5: bawat encoding role (App\Support\Roles: mga marketing assistant at data encoder).
      */
     private function isViewOnly(): bool
     {
-        return preg_match('/^data encoder(\s*[-–—]\s*oic)?$/iu', $this->normalizedRole()) === 1;
+        return \App\Support\Roles::isEncoding($this->normalizedRole());
     }
 
     private function normalizedRole(): string

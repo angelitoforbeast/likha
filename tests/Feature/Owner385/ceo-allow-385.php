@@ -10,10 +10,6 @@ return [
     'app/Boardroom/Orchestrator/ContextBuilder.php' => [
         "?? 'CEO')" => 'display: the fallback author name of an AI Boardroom brief',
     ],
-    'app/Http/Controllers/CampaignAssignmentController.php' => [
-        "'^(owner|ceo|marketing" => 'SQL list of the people a campaign can be assigned to: names the Owner and the CEO (and Marketing)',
-        "LIKE 'owner%' OR LOWER(role) LIKE 'ceo%'" => 'SQL sort order of that list: the Owner and CEOs first (display)',
-    ],
     'app/Http/Controllers/ChatbotInboxController.php' => [
         "array_merge(['CEO'], \$roles)" => 'the reply-roles list as stored and shown (it always names the CEO); who may send is canSend, which uses isCeoOrOwner',
     ],

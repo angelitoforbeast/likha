@@ -186,8 +186,11 @@
 
   @php
     $role = Auth::user()?->employeeProfile?->role ?? null;
-    $canEditItemAndCod = \App\Support\AccountRoles::isCeoOrOwner($role) || in_array($role, ['Marketing - OIC', 'Data Encoder - OIC']);
-    $canSeeDownloadAll = ($role === 'Marketing - OIC');
+    // Spec 419-5: the OIC roles of marketing and encoding (App\Support\Roles, as Checker1Access), as the two OICs before;
+    // the STATUS LOGS column hidden from every encoding role but the OICs, as from the Data Encoder before.
+    $canEditItemAndCod = \App\Support\AccountRoles::isCeoOrOwner($role) || \App\Support\Roles::isMarketingOic($role) || \App\Support\Roles::isEncodingOic($role);
+    $canSeeDownloadAll = \App\Support\Roles::isMarketingOic($role);
+    $showsStatusLogs = !\App\Support\Roles::isEncodingStaff($role);
 
     /**
      * ✅ STATUS LOGS renderer
@@ -515,7 +518,7 @@
         Show Historical Logs
       </label>
 
-      @if($role !== 'Data Encoder')
+      @if($showsStatusLogs)
         <label class="inline-flex items-center gap-2">
           <input type="checkbox" id="toggleStatusLogs">
           Show Status Logs
@@ -524,7 +527,7 @@
     </div>
 
     {{-- Download --}}
-    @if($role !== 'Data Encoder')
+    @if($showsStatusLogs)
       <div class="flex items-center justify-end gap-3">
         @if($canSeeDownloadAll)
           <label class="flex items-center gap-2 text-sm">
@@ -565,7 +568,7 @@
 
         <th class="border p-2 col-historical" style="width: 10%">HISTORICAL LOGS</th>
 
-        @if($role !== 'Data Encoder')
+        @if($showsStatusLogs)
           <th class="border p-2 col-statuslogs" style="width: 10%">STATUS LOGS</th>
         @endif
       </tr>
@@ -670,7 +673,7 @@
             </td>
 
             {{-- STATUS LOGS: expand-only-once --}}
-            @if($role !== 'Data Encoder')
+            @if($showsStatusLogs)
               <td class="border p-2 text-gray-700 log-cell col-statuslogs" style="width: 10%" onclick="expandOnlyOnce(this)">
                 <div class="log-content status-log">
                   {!! render_status_logs($record->status_logs ?? '') !!}

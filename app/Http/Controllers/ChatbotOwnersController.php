@@ -22,8 +22,6 @@ use Illuminate\Support\Facades\Hash;
 class ChatbotOwnersController extends Controller
 {
     public const CONFIRMED = ['take', 'move', 'ask', 'accept'];
-    /** Ang mga role na puwedeng mag-claim (take) ng page na walang may-ari, gaya ng sa Connections ng isang page. */
-    public const MARKETING = ['Marketing Staff 1', 'Marketing', 'Marketing - OIC'];
     /** Ang take, move o ask na kapapadala lang para sa isang page (cache, 2 minuto): ang action at ang transfer id. */
     private const BUSY = 'chatbot-owners:busy:';
 
@@ -37,10 +35,14 @@ class ChatbotOwnersController extends Controller
         return preg_replace('/\s+/u', ' ', trim((string) $role));
     }
 
-    /** Kung nabubuksan ng role ang Owners (ang screen at ang link nito sa nav). */
+    /**
+     * Kung nabubuksan ng role ang Owners (ang screen at ang link nito sa nav). Ang marketing (puwedeng mag-claim ng page
+     * na walang may-ari): spec 419-5, bawat marketing role (App\Support\Roles), gaya ng "Marketing Staff 1", "Marketing"
+     * at "Marketing - OIC" dati.
+     */
     public static function opens(?string $role): bool
     {
-        return \App\Support\AccountRoles::isCeoOrOwner($role) || in_array(self::role($role), self::MARKETING, true);
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || \App\Support\Roles::isMarketing(self::role($role));
     }
 
     /** CEO: true; marketing: false; ang iba: 403. */

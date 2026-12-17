@@ -127,7 +127,8 @@ class MacroOutputController extends Controller
         // Normalize role (spaces, case, at uri ng dash: -, –, —)
         $userRoleRaw = Auth::user()?->employeeProfile?->role ?? '';
         $roleNorm = preg_replace('/\s+/u', ' ', trim((string)$userRoleRaw));
-        $isMarketingOIC = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $roleNorm) === 1;
+        // Spec 419-5: the Marketing - OIC checks also let in the Marketing Manager and any "- OIC" role of Marketing.
+        $isMarketingOIC = \App\Support\Roles::isMarketingOic($roleNorm);
 
         // Tanggapin '1' / on / true / boolean
         $dlRaw = $request->input('download_all');
@@ -938,7 +939,7 @@ class MacroOutputController extends Controller
         // ✅ Whitelist access: CEO, Marketing, Marketing OIC
         $canAccessWhitelist = false;
         $userRole = preg_replace('/\s+/u', ' ', trim((string)(Auth::user()?->employeeProfile?->role ?? '')));
-        if (\App\Support\AccountRoles::isCeoOrOwner($userRole) || preg_match('/^(marketing(\s+staff\s+1)?|marketing\s*[-–—]\s*oic)$/iu', $userRole)) {
+        if (\App\Support\AccountRoles::isCeoOrOwner($userRole) || \App\Support\Roles::isMarketing($userRole)) { // spec 419-5: every marketing role
             $canAccessWhitelist = true;
         }
 

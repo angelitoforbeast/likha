@@ -233,8 +233,7 @@ PRC;
     {
         $n  = $this->getNormalizedRole();
         $ok = \App\Support\AccountRoles::isCeoOrOwner($n)
-            || preg_match('/^marketing(\s+staff\s+1)?$/iu', $n)
-            || preg_match('/^marketing\s*[-–—]\s*oic$/iu', $n);
+            || \App\Support\Roles::isMarketing($n); // spec 419-5: every marketing role, as Marketing and Marketing - OIC before
         if (!$ok) abort(404);
     }
 

@@ -149,7 +149,7 @@ class AdsManagerCampaignsController extends Controller
         $roleRaw  = \Illuminate\Support\Facades\Auth::user()?->employeeProfile?->role ?? '';
         $roleNorm = preg_replace('/\s+/u', ' ', trim((string) $roleRaw));
         $canWriteAssignment = (\App\Support\AccountRoles::isCeoOrOwner($roleNorm))
-                           || (preg_match('/^marketing\s*[-–—]\s*oic$/iu', $roleNorm) === 1);
+                           || \App\Support\Roles::isMarketingOic($roleNorm); // spec 419-5: and the Marketing Manager, any "- OIC" of Marketing
 
         return view('ads_manager.campaigns_history', compact('pages', 'canWriteAssignment'));
     }

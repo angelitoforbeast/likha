@@ -26,12 +26,14 @@ class ValidationListController extends Controller
 
     private function canAccess(): bool
     {
-        return \App\Support\AccountRoles::isCeoOrOwner($this->userRole()) || preg_match('/^(marketing(\s+staff\s+1)?|marketing\s*[-–—]\s*oic)$/iu', $this->userRole()) === 1;
+        // Spec 419-5: every marketing role (App\Support\Roles), as Marketing and Marketing - OIC before.
+        return \App\Support\AccountRoles::isCeoOrOwner($this->userRole()) || \App\Support\Roles::isMarketing($this->userRole());
     }
 
     private function canDelete(): bool
     {
-        return \App\Support\AccountRoles::isCeoOrOwner($this->userRole()) || preg_match('/^(marketing\s*[-–—]\s*oic)$/iu', $this->userRole()) === 1;
+        // Spec 419-5: the Marketing - OIC checks also let in the Marketing Manager and any "- OIC" role of Marketing.
+        return \App\Support\AccountRoles::isCeoOrOwner($this->userRole()) || \App\Support\Roles::isMarketingOic($this->userRole());
     }
 
     /* ═══════════════════════════════════════════

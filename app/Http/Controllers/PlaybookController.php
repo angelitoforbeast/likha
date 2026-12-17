@@ -33,8 +33,8 @@ class PlaybookController extends Controller
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
         if (\App\Support\AccountRoles::isCeoOrOwner($norm)) return \App\Support\AccountRoles::canonical($norm);
-        if (preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm)) return 'Marketing - OIC';
-        if (preg_match('/^marketing(\s+staff\s+1)?$/iu', $norm)) return 'Marketing Staff 1';
+        // Spec 419-5: every marketing role reads as the one whose access it gets ("Marketing - OIC" or "Marketing Staff 1").
+        if (\App\Support\Roles::isMarketing($norm)) return \App\Support\Roles::accessAs($norm);
         return $norm;
     }
     /** View + create + edit — CEO + Marketing-OIC + Marketing. */

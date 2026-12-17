@@ -4,6 +4,7 @@ namespace App\Services\SiteReads\Pages\Checker1;
 
 use App\Models\User;
 use App\Support\AccountRoles;
+use App\Support\Roles;
 
 /**
  * Spec 394: what the Checker 1 page shows a role (macro_output/index.blade.php), so the page read and the writes
@@ -31,12 +32,14 @@ final class Checker1Access
     {
         $role = self::rawRole($user);
 
-        return AccountRoles::isCeoOrOwner($role) || in_array($role, ['Marketing - OIC', 'Data Encoder - OIC'], true);
+        // Spec 419-5: the OIC roles of the marketing and encoding departments (Roles), as the two OICs before.
+        return AccountRoles::isCeoOrOwner($role) || Roles::isMarketingOic($role) || Roles::isEncodingOic($role);
     }
 
+    /** Spec 419-5: hidden from every encoding role but the OICs (Roles), as from the Data Encoder before. */
     public static function showsStatusLogs(User $user): bool
     {
-        return self::rawRole($user) !== 'Data Encoder';
+        return !Roles::isEncodingStaff(self::rawRole($user));
     }
 
     /** @return list<string> the columns $user may see and edit */

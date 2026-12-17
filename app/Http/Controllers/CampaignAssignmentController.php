@@ -27,12 +27,33 @@ class CampaignAssignmentController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        $allowed = ['marketing\s*[-–—]\s*oic', 'marketing(\s+staff\s+1)?'];
-        $ok = \App\Support\AccountRoles::isCeoOrOwner($norm);
-        foreach ($allowed as $pat) {
-            if (preg_match('/^' . $pat . '$/iu', $norm) === 1) { $ok = true; break; }
-        }
-        if (!$ok) abort(404);
+        if (!self::assignable($norm)) abort(404);
+    }
+
+    /**
+     * CEO (or Owner) or a marketing role: who reads the assignments and who may be assigned. Spec 419-5: every marketing
+     * role (App\Support\Roles), as Marketing - OIC and Marketing before.
+     */
+    private static function assignable(?string $role): bool
+    {
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || \App\Support\Roles::isMarketing($role);
+    }
+
+    /**
+     * The company's employees who may be assigned (assignable), CEO and Owner first, then the Marketing - OIC roles, then
+     * the rest, each by name. Spec 419-5: filtered here by the one rule, not by a role pattern in SQL.
+     */
+    private static function assignableEmployees(): \Illuminate\Support\Collection
+    {
+        $rank = fn ($e) => \App\Support\AccountRoles::isCeoOrOwner($e->role) ? 1 : (\App\Support\Roles::isMarketingOic($e->role) ? 2 : 3);
+
+        // Spec 368c (#9): the company's employees (one company: no clause).
+        return \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
+            ->whereNotNull('role')
+            ->get(['id', 'name', 'role'])
+            ->filter(fn ($e) => self::assignable($e->role))
+            ->sort(fn ($a, $b) => [$rank($a), mb_strtolower((string) $a->name)] <=> [$rank($b), mb_strtolower((string) $b->name)])
+            ->values();
     }
 
     /** Write gate — CEO + Marketing-OIC only. */
@@ -41,7 +62,8 @@ class CampaignAssignmentController extends Controller
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
         $isCEO  = \App\Support\AccountRoles::isCeoOrOwner($norm);
-        $isMOIC = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
+        // Spec 419-5: the Marketing - OIC checks also let in the Marketing Manager and any "- OIC" role of Marketing.
+        $isMOIC = \App\Support\Roles::isMarketingOic($norm);
         if (!($isCEO || $isMOIC)) abort(403, 'Only CEO + Marketing-OIC can manage assignments.');
     }
 
@@ -140,7 +162,7 @@ class CampaignAssignmentController extends Controller
             }
             // Soft enforcement of role filter (matches dropdown logic)
             $roleNorm = preg_replace('/\s+/u', ' ', trim((string) $ep->role));
-            $isAllowedRole = \App\Support\AccountRoles::isCeoOrOwner($roleNorm) || preg_match('/^(marketing\s*[-–—]\s*oic|marketing(\s+staff\s+1)?)$/iu', $roleNorm) === 1;
+            $isAllowedRole = self::assignable($roleNorm);
             if (!$isAllowedRole) {
                 return response()->json(['ok' => false, 'message' => 'Employee role not allowed for campaign assignment'], 422);
             }
@@ -325,11 +347,8 @@ class CampaignAssignmentController extends Controller
 
             // Dropdown options
             if (Schema::hasTable('employee_profiles')) {
-                // Spec 368c (#9): the company's employees (one company: no clause).
-                $allEmployees = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
-                    ->whereRaw("LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP '^(owner|ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing|marketing staff 1)$'")
-                    ->orderBy('name')
-                    ->get(['id', 'name', 'role']);
+                // Spec 368c (#9): the company's employees (one company: no clause). Spec 419-5: the assignable ones, by name.
+                $allEmployees = self::assignableEmployees()->sortBy(fn ($e) => mb_strtolower((string) $e->name))->values();
             }
             $allChangers = \App\Support\Company::table('campaign_assignments_log as l')
                 ->leftJoin('users as u', 'u.id', '=', 'l.changed_by_user_id')
@@ -369,22 +388,8 @@ class CampaignAssignmentController extends Controller
             return response()->json(['ok' => true, 'employees' => []]);
         }
 
-        // Fuzzy role match — handles variations sa spacing/dashes ng "Marketing - OIC"
-        // Spec 368c (#9): the company's employees (one company: no clause).
-        $rows = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
-            ->whereRaw("
-                LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP
-                '^(owner|ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing|marketing staff 1)$'
-            ")
-            ->orderByRaw("
-                CASE
-                    WHEN LOWER(role) LIKE 'owner%' OR LOWER(role) LIKE 'ceo%' THEN 1
-                    WHEN LOWER(role) LIKE 'marketing%oic%' THEN 2
-                    ELSE 3
-                END,
-                name ASC
-            ")
-            ->get(['id', 'name', 'role']);
+        // Any spacing, case and dash of a role (App\Support\Roles); CEO and Owner first, then the OICs, then by name.
+        $rows = self::assignableEmployees();
 
         return response()->json(['ok' => true, 'employees' => $rows]);
     }
