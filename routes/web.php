@@ -933,6 +933,8 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('org-chart')->controller(\App\
         Route::patch('/boxes/{box}', 'patch')->name('.boxes.update');
         Route::delete('/boxes/{box}', 'remove')->name('.boxes.destroy');
         Route::post('/moves', 'move')->name('.moves');
+        // Spec 419b: where boxes were dragged, and "Tidy up".
+        Route::put('/layout', 'layout')->name('.layout');
         // Spec 389: the levels and the role map (Owner and CEO).
         Route::put('/levels', 'levels')->name('.levels');
         Route::put('/roles', 'roles')->name('.roles');

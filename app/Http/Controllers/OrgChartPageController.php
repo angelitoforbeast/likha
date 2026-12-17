@@ -39,6 +39,8 @@ class OrgChartPageController extends Controller
         [$co, $editor] = $this->company();
         [$chart, $version] = OrgChartStore::read($co);
         $below = $chart === null ? null : $editor->managerBox($chart);
+        // Spec 419b: one read of the people: their names for the boxes, their roles for People not on the chart.
+        $picker = ChartPeople::picker($co);
 
         return view('org-chart.index', [
             'company' => Company::name($co),
@@ -53,7 +55,10 @@ class OrgChartPageController extends Controller
                 'below' => $below,
                 'level' => $chart->roleLevel($editor->role),
             ],
-            'people' => $this->people($co),
+            'people' => array_column($picker, 'name', 'id'),
+            'personRoles' => array_column($picker, 'role', 'id'),
+            // Spec 419b: whose browser remembers the folded branches.
+            'me' => (int) Auth::id(),
         ]);
     }
 
@@ -75,6 +80,12 @@ class OrgChartPageController extends Controller
     public function move(Request $request): JsonResponse
     {
         return $this->write(fn (string $co, array $body, ChartEditor $e) => OrgChartStore::move($co, $body, $e), $request);
+    }
+
+    /** Spec 419b: where boxes were dragged ({positions}) or "Tidy up" ({reset: true}). */
+    public function layout(Request $request): JsonResponse
+    {
+        return $this->write(fn (string $co, array $body, ChartEditor $e) => OrgChartStore::layout($co, $body, $e), $request);
     }
 
     /** Spec 389: the levels (Owner and CEO). */
@@ -153,9 +164,4 @@ class OrgChartPageController extends Controller
         }
     }
 
-    /** @return array<int, string> id => name, the active people of $co */
-    private function people(string $co): array
-    {
-        return ChartPeople::active($co);
-    }
 }

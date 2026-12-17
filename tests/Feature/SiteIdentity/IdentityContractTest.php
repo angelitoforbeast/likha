@@ -80,6 +80,8 @@ class IdentityContractTest extends SiteIdentityTestCase
         // Spec 413b: the company's page access switch, for the bot's Levels and roles panel.
         ['PUT', 'chart/page-access', 'site-identity.chart.page-access'],
         ['POST', 'chart/team-pages/claim', 'site-identity.chart.team-pages.claim'],
+        // Spec 419b: where boxes were dragged, and "Tidy up".
+        ['PUT', 'chart/layout', 'site-identity.chart.layout'],
         // Spec 392 (also behind bot_sign_on.enabled).
         ['GET', 'menu', 'site-identity.menu'],
         ['POST', 'sign-on', 'site-identity.sign-on'],
