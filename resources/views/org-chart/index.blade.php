@@ -36,7 +36,7 @@
     /* Spec 419: a line is clicked on a wide transparent path over it; the chosen line is thicker, in the accent colour. */
     .oc-lines path.sel { stroke: #4f46e5; stroke-width: 4; }
     .oc-lines path.hit { stroke: transparent; stroke-width: 24; pointer-events: stroke; cursor: pointer; }
-    .oc-linebar { position: absolute; left: 0; top: 0; z-index: 6; transform: translate(-50%, -50%); border-radius: 6px; background: #fff; padding: 4px;
+    .oc-linebar { position: absolute; left: 0; top: 0; z-index: 6; transform: translate(-50%, -50%); border-radius: 6px; background: #fff; padding: 4px; white-space: nowrap;
       box-shadow: 0 4px 6px -1px rgb(0 0 0 / .1), 0 0 0 1px #d1d5db; }
     .oc-delline { display: inline-flex; min-height: 32px; box-sizing: border-box; align-items: center; border: 1px solid #dc2626; border-radius: 6px; background: #fff;
       padding: 0 8px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 600; color: #b91c1c; cursor: pointer; }
