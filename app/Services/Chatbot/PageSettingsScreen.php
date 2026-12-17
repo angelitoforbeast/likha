@@ -165,7 +165,7 @@ class PageSettingsScreen
     public function summaries(): array
     {
         $pages = $this->list->pages();
-        $keys = ['active', 'flow_id', 'provider', Gateways::KEY, 'price', 'quantity', 'item_name_in_jnt_dashboard', 'picture'];
+        $keys = ['active', 'flow_id', 'provider', Gateways::KEY, 'price', 'quantity', 'item_name_in_jnt_dashboard', 'picture', 'product_name'];
         $rows = Company::scope(PageSetting::query(), 'page_name')->where('active', true)
             ->where(fn ($q) => $q->where(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereIn('key', $keys))
                 ->orWhere(fn ($b) => $b->where('provider', 'botcake')->where('key', 'page_id')))
@@ -192,7 +192,7 @@ class PageSettingsScreen
                 'replies_via' => $provider === ChatbotProvider::GATEWAY ? Gateways::label($v['chatbot.' . Gateways::KEY] ?? null) : 'Botcake',
                 'flow' => $flow,
                 'status' => self::status($problems[$k] ?? [], $flow),
-                'product' => self::product($v['chatbot.item_name_in_jnt_dashboard'] ?? '', $v['chatbot.price'] ?? ''),
+                'product' => self::product($v['chatbot.product_name'] ?? '', $v['chatbot.price'] ?? '', $v['chatbot.item_name_in_jnt_dashboard'] ?? ''),
                 'today' => (int) ($today[(string) $pageId] ?? 0),
                 'edited' => $edits[$k] ?? null,
                 'team' => $teams[Company::pageKey($page)] ?? null,
@@ -233,17 +233,18 @@ class PageSettingsScreen
     }
 
     /**
-     * The list's product cell: the item (as staff wrote it in J&T, in title case) and the first price option
+     * The list's product cell: the product name, else the item (as staff wrote it in J&T, in title case), and the first price option
      * ("1 box - 499" → "1 box ₱499") with the number of options.
      */
-    public static function product(string $item, string $price): array
+    public static function product(string $name, string $price, string $item = ''): array
     {
+        $name = trim($name);
         $item = trim($item);
         $parts = array_values(array_filter(array_map('trim', explode('/', $price)), fn ($p) => $p !== ''));
         $first = $parts[0] ?? '';
         if (preg_match('/^(.*?)\s*[-–:=]\s*(?:₱|php|p)?\s*([\d][\d,.]*)$/iu', $first, $m) && trim($m[1]) !== '') $first = trim($m[1]) . ' ₱' . $m[2];
 
-        return ['name' => $item === '' ? null : self::shortText(mb_convert_case(mb_strtolower($item), MB_CASE_TITLE), 40),
+        return ['name' => $name !== '' ? self::shortText($name, 40) : ($item === '' ? null : self::shortText(mb_convert_case(mb_strtolower($item), MB_CASE_TITLE), 40)),
             'price' => $first === '' ? null : self::shortText($first, 30), 'options' => count($parts)];
     }
 

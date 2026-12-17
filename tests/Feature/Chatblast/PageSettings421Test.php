@@ -75,6 +75,9 @@ class PageSettings421Test extends ChatblastTestCase
         $this->assertStringNotContainsString('problem_ack', $res->getContent());
         $this->assertStringNotContainsString('restricted_', $res->getContent());
         $this->assertStringNotContainsString(self::TOKEN, $res->getContent());
+        // The product name (spec 421) wins over the J&T item name once it is filled.
+        $this->settings()->set('Page Uno', 'chatbot', 'product_name', 'Glow Collagen Coffee', false, $ceo->id);
+        $this->assertSame('Glow Collagen Coffee', collect($this->api('list')->json('pages'))->firstWhere('page', 'Page Uno')['product']['name']);
     }
 
     public function test_the_editor_opens_one_page_by_page_id_or_name_and_hides_system_keys(): void

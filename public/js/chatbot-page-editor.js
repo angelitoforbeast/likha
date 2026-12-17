@@ -266,7 +266,7 @@
     var s = SEQ[tab], n = used(tab);
     return '<div class="ml-auto flex items-center gap-3"><div class="hidden sm:flex items-center gap-2.5"><div class="w-24 h-1.5 rounded-full bg-gray-200 overflow-hidden"><div class="h-full bg-blue-600 rounded-full" style="width:' + Math.round(n / s.max * 100) + '%"></div></div>'
       + '<span class="text-[13px] text-gray-600"><b class="font-semibold text-gray-900">' + n + '</b> of ' + s.max + ' used</span></div>'
-      + '<button type="button" data-step-add="' + tab + '" class="' + U.btn.ghost + '" ' + (n >= s.max ? 'disabled' : '') + '>' + ic(D.plus) + 'Add step</button></div>';
+      + '<button type="button" data-step-add="' + tab + '" class="' + U.btn.ghost + ' shrink-0 whitespace-nowrap" ' + (n >= s.max ? 'disabled' : '') + '>' + ic(D.plus) + 'Add step</button></div>';
   }
   function timeline(tab) {
     var s = SEQ[tab], n = used(tab), timing = tab === 'followups' ? (st.data.followup_timing || {}) : {};
