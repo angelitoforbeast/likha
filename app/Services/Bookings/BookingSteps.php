@@ -221,7 +221,7 @@ class BookingSteps
             ];
         }
         $fields = [];
-        $on = $co !== null && BusinessType::appointments($co);
+        $on = $co !== null && \App\Support\PageType::companyHasAppointments($co);
         if ($on) {
             $q = BookingService::query()->select('fields');
             foreach (Company::scopeHost($q, 'host_scope', $co)->limit(1000)->get() as $s) {
@@ -269,7 +269,8 @@ class BookingSteps
     /** The page of the chat, of an Appointments company, with bookings on. */
     private function page(string $co, FlowRun $run): string
     {
-        if (!BusinessType::appointments($co)) throw new BookingError('off', 'Bookings are for Appointments companies.');
+        if (!\App\Support\PageType::companyHasAppointments($co)) throw new BookingError('off', 'Bookings are for Appointments companies.');
+        // Spec 424: an Orders page of the company is no booking page either (ofCompanyPage takes Appointments pages only).
         $page = BookingPages::ofCompanyPage($co, $run->pageName);
         if ($page === null) throw BookingError::invalid('This chat\'s page is not a page of the company.');
         if (!$this->settings->of($page)['enabled']) throw new BookingError('off', 'Bookings are off for this page.');

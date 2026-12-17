@@ -86,7 +86,8 @@ class ChatblastNav
 
         // Spec 412 (amendment 412-1): Bookings only in an Appointments company (the request's company). Read only when the
         // link is in the list.
-        $bookingsOff = $links->contains(fn ($link) => $path($link) === '/bookings') && !BusinessType::appointments(Company::current());
+        // Spec 424: or an Orders company with at least one Appointments page.
+        $bookingsOff = $links->contains(fn ($link) => $path($link) === '/bookings') && !PageType::companyHasAppointments(Company::current());
 
         $shown = false;
         return $links->filter(function ($link) use ($isPageSettings, $hasChatblast, $path, &$shown, $bookingsOff) {

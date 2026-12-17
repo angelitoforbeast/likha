@@ -60,7 +60,8 @@ final class BusinessType
         try {
             $keys = array_values(array_unique(array_map(fn ($co) => CompanySetting::readKey(self::KEY, $co), Company::active())));
 
-            return DB::table('app_settings')->whereIn('key', $keys)->where('value', self::APPOINTMENTS)->exists();
+            // Spec 424: or some page of the server is an Appointments page.
+            return DB::table('app_settings')->whereIn('key', $keys)->where('value', self::APPOINTMENTS)->exists() || PageType::anyAppointmentsPage();
         } catch (Throwable) {
             return false;
         }

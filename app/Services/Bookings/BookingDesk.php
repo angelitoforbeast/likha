@@ -6,12 +6,14 @@ use App\Models\Appointment;
 use App\Support\AccountRoles;
 use App\Support\BusinessType;
 use App\Support\NavAccess;
+use App\Support\PageType;
 
 /**
  * Spec 412: the person's booking actions, the one place for the rights, shared by the site's screens (/bookings,
  * /bookings/setup) and the bot's identity API. Every call names the person (user id, role as the site has it) and their
  * company:
- * - the company must be an Appointments company (amendment 412-1), else not_found;
+ * - the company must take appointments (spec 424: an Appointments company, or one with an Appointments page), else
+ *   not_found; the page must be an Appointments page (PageType), else not_found;
  * - view and use (calendar, day, open times, add, change a booking): the site's permission map for /bookings
  *   (NavAccess: the role's Bookings link; the CEO and the Owner always), and the page among the person's pages (the org
  *   chart's teams, BookingPages);
@@ -35,27 +37,33 @@ class BookingDesk
         return AccountRoles::isCeoOrOwner($role);
     }
 
-    /** The company is an Appointments one and the person may view: else BookingError (not_found / forbidden). */
+    /** The company takes appointments (spec 424: some page of it does) and the person may view: else BookingError (not_found / forbidden). */
     public function guard(string $co, ?string $role, bool $setup = false): void
     {
-        if (!BusinessType::appointments($co)) throw new BookingError('not_found', 'Bookings are for Appointments companies.');
+        if (!PageType::companyHasAppointments($co)) throw new BookingError('not_found', 'Bookings are for pages that take appointments.');
         if ($setup ? !self::canSetup($role) : !self::canView($role)) throw new BookingError('forbidden', "You can't do this.");
     }
 
-    /** The page name among the person's pages, else not_found. */
-    public function page(int $userId, string $co, mixed $page): string
+    /**
+     * The page name among the person's Appointments pages, else not_found. $first (spec 424, the GETs of the calendar and
+     * the setup): no page asked = the first of them. $booked (amendment 424-1: seeing, changing and cancelling bookings):
+     * a page with bookings counts too, so a page switched back to Orders keeps its bookings; a new booking, its open times
+     * and the setup take Appointments pages only.
+     */
+    public function page(int $userId, string $co, mixed $page, bool $first = false, bool $booked = false): string
     {
-        $name = BookingPages::pick($userId, $co, $page);
+        if ($first && (!is_string($page) || trim($page) === '')) $page = ($this->pages($userId, $co)[0] ?? $this->pages($userId, $co, $booked)[0] ?? [])['name'] ?? null;
+        $name = BookingPages::pick($userId, $co, $page, $booked);
         if ($name === null) throw new BookingError('not_found', 'Pick one of your pages.');
 
         return $name;
     }
 
-    /** @return list<array{key: string, name: string}> */
-    public function pages(int $userId, string $co): array
+    /** @return list<array{key: string, name: string}> $booked: as page() */
+    public function pages(int $userId, string $co, bool $booked = false): array
     {
         $out = [];
-        foreach (BookingPages::forUser($userId, $co) as $key => $name) $out[] = ['key' => (string) $key, 'name' => $name];
+        foreach (BookingPages::forUser($userId, $co, $booked) as $key => $name) $out[] = ['key' => (string) $key, 'name' => $name];
 
         return $out;
     }
@@ -63,26 +71,29 @@ class BookingDesk
     public function calendar(int $userId, ?string $role, string $co, array $q): array
     {
         $this->guard($co, $role);
-        $page = $this->page($userId, $co, $q['page'] ?? null);
+        $page = $this->page($userId, $co, $q['page'] ?? null, true, true);
         $service = isset($q['service']) && $q['service'] !== '' && $q['service'] !== null ? $this->bookings->service($co, $page, $q['service'], false)->id : null;
 
-        return $this->view->calendar($co, $page, (string) ($q['month'] ?? ''), $service) + ['pages' => $this->pages($userId, $co)];
+        return $this->view->calendar($co, $page, (string) ($q['month'] ?? ''), $service) + ['pages' => $this->pages($userId, $co, true)];
     }
 
     public function day(int $userId, ?string $role, string $co, array $q): array
     {
         $this->guard($co, $role);
 
-        return $this->view->day($co, $this->page($userId, $co, $q['page'] ?? null), (string) ($q['date'] ?? ''));
+        return $this->view->day($co, $this->page($userId, $co, $q['page'] ?? null, false, true), (string) ($q['date'] ?? ''));
     }
 
     public function openTimes(int $userId, ?string $role, string $co, array $q): array
     {
         $this->guard($co, $role);
-        $page = $this->page($userId, $co, $q['page'] ?? null);
+        $ignore = isset($q['booking']) && ctype_digit((string) $q['booking']) ? (int) $q['booking'] : null;
+        // Amendment 424-1: the open times of a new booking take an Appointments page; moving a booking (booking = its id)
+        // also a page with bookings, for a booking of that page only.
+        $page = $this->page($userId, $co, $q['page'] ?? null, false, $ignore !== null);
+        if ($ignore !== null) $this->bookings->appointment($co, $ignore, $page);
         $service = $this->bookings->service($co, $page, $q['service'] ?? null);
         $staff = $this->bookings->staff($co, $page, $q['staff'] ?? null);
-        $ignore = isset($q['booking']) && ctype_digit((string) $q['booking']) ? (int) $q['booking'] : null;
 
         return $this->view->openTimes($co, $page, (string) ($q['date'] ?? ''), $service, $staff, $ignore);
     }
@@ -105,7 +116,7 @@ class BookingDesk
     {
         $this->guard($co, $role);
         $a = $this->bookings->appointment($co, $id);
-        $page = $this->page($userId, $co, (string) $a->page_name); // a booking of a page the person can't see: not found
+        $page = $this->page($userId, $co, (string) $a->page_name, false, true); // a booking of a page the person can't see: not found
         $action = is_string($in['action'] ?? null) ? $in['action'] : '';
         $a = match ($action) {
             'reschedule' => $this->bookings->reschedule($co, $a, $in['date'] ?? null, $in['time'] ?? null, $in['staff'] ?? null, $userId),
@@ -119,7 +130,7 @@ class BookingDesk
     public function setupOf(int $userId, ?string $role, string $co, array $q): array
     {
         $this->guard($co, $role);
-        $page = $this->page($userId, $co, $q['page'] ?? null);
+        $page = $this->page($userId, $co, $q['page'] ?? null, true);
 
         return $this->view->setupOf($co, $page) + ['business_type' => BusinessType::of($co), 'business_types' => BusinessType::TYPES, 'can_edit' => self::canSetup($role),
             'pages' => $this->pages($userId, $co)];

@@ -8,8 +8,16 @@
   var POLL_MS = 2500, MAX_POLLS = 160;
   var GROUPS = [['product', 'Product'], ['messages', 'Messages'], ['followups', 'Follow-ups'], ['after_order', 'After order'], ['comments', 'Comments'], ['ai', 'AI'], ['overview', 'Other']];
 
-  /** The form from a page's values (saved or draft). */
-  function formFrom(val) {
+  /**
+   * The form from a page's values (saved or draft). Spec 424: an Appointments page's form is the business (its name,
+   * services, location, hours), the services filled from the page's booking services when the field is empty.
+   */
+  function formFrom(val, page) {
+    if (page && page.page_type === 'appointments') {
+      var bs = (page.booking_services || []).map(function (s) { return s.name + ' - ' + s.minutes + ' min' + (s.price ? ' - ' + s.price : ''); }).join('\n');
+      return {appointments: true, business_name: val('gen_business_name') || '', services: val('gen_business_services') || bs, location: val('gen_business_location') || '',
+        hours: val('gen_business_hours') || '', selling_points: val('selling_points') || '', language: 'Taglish'};
+    }
     var prices = String(val('price') || '').split(/\s*\/\s*/).map(function (p) {
       var m = p.match(/^(.*?)\s*[-=:]\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*$/i);
       return m ? {label: m[1].trim(), price: m[2]} : null;
@@ -63,10 +71,10 @@
   function open(ctx, opts) {
     opts = opts || {};
     var u = U(), esc = u.esc, ic = u.ic, D = u.D, pg = ctx.st.data.page;
-    var form = formFrom(ctx.val), result = null, state = opts.token ? 'running' : 'form', error = '', estimate = null, off = {}, filter = 'all', stopPoll = null, regen = {};
+    var form = formFrom(ctx.val, pg), appt = !!form.appointments, result = null, state = opts.token ? 'running' : 'form', error = '', estimate = null, off = {}, filter = 'all', stopPoll = null, regen = {};
     var d = u.dialog('<div class="flex items-center gap-3 px-4 sm:px-6 h-16 border-b border-gray-200 shrink-0">'
       + '<span class="w-9 h-9 rounded-lg bg-gradient-to-br from-violet-600 to-blue-600 grid place-items-center text-white text-lg" aria-hidden="true">✨</span>'
-      + '<div class="min-w-0"><h2 class="text-base font-semibold">Generate page content</h2><p class="truncate text-[13px] text-gray-500">' + esc(pg.page) + ' · fill in the product, AI writes every field, you pick what to keep.</p></div>'
+      + '<div class="min-w-0"><h2 class="text-base font-semibold">Generate page content</h2><p class="truncate text-[13px] text-gray-500">' + esc(pg.page) + ' · fill in the ' + (appt ? 'business' : 'product') + ', AI writes every field, you pick what to keep.</p></div>'
       + '<button type="button" data-close aria-label="Close" class="ml-auto w-9 h-9 grid place-items-center rounded-lg text-gray-500 hover:bg-gray-100">' + ic(D.x, 'w-5 h-5') + '</button></div>'
       + '<div class="flex flex-col lg:flex-row flex-1 min-h-0 overflow-y-auto lg:overflow-hidden"><div data-gform class="w-full lg:w-[400px] shrink-0 lg:border-r border-b lg:border-b-0 border-gray-200 bg-gray-50/60 lg:overflow-y-auto p-4 sm:p-6 space-y-4"></div>'
       + '<div data-gres class="flex-1 min-w-0 flex flex-col min-h-[420px]"></div></div>'
@@ -81,6 +89,7 @@
     var area = function (name, v, rows, id) { return '<textarea id="' + id + '" data-gf="' + name + '" rows="' + rows + '" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/30">' + esc(v) + '</textarea>'; };
     function paintForm() {
       var busy = state === 'running';
+      if (appt) { paintBusiness(busy); return; }
       box.querySelector('[data-gform]').innerHTML = '<div class="text-xs font-semibold uppercase tracking-wide text-gray-400">Your product</div>'
         + field('Product name', input('product_name', form.product_name, 'g-name'), 'g-name')
         + field('Price options', '<div class="space-y-2">' + form.prices.map(function (o, i) {
@@ -100,6 +109,19 @@
         + '<button type="button" data-grun class="' + (result ? u.btn.ghost : u.btn.gen) + ' w-full justify-center" ' + (busy ? 'disabled' : '') + '>' + (result ? ic(D.refresh) + 'Generate again' : '<span aria-hidden="true">✨</span>Generate') + '</button>';
     }
 
+    // Spec 424: the form of an Appointments page.
+    function paintBusiness(busy) {
+      box.querySelector('[data-gform]').innerHTML = '<div class="text-xs font-semibold uppercase tracking-wide text-gray-400">Your business</div>'
+        + field('Business name', input('business_name', form.business_name, 'g-bname'), 'g-bname')
+        + field('Services', area('services', form.services, 4, 'g-svc') + '<p class="mt-1 text-xs text-gray-500">One per line: name - minutes - price.' + ((pg.booking_services || []).length ? ' Filled from the booking setup.' : '') + '</p>', 'g-svc')
+        + field('Location', input('location', form.location, 'g-loc'), 'g-loc')
+        + field('Hours', input('hours', form.hours, 'g-hours'), 'g-hours')
+        + field('Selling points', area('selling_points', form.selling_points, 3, 'g-sp'), 'g-sp')
+        + field('Language', '<select id="g-lang" data-gf="language" class="w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm">' + ['Taglish', 'English', 'Filipino'].map(function (l) { return '<option' + (l === form.language ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select>', 'g-lang')
+        + '<p data-gerr class="text-[13px] text-red-600">' + esc(error) + '</p>'
+        + '<button type="button" data-grun class="' + (result ? u.btn.ghost : u.btn.gen) + ' w-full justify-center" ' + (busy ? 'disabled' : '') + '>' + (result ? ic(D.refresh) + 'Generate again' : '<span aria-hidden="true">✨</span>Generate') + '</button>';
+    }
+
     var changed = function () { return (result && result.fields || []).filter(function (f) { return f.new !== f.was && f.new !== '' && !f.error; }); };
     var picked = function () { return changed().filter(function (f) { return !off[f.key]; }); };
     function paintRes() {
@@ -107,7 +129,7 @@
       if (state === 'form') {
         el.innerHTML = '<div class="flex-1 grid place-items-center p-8 text-center"><div class="max-w-sm"><div class="mx-auto w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-100 to-blue-100 grid place-items-center text-2xl" aria-hidden="true">✨</div>'
           + '<h3 class="mt-4 text-[15px] font-semibold text-gray-900">' + (opts.only ? 'Regenerate ' + esc(opts.only.map(function (k) { return (ctx.F(k) || {label: k}).label; }).join(', ')) : 'AI writes every field of this page') + '</h3>'
-          + '<p class="mt-1.5 text-[13px] leading-relaxed text-gray-500">' + (estimate ? estimate.texts + ' texts and ' + estimate.images + ' pictures (made from your product photos). You see each one next to what the page has now and pick what to keep.' : 'Fill in the product, then press Generate.') + '</p>'
+          + '<p class="mt-1.5 text-[13px] leading-relaxed text-gray-500">' + (estimate ? estimate.texts + ' texts and ' + estimate.images + ' pictures (made from your ' + (appt ? 'photos' : 'product photos') + '). You see each one next to what the page has now and pick what to keep.' : 'Fill in the ' + (appt ? 'business' : 'product') + ', then press Generate.') + '</p>'
           + (estimate && !estimate.image_host ? '<p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800">The pictures will not be uploaded: Image Host key missing. The texts are still written.</p>' : '') + '</div></div>';
         return;
       }
@@ -131,10 +153,11 @@
         + '<div class="ml-auto hidden xl:flex items-center gap-3 text-xs text-gray-500"><span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-red-100 ring-1 ring-red-200"></span>Removed</span><span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-green-100 ring-1 ring-green-200"></span>Added</span></div></div>'
         + '<div class="hidden md:grid grid-cols-[20px_150px_1fr_1fr_32px] gap-4 px-5 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-400 border-b border-gray-200"><span></span><span>Field</span><span>Was</span><span>New</span><span></span></div>'
         + '<div class="flex-1 lg:overflow-y-auto">';
+      var groupNames = (ctx.st.data && ctx.st.data.groups) || {};
       GROUPS.forEach(function (g) {
         var rows = list.filter(function (f) { return (f.group || 'overview') === g[0]; });
         if (!rows.length) return;
-        html += '<div class="sticky top-0 z-[1] bg-gray-50 px-4 sm:px-5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 border-b border-gray-100">' + g[1] + ' <span class="font-medium normal-case tracking-normal text-gray-400">· ' + u.plural(rows.length, 'field') + '</span></div>' + rows.map(row).join('');
+        html += '<div class="sticky top-0 z-[1] bg-gray-50 px-4 sm:px-5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 border-b border-gray-100">' + esc(g[0] === 'overview' ? g[1] : groupNames[g[0]] || g[1]) + ' <span class="font-medium normal-case tracking-normal text-gray-400">· ' + u.plural(rows.length, 'field') + '</span></div>' + rows.map(row).join('');
       });
       if (!list.length) html += '<p class="px-5 py-8 text-sm text-gray-500">Nothing new here: every field is already the same.</p>';
       if (failed.length) {
@@ -273,8 +296,9 @@
       var r = rows[i];
       api('values', 'GET', {page: r.p.page_id || r.p.page}).then(function (v) {
         if (!v.ok) { r.state = 'failed'; r.note = v.data.error || 'The page could not be read.'; paint(); next(i + 1); return; }
-        var form = formFrom(function (k) { return (v.data.values || {})[k] || ''; });
-        if (!form.product_name || !form.prices.some(function (o) { return o.price; })) { r.state = 'skipped'; r.note = 'Fill in the product name and price first (open the page, then Generate).'; paint(); next(i + 1); return; }
+        var form = formFrom(function (k) { return (v.data.values || {})[k] || ''; }, r.p);
+        if (form.appointments && (!form.business_name || !form.services)) { r.state = 'skipped'; r.note = 'Fill in the business name and services first (open the page, then Generate).'; paint(); next(i + 1); return; }
+        if (!form.appointments && (!form.product_name || !form.prices.some(function (o) { return o.price; }))) { r.state = 'skipped'; r.note = 'Fill in the product name and price first (open the page, then Generate).'; paint(); next(i + 1); return; }
         r.state = 'running'; paint();
         api('generate', 'POST', {page: r.p.page_id || r.p.page, form: form}).then(function (s) {
           if (!s.ok) { r.state = 'failed'; r.note = s.data.error || 'Generate did not start.'; paint(); next(i + 1); return; }

@@ -33,8 +33,12 @@ class Reminders
     public function run(string $co): array
     {
         $out = ['sent' => 0, 'failed' => 0, 'skipped' => false];
-        if (!BusinessType::appointments($co)) return $out;
         $scoped = fn () => Company::scopeHost(Appointment::query(), 'host_scope', $co);
+        // Amendment 424-2: the reminders follow the bookings, not the company's or the page's type now: a booking made as an
+        // appointment (an Appointments page, also in an Orders company, or a page since switched back to Orders) is reminded
+        // while it is booked. One read on the reminder index (reminder_status, reminder_at), this company's rows only; a
+        // company with nothing to send or finish stops here.
+        if (!$scoped()->whereIn('reminder_status', ['scheduled', 'sending'])->exists()) return $out;
         $scoped()->where('reminder_status', 'sending')->where('updated_at', '<', now()->subMinutes(self::STUCK_MINUTES)->format('Y-m-d H:i:s'))
             ->update(['reminder_status' => 'failed', 'reminder_error' => 'The send did not finish; not sent again (one reminder per booking).', 'updated_at' => now()]);
         if (!BotcakeOutbox::enabled()) {

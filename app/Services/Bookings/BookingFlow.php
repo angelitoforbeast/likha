@@ -44,7 +44,8 @@ class BookingFlow
      */
     public function create(string $co, string $page, ?int $userId): ChatbotFlow
     {
-        if (!\App\Support\BusinessType::appointments($co)) throw new BookingError('not_found', 'Bookings are for Appointments companies.');
+        // Spec 424: the page's type decides (its own, else its company's).
+        if (!\App\Support\PageType::appointments($page, $co)) throw new BookingError('not_found', 'Bookings are for Appointments pages.');
         if ($this->pageFlow($page) !== null) throw BookingError::invalid('This page already has a flow; the booking flow is not put in its place. Pick it on the page settings if you want it.');
         $services = $this->setup->services($co, $page, true);
         $staff = array_map(fn ($s) => $s->label(), $this->setup->staff($co, $page, true));

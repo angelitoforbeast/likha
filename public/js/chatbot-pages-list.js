@@ -14,7 +14,7 @@
   var PER = 50;
   // Spec 421b: the whole window wide; Bot type after Bot; flow and product wrap to two lines instead of being cut.
   // The minimums fit a 1440 window with the bot's sidebar (about 1100 px); Open / Copy / More show over the row's end.
-  var COLS = 'grid grid-cols-[32px_minmax(180px,1.5fr)_64px_minmax(88px,0.7fr)_minmax(120px,1.3fr)_minmax(124px,1fr)_minmax(130px,1.3fr)_minmax(72px,0.5fr)_minmax(104px,0.8fr)_24px] items-center gap-x-3';
+  var COLS = 'grid grid-cols-[32px_minmax(140px,1.5fr)_64px_minmax(92px,0.6fr)_minmax(76px,0.7fr)_minmax(104px,1.3fr)_minmax(124px,1fr)_minmax(140px,1.3fr)_minmax(68px,0.5fr)_minmax(96px,0.8fr)_24px] items-center gap-x-3';
 
   // st.f: the column filters (spec 421b amendment 1 B), applied by the site; in the address as f_<name>=….
   var st = {data: null, q: '', filter: 'all', level: '', sort: 'active', page: 1, selected: new Set(), error: '', f: U.filterRead(location.search)};
@@ -136,6 +136,7 @@
       + '<div role="row" class="' + COLS + ' h-11 px-4 border-b border-gray-200 bg-gray-50/70 rounded-t-2xl text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">'
       + '<span class="pl-1" role="columnheader"><button type="button" data-select-page aria-label="Select the pages shown">' + U.cbx(pageSel, !pageSel && someSel) + '</button></span>'
       + '<span role="columnheader">' + sortHead('name', 'Page') + '</span><span role="columnheader" class="flex items-center">' + sortHead('active', 'Bot') + colf('active', 'Bot') + '</span>'
+      + '<span role="columnheader" class="flex items-center">Type' + colf('page_type', 'Type') + '</span>'
       + '<span role="columnheader" class="flex items-center whitespace-nowrap">Bot type' + colf('type', 'Bot type') + '</span><span role="columnheader" class="flex items-center">Flow' + colf('flow', 'Flow') + '</span>'
       + '<span role="columnheader" class="flex items-center">' + sortHead('problems', 'Status') + colf('status', 'Status') + '</span><span role="columnheader" class="flex items-center">Product' + colf('product', 'Product') + '</span>'
       + '<span role="columnheader" class="flex items-center justify-end text-right">' + sortHead('chats', 'Chats today') + colf('today', 'Chats today') + '</span><span role="columnheader" class="flex items-center">' + sortHead('edited', 'Last edited') + colf('edited', 'Last edited') + '</span><span></span></div>'
@@ -161,6 +162,9 @@
   var FUNNEL = '<svg viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5" aria-hidden="true"><path d="M3 4h14l-5.5 6.5V16l-3 1.5v-7z"/></svg>';
   var STATUS = {ready: 'Ready', problem: 'Has problems', no_flow: 'No flow'};
   var statusLabel = function (v) { return STATUS[v] || (v.charAt(0).toUpperCase() + v.slice(1)); };
+  // Spec 424: the page's type, Orders or Appointments.
+  var typeLabel = function (v) { return ((st.data && st.data.page_types) || {orders: 'Orders', appointments: 'Appointments'})[v] || v; };
+  var typePill = function (v) { return '<span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[12px] font-medium whitespace-nowrap ' + (v === 'appointments' ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-200' : 'bg-gray-100 text-gray-700 ring-1 ring-gray-200') + '">' + esc(typeLabel(v || 'orders')) + '</span>'; };
   var colOn = function (col) { return col === 'today' ? ('today_min' in st.f || 'today_max' in st.f) : col === 'edited' ? ('by' in st.f || 'since' in st.f) : col in st.f; };
   function colf(col, label) {
     return '<button type="button" data-colf="' + col + '" aria-haspopup="dialog" aria-label="Filter ' + esc(label) + '" title="Filter ' + esc(label) + '" class="ml-1 w-6 h-6 grid place-items-center rounded-md hover:bg-gray-200/70 ' + (colOn(col) ? 'text-blue-700 bg-blue-100' : 'text-gray-400') + '">' + FUNNEL + '</button>';
@@ -169,6 +173,7 @@
     var f = st.f, chips = [];
     var add = function (key, text) { chips.push('<button type="button" data-fclear="' + key + '" aria-label="Remove the filter ' + esc(text) + '" class="inline-flex shrink-0 items-center gap-1.5 h-7 rounded-full border border-blue-200 bg-blue-50 pl-3 pr-2 text-[12.5px] font-medium text-blue-800 hover:bg-blue-100">' + esc(text) + '<span aria-hidden="true" class="text-blue-500">×</span></button>'); };
     if (f.active) add('active', 'Bot: ' + f.active);
+    if (f.page_type) add('page_type', 'Type: ' + typeLabel(f.page_type));
     if (f.type) add('type', 'Bot type: ' + f.type.join(', '));
     if (f.flow) add('flow', 'Flow: ' + f.flow.join(', '));
     if (f.status) add('status', 'Status: ' + statusLabel(f.status));
@@ -200,8 +205,9 @@
       }).join('') + '</div>';
     };
     var input = function (attr, type, value, label) { return '<label class="block text-[13px] font-medium text-gray-700">' + label + '<input ' + attr + ' type="' + type + '" value="' + esc(value || '') + '" class="mt-1 w-full h-10 rounded-lg border border-gray-300 px-3 text-sm"></label>'; };
-    var title = {active: 'Bot', type: 'Bot type', flow: 'Flow', status: 'Status', product: 'Product', team: 'Team', today: 'Chats today', edited: 'Last edited'}[col];
+    var title = {active: 'Bot', page_type: 'Type', type: 'Bot type', flow: 'Flow', status: 'Status', product: 'Product', team: 'Team', today: 'Chats today', edited: 'Last edited'}[col];
     if (col === 'active') body = radios('active', [['on', 'Bot on'], ['off', 'Bot off']]);
+    if (col === 'page_type') body = radios('page_type', [['orders', typeLabel('orders')], ['appointments', typeLabel('appointments')]]);
     if (col === 'type' || col === 'flow' || col === 'team') body = picks(col, fc[col] || []);
     if (col === 'status') body = radios('status', (fc.status || ['ready', 'problem', 'no_flow']).map(function (v) { return [v, statusLabel(v)]; }));
     if (col === 'product') body = input('data-ft="product"', 'search', f.product, 'Name, price or item contains');
@@ -215,7 +221,7 @@
     d.box.querySelector('[data-fapply]').addEventListener('click', function () {
       var q = function (sel) { return d.box.querySelector(sel); };
       if (col === 'type' || col === 'flow' || col === 'team') st.f[col] = Array.prototype.filter.call(d.box.querySelectorAll('[data-fv]'), function (b) { return b.checked; }).map(function (b) { return b.dataset.fv; });
-      if (col === 'active' || col === 'status') { var r = d.box.querySelector('[data-fv]:checked'); st.f[col] = r ? r.dataset.fv : ''; }
+      if (col === 'active' || col === 'status' || col === 'page_type') { var r = d.box.querySelector('[data-fv]:checked'); st.f[col] = r ? r.dataset.fv : ''; }
       ['product', 'today_min', 'today_max', 'by', 'since'].forEach(function (k) { if (q('[data-ft="' + k + '"]')) st.f[k] = q('[data-ft="' + k + '"]').value.trim(); });
       Object.keys(st.f).forEach(function (k) { if (st.f[k] === '' || (Array.isArray(st.f[k]) && !st.f[k].length)) delete st.f[k]; });
       d.close();
@@ -259,6 +265,7 @@
       + '<div class="min-w-0"><div class="flex items-start gap-1.5"><a href="' + esc(editorUrl(p)) + '" title="' + esc(p.page) + '" class="line-clamp-2 break-words text-[14px] font-semibold text-gray-900 hover:underline decoration-gray-300 underline-offset-2">' + esc(p.page) + '</a>' + (p.page_id ? U.fb('w-3.5 h-3.5') : '') + '</div>'
       + '<div class="text-[11.5px] text-gray-400 font-mono tracking-tight whitespace-nowrap">' + esc(p.page_id || 'No page ID') + '</div></div></div>'
       + '<span role="cell">' + U.botPill(p.active) + '</span>'
+      + '<span role="cell" class="min-w-0">' + typePill(p.page_type) + '</span>'
       + '<span role="cell" class="min-w-0 text-[13px] text-gray-700 break-words">' + esc(p.bot_type || p.replies_via || '-') + '</span>'
       + '<span role="cell" class="flex min-w-0 items-start gap-1.5 text-[13px] ' + (p.flow ? 'text-gray-700' : 'text-gray-400') + '">' + (p.flow ? '<span class="mt-0.5 text-gray-400">' + ic(D.flow, 'w-3.5 h-3.5') + '</span><span class="line-clamp-2 break-words" title="' + esc(p.flow) + '">' + esc(p.flow) + '</span>' : 'None') + '</span>'
       + '<span role="cell" class="min-w-0">' + U.statusCell(p.status, p.active) + '</span>'
@@ -284,6 +291,7 @@
       + (prob ? '<div class="mt-3">' + U.statusCell(p.status, p.active) + '</div>' : '')
       + '<a href="' + esc(editorUrl(p)) + '" class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 pt-3 border-t border-gray-100 text-[13px]">'
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Flow</div><div class="line-clamp-2 break-words ' + (p.flow ? 'text-gray-800' : 'text-gray-400') + '">' + esc(p.flow || 'None') + '</div></div>'
+      + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Type</div><div class="mt-0.5">' + typePill(p.page_type) + '</div></div>'
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Bot type</div><div class="truncate text-gray-800">' + esc(p.bot_type || p.replies_via || '-') + '</div></div>'
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Product</div><div class="truncate text-gray-800">' + esc((p.product || {}).price || (p.product || {}).name || 'Not set') + '</div></div>'
       + '<div><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Chats today</div><div class="font-semibold tabular-nums ' + (p.today ? 'text-gray-900' : 'text-gray-300') + '">' + (p.today || 0) + '</div></div>'
@@ -365,16 +373,50 @@
     U.menu(anchor, out, {width: 'w-72'});
   }
 
+  // Spec 424: a new column has a Used for (Orders, Appointments or Both): the editor shows it on pages of that type.
+  // Amendment 424-1: a name that exists is left as it is; the CEO or Owner changes its Used for with the Change button
+  // (this company only).
   function addColumn() {
-    var name = window.prompt('Name of the new column (added to every page, empty):');
-    if (!name || !name.trim()) return;
-    api('column', 'POST', {name: name.trim()}).then(function (r) {
-      if (!r.ok) { U.toast(r.data.error || 'The column was not added.', 'error'); return; }
-      U.toast('Column "' + (r.data.label || name) + '" added. Fill it in on each page (Overview tab).');
-      load();
+    var USED = {both: 'Both', orders: 'Orders', appointments: 'Appointments'};
+    var d = U.dialog(U.dialogHead(ic(D.plus, 'w-5 h-5'), 'Add a column', 'Added to every page, empty. Fill it in on each page (Overview tab).')
+      + '<div class="p-5 space-y-4"><label class="block text-[13px] font-medium text-gray-700">Name<input data-cname maxlength="100" class="mt-1 w-full h-10 rounded-lg border border-gray-300 px-3 text-sm"></label>'
+      + '<label class="block text-[13px] font-medium text-gray-700">Used for<select data-cused class="mt-1 w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm"><option value="both">Both</option><option value="orders">Orders pages</option><option value="appointments">Appointments pages</option></select></label>'
+      + '<p data-cnote class="text-xs text-gray-500">The page editor shows the column on pages of that type. Used for is your company\'s own choice.</p></div>'
+      + '<div class="flex items-center gap-2 border-t border-gray-200 px-5 py-3"><button type="button" data-close class="' + U.btn.ghost + ' ml-auto">Cancel</button>'
+      + '<button type="button" data-cchange hidden class="' + U.btn.primary + '">Change Used for</button>'
+      + '<button type="button" data-cadd class="' + U.btn.primary + '">' + ic(D.plus) + 'Add column</button></div>', {width: 'max-w-[440px]'});
+    var nameEl = d.box.querySelector('[data-cname]'), note = d.box.querySelector('[data-cnote]'), change = d.box.querySelector('[data-cchange]'), add = d.box.querySelector('[data-cadd]');
+    nameEl.focus();
+    nameEl.addEventListener('input', function () { change.hidden = true; add.hidden = false; });
+    d.box.querySelector('[data-cadd]').addEventListener('click', function () {
+      var name = nameEl.value.trim(), used = d.box.querySelector('[data-cused]').value;
+      if (!name) { nameEl.focus(); return; }
+      api('column', 'POST', {name: name, used_for: used}).then(function (r) {
+        if (!r.ok) { U.toast(r.data.error || 'The column was not added.', 'error'); return; }
+        if (r.data.exists) {
+          // Already a column: nothing changed.
+          note.className = 'text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2';
+          note.textContent = '"' + (r.data.label || name) + '" is already a column, used for ' + USED[r.data.used_for || 'both'] + '. Nothing was changed.'
+            + (canSetUp() ? ' To make it ' + USED[used] + ', press Change Used for.' : ' Only the CEO or Owner can change what it is used for.');
+          change.hidden = !canSetUp() || r.data.used_for === used;
+          add.hidden = !change.hidden;
+          return;
+        }
+        d.close();
+        U.toast('Column "' + (r.data.label || name) + '" (' + USED[r.data.used_for || used] + ') added. Fill it in on each page (Overview tab).');
+        load();
+      });
+    });
+    change.addEventListener('click', function () {
+      var name = nameEl.value.trim(), used = d.box.querySelector('[data-cused]').value;
+      api('column', 'POST', {name: name, used_for: used, change: true}).then(function (r) {
+        if (!r.ok) { U.toast(r.data.error || 'Nothing was changed.', 'error'); return; }
+        d.close();
+        U.toast('"' + (r.data.label || name) + '" is now used for ' + USED[r.data.used_for || used] + '.');
+        load();
+      });
     });
   }
-
   function help(anchor) {
     var d = U.dialog(U.dialogHead(ic(D.doc, 'w-5 h-5'), 'Page settings', 'What the bot of each page says and does') +
       '<div class="p-6 space-y-3 text-sm leading-relaxed text-gray-700">'

@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\PageSetting;
 use App\Services\Chatbot\AdGroups;
 use App\Services\Chatbot\ShopDetails;
+use App\Support\Company;
+use App\Support\CompanySetting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -18,7 +20,7 @@ class ChatbotFields
 {
     public const PROVIDER = 'chatbot';
     public const RESERVED = ['active', 'flow_id', 'mock_ai', 'mock_ai_latency_ms', 'provider', 'gateway', 'gateway_app', 'auto_switch',
-        'ai_provider', 'ai_fallback', 'ai_local_model', 'ai_local_timeout', 'ai_local_concurrency', 'ai_breaker_failures', 'ai_breaker_seconds', 'ai_local_reasoning_effort']; // flow_id: ang flow na pinili sa dropdown (id), system lang; mock_ai: pekeng AI ng stress-test page (CLI lang); provider: ang select na Botcake / Forbeast Gateway; gateway: aling gateway (forbeast / incepxionbot, Gateways); gateway_app: ang address ng forbeast gateway (Gateways::routes); auto_switch: ang talaan ng kusang lipat (ForbeastWatch); ai_*: ang AI ng page at ng site (ChatbotAiSettings)
+        'ai_provider', 'ai_fallback', 'ai_local_model', 'ai_local_timeout', 'ai_local_concurrency', 'ai_breaker_failures', 'ai_breaker_seconds', 'ai_local_reasoning_effort', 'page_type']; // flow_id: ang flow na pinili sa dropdown (id), system lang; mock_ai: pekeng AI ng stress-test page (CLI lang); provider: ang select na Botcake / Forbeast Gateway; gateway: aling gateway (forbeast / incepxionbot, Gateways); gateway_app: ang address ng forbeast gateway (Gateways::routes); auto_switch: ang talaan ng kusang lipat (ForbeastWatch); ai_*: ang AI ng page at ng site (ChatbotAiSettings); page_type: Orders o Appointments (spec 424, PageType)
     public const ADDED_SETTING = 'chatbot.columns'; // app_settings: JSON {key: label}
     public const MAX_VALUE = 50000; // letra: ang mahahabang AI prompt (hal. 14,113)
     public const MAX_BYTES = 60000; // ang TEXT ng MySQL ay 65,535 bytes: ang ñ at emoji ay 2-4 bytes, kaya may sariling check (hindi pinuputol)
@@ -27,7 +29,23 @@ class ChatbotFields
      * or Sheets column, so pasted Sheets columns never shift. A column a company added itself with "+ Column" (e.g.
      * Promo) stays its column, as before.
      */
-    public const INPUT_KEYS = ['product_name', 'selling_points', 'who_buys', 'product_photos', 'promo'];
+    public const INPUT_KEYS = ['product_name', 'selling_points', 'who_buys', 'product_photos', 'promo', ...self::APPOINTMENT_INPUTS];
+    /**
+     * Spec 424: the Generate inputs of an Appointments page (editor fields only, like INPUT_KEYS). Amendment 424-1: under the
+     * reserved prefix GEN_PREFIX, which no "+ Column" name can make (add() refuses it), so a company's own column (e.g.
+     * "Business Name" = business_name) never meets them.
+     */
+    public const GEN_PREFIX = 'gen_';
+    public const APPOINTMENT_INPUTS = ['gen_business_name', 'gen_business_services', 'gen_business_location', 'gen_business_hours'];
+    /** Spec 424: what each field is used for (the page type), Orders, Appointments or Both (every other built-in field). */
+    public const ORDERS_ONLY = ['price', 'quantity', 'item_name_in_jnt_dashboard', 'shop_details', 'product_name', 'who_buys', 'promo'];
+    public const USED_FOR = ['orders' => 'Orders', 'appointments' => 'Appointments', 'both' => 'Both'];
+    /**
+     * Spec 424: app_settings JSON {key: orders|appointments} of the columns added with "+ Column" (absent: both).
+     * Amendment 424-1: each company its own row, company.<co>.chatbot.columns_used_for (CompanySetting::companyKey); the
+     * plain key is never written or read.
+     */
+    public const USED_FOR_SETTING = 'chatbot.columns_used_for';
     public const MAX_ADDED = 200; // hanggang ilang column ang maidadagdag sa "+ Column" (walang tanggalan sa screen)
     public const LABELS_CACHE = 'chatbot-fields:labels';
     public const LABELS_SECONDS = 60;
@@ -183,14 +201,20 @@ class ChatbotFields
      * Bagong column para sa lahat ng page. Ang dati nang column (default man o idinagdag) ay ibinabalik lang.
      * @return array{key: string, label: string}|null null = walang magagamit na pangalan, nakalaan (ACTIVE), o puno na (MAX_ADDED)
      */
-    public function add(string $name): ?array
+    public function add(string $name, ?string $usedFor = null): ?array
     {
+        // Spec 424: what the column is used for (orders, appointments, both); a new column without one is for both.
+        if ($usedFor !== null && !isset(self::USED_FOR[$usedFor])) return null;
         $label = trim(preg_replace('/\s+/u', ' ', preg_replace('/[^\p{L}\p{N} \-]/u', '', $name)));
         $key = self::keyOf($label);
-        if ($key === '' || in_array($key, self::RESERVED, true) || PageSettings::keyLike(self::PROVIDER, $key)) return null;
+        if ($key === '' || in_array($key, self::RESERVED, true) || str_starts_with($key, self::GEN_PREFIX) || PageSettings::keyLike(self::PROVIDER, $key)) return null;
 
         $existing = collect($this->columns())->firstWhere('key', $key);
-        if ($existing) return ['key' => $key, 'label' => $existing['label']];
+        if ($existing) {
+            // Amendment 424-1: a name typed again is the same column, unchanged; its Used for changes only with
+            // changeUsedFor() (the explicit change of the set-up roles).
+            return ['key' => $key, 'label' => $existing['label'], 'used_for' => $this->usedFor($key), 'exists' => true];
+        }
 
         // Naka-lock ang row habang binabasa at isinusulat, para hindi mawala ang isa sa dalawang sabay na dagdag.
         $col = DB::transaction(function () use ($key, $label) {
@@ -199,7 +223,7 @@ class ChatbotFields
             }
             DB::table('app_settings')->where('key', self::ADDED_SETTING)->lockForUpdate()->first();
             $added = $this->added();
-            if (isset($added[$key])) return ['key' => $key, 'label' => $added[$key]];
+            if (isset($added[$key])) return ['key' => $key, 'label' => $added[$key], 'exists' => true];
             if (count($added) >= self::MAX_ADDED) return null;
 
             $added[$key] = mb_substr($label, 0, 100);
@@ -208,10 +232,86 @@ class ChatbotFields
             return ['key' => $key, 'label' => $added[$key]];
         });
         Cache::forget(self::LABELS_CACHE); // pagkatapos ng commit; ang takbong nagbasa bago nito ay maaaring magbalik ng luma hanggang LABELS_SECONDS
+        if ($col !== null && empty($col['exists']) && ($usedFor ?? 'both') !== 'both') $this->setUsedFor($col['key'], $usedFor);
 
-        return $col;
+        return $col === null ? null : $col + ['used_for' => $this->usedFor($col['key'])];
     }
 
+    /**
+     * Spec 424: what a field is used for: orders, appointments or both. The Generate inputs of an Appointments page
+     * (APPOINTMENT_INPUTS); the built-in columns by their kind (ORDERS_ONLY); a column the company added with "+ Column" by
+     * the company's own choice (amendment 424-1: never by a name match, so a company's "Promo" stays Both); any other key
+     * by ORDERS_ONLY (the Orders Generate inputs), else both. $map: usedForMap() when read once for many keys.
+     */
+    public function usedFor(string $key, ?array $map = null): string
+    {
+        if (in_array($key, self::APPOINTMENT_INPUTS, true)) return 'appointments';
+        if (isset(self::defaults()[$key])) return in_array($key, self::ORDERS_ONLY, true) ? 'orders' : 'both';
+        $map ??= $this->usedForMap();
+        if (isset($map[$key])) return $map[$key];
+
+        return in_array($key, self::ORDERS_ONLY, true) ? 'orders' : 'both';
+    }
+
+    /** Spec 424: a field of $key is shown and generated on a page of $type (orders / appointments). */
+    public function isFor(string $key, string $type, ?array $map = null): bool
+    {
+        $u = $this->usedFor($key, $map);
+
+        return $u === 'both' || $u === $type;
+    }
+
+    /**
+     * Amendment 424-1: key => orders|appointments|both of every column added with "+ Column", as the current company set
+     * them (its own row; none = both). Read once per request and company.
+     * @return array<string, string>
+     */
+    public function usedForMap(): array
+    {
+        $co = Company::current();
+
+        return app(PageSettings::class)->once('chatbot-fields:used-for:' . $co, function () use ($co) {
+            if (!Schema::hasTable('app_settings')) return [];
+            $json = json_decode((string) DB::table('app_settings')->where('key', CompanySetting::companyKey(self::USED_FOR_SETTING, $co))->value('value'), true);
+            $own = is_array($json) ? $json : [];
+            $out = [];
+            foreach (array_keys($this->added()) as $key) $out[$key] = in_array($own[$key] ?? null, ['orders', 'appointments'], true) ? $own[$key] : 'both';
+
+            return $out;
+        });
+    }
+
+    /**
+     * Amendment 424-1: the explicit change of what an added column is used for, for the current company only (the caller
+     * checks the set-up roles). A built-in field, or a key that is no added column: null, nothing changed.
+     * @return array{key: string, label: string, used_for: string}|null
+     */
+    public function changeUsedFor(string $name, string $usedFor): ?array
+    {
+        if (!isset(self::USED_FOR[$usedFor])) return null;
+        $key = self::keyOf(trim(preg_replace('/\s+/u', ' ', preg_replace('/[^\p{L}\p{N} \-]/u', '', $name))));
+        $added = $this->added();
+        if ($key === '' || !isset($added[$key]) || isset(self::defaults()[$key])) return null;
+        $this->setUsedFor($key, $usedFor);
+
+        return ['key' => $key, 'label' => $added[$key], 'used_for' => $this->usedFor($key)];
+    }
+
+    /** Spec 424: sets what an added column is used for, in the current company's own row. */
+    private function setUsedFor(string $key, string $usedFor): void
+    {
+        $rowKey = CompanySetting::companyKey(self::USED_FOR_SETTING);
+        DB::transaction(function () use ($key, $usedFor, $rowKey) {
+            if (!DB::table('app_settings')->where('key', $rowKey)->exists()) {
+                DB::table('app_settings')->insertOrIgnore(['key' => $rowKey, 'value' => '{}', 'created_at' => now(), 'updated_at' => now()]);
+            }
+            $row = DB::table('app_settings')->where('key', $rowKey)->lockForUpdate()->first();
+            $map = json_decode((string) ($row->value ?? '{}'), true);
+            $map = is_array($map) ? $map : [];
+            if ($usedFor === 'both') unset($map[$key]); else $map[$key] = $usedFor;
+            DB::table('app_settings')->where('key', $rowKey)->update(['value' => json_encode((object) $map), 'updated_at' => now()]);
+        });
+    }
     /** @return array<string, string> */
     private function added(): array
     {

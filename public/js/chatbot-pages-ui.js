@@ -398,7 +398,7 @@
    * Spec 421b (amendment 1 B): the list's column filters in the address (f_<name>=…, lists comma-joined) and back. The
    * site filters with the same names (PageSettingsScreen::filterPages).
    */
-  var FILTERS = {active: 0, type: 1, flow: 1, status: 0, product: 0, team: 1, today_min: 0, today_max: 0, by: 0, since: 0};
+  var FILTERS = {active: 0, page_type: 0, type: 1, flow: 1, status: 0, product: 0, team: 1, today_min: 0, today_max: 0, by: 0, since: 0};
   function filterQuery(f) {
     var out = [];
     Object.keys(FILTERS).forEach(function (k) {

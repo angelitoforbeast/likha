@@ -4,7 +4,9 @@ namespace App\Services\Chatbot;
 
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\BusinessType;
 use App\Support\Company;
+use App\Support\PageType;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -42,15 +44,36 @@ class PageGenerate
         'prompt_2' => 'instructions for the AI on answering questions (ingredients, use, delivery, COD, how long shipping takes) truthfully from the selling points only',
         'prompt_3' => 'instructions for the AI on objections (price, trust, delivery) and on never inventing facts',
     ];
+    /** Spec 424: what each text is on an Appointments page (where it differs). */
+    private const ABOUT_APPOINTMENTS = [
+        'main_flow' => 'the first reply to a new customer: greeting, the services with their prices, and a question that asks which service they want',
+        'main_flow_2' => 'the second message: asks for the booking details (name, mobile number, the service, the preferred date and time)',
+        'fill_up_form' => 'the booking form, one line per detail to fill in: Name, Mobile number, Service, Preferred date and time, Notes',
+        'loop_3_form' => 'the booking form sent again when a detail is missing: short, polite, the same lines',
+        'comment_pm' => 'the private message sent to someone who comments: the services and how to book',
+        'prompt_1' => 'instructions for the AI that answers customers of this business: who it is, every service with its minutes and price, the location and hours, how to take a booking; plain sentences',
+        'prompt_2' => 'instructions for the AI on answering questions (the services, location, hours, what to bring, payment) truthfully from the facts only',
+        'prompt_3' => 'instructions for the AI on objections (price, trust, schedule) and on never inventing facts or open times',
+    ];
+    /** Spec 424: the After booking texts (the after_order keys of an Appointments page). */
+    private const AFTER_BOOKING = ['', 'confirms the booking and what happens next', 'a reminder the day before the appointment',
+        'a reminder on the day of the appointment: the location and what to bring', 'after the visit: thanks and an invitation to leave a review'];
 
     public function __construct(private PageSettingsScreen $screen, private PageSettings $settings, private ImageHost $host, private PageImages $images)
     {
     }
 
-    /** The form's errors (empty when it can run). @return array<string, string> */
-    public static function formErrors(array $form): array
+    /** The form's errors (empty when it can run); spec 424: an Appointments page's form is the business. @return array<string, string> */
+    public static function formErrors(array $form, string $type = BusinessType::ORDERS): array
     {
         $e = [];
+        if ($type === BusinessType::APPOINTMENTS) {
+            if (self::str($form, 'business_name', 120) === '') $e['business_name'] = 'Type the business name.';
+            if (self::str($form, 'services', 3000) === '') $e['services'] = 'Add at least one service.';
+            if (!in_array(self::str($form, 'language', 20) ?: 'Taglish', self::LANGUAGES, true)) $e['language'] = 'Pick a language.';
+
+            return $e;
+        }
         if (self::str($form, 'product_name', 120) === '') $e['product_name'] = 'Type the product name.';
         if (!self::prices($form)) $e['prices'] = 'Add at least one price option with its price.';
         if (!in_array(self::str($form, 'language', 20) ?: 'Taglish', self::LANGUAGES, true)) $e['language'] = 'Pick a language.';
@@ -147,7 +170,7 @@ class PageGenerate
         $plan = $this->plan($page, $only);
         $was = $this->screen->values($page)['values'];
         $fields = [];
-        $labels = array_column($this->screen->fields(), 'label', 'key');
+        $labels = array_column($this->screen->typedFields($plan['type']), 'label', 'key');
         $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $plan) {
             $old = (string) ($was[$key] ?? '');
             // Amendment 421b-2: the company's own field that already has a value comes unticked; it is ticked by hand.
@@ -156,7 +179,7 @@ class PageGenerate
         };
 
         // The product itself: the form's values, as typed.
-        foreach ($this->inputs($form) as $key => $value) {
+        foreach ($this->inputs($form, $plan['type']) as $key => $value) {
             if (isset($labels[$key]) && ($only === null || in_array($key, $only, true))) $row($key, 'text', $value);
         }
 
@@ -198,13 +221,14 @@ class PageGenerate
         foreach ([...$plan['images'], ...$plan['own_images']] as $i => $key) {
             if (isset($failed[$key])) { $row($key, 'image', '', $failed[$key]); continue; }
             $t = is_array($imageText[$key] ?? null) ? $imageText[$key] : [];
-            $title = self::clip((string) ($t['title'] ?? ''), 60) ?: self::str($form, 'product_name', 120);
+            $name = $plan['type'] === BusinessType::APPOINTMENTS ? self::str($form, 'business_name', 120) : self::str($form, 'product_name', 120);
+            $title = self::clip((string) ($t['title'] ?? ''), 60) ?: $name;
             $sub = self::clip((string) ($t['sub'] ?? ''), 90);
             if ($missing) { $row($key, 'image', '', 'Not uploaded: ' . ImageHost::MISSING); continue; }
             if (!PageImages::available()) { $row($key, 'image', '', 'Not made: the server has no image library (GD).'); continue; }
             $badge = preg_match('/^seq_img_(\d+)$/', $key, $m) ? 'Step ' . $m[1] : (preg_match('/^after_order_img_(\d+)$/', $key, $m) ? 'Update ' . $m[1] : '');
             $photo = $photos ? $photos[$i % count($photos)] : null;
-            $png = $this->images->make($photo, $title, $sub, $badge, self::str($form, 'product_name', 120));
+            $png = $this->images->make($photo, $title, $sub, $badge, $name);
             $up = $this->host->upload($png, Str::slug($key) . '.png', $folder);
             $row($key, 'image', $up['ok'] ? $up['url'] : '', $up['ok'] ? null : 'Not uploaded: ' . $up['error']);
         }
@@ -221,6 +245,8 @@ class PageGenerate
     {
         $keys = array_column($this->screen->fields(), 'key');
         $values = $this->screen->values($page)['values'];
+        // Spec 424: the page's type decides its own fields (used for that type or both) and the words of every text.
+        $type = PageType::of($page);
         $steps = 0;
         for ($i = 1; $i <= 20; $i++) if (trim(($values['seq_' . $i] ?? '') . ($values['seq_img_' . $i] ?? '')) !== '') $steps = $i;
         $steps = $steps ?: self::DEFAULT_STEPS;
@@ -229,11 +255,11 @@ class PageGenerate
         for ($i = 1; $i <= $steps; $i++) { $texts[] = 'seq_' . $i; $images[] = 'seq_img_' . $i; }
         for ($i = 1; $i <= 4; $i++) { $texts[] = 'after_order_' . $i; $images[] = 'after_order_img_' . $i; }
         // Spec 421b (amendment 1 C): the company's own fields too; amendment 421b-2: in calls of their own (calls()).
-        $own = $this->ownFields($values);
+        $own = $this->ownFields($values, $type);
         $in = fn (array $list) => array_values(array_filter($list, fn ($k) => in_array($k, $keys, true) && ($only === null || in_array($k, $only, true))));
 
         return ['texts' => $in($texts), 'images' => $in($images), 'own_texts' => $in($own['texts']), 'own_images' => $in($own['images']),
-            'steps' => $steps, 'own' => $own['labels']];
+            'steps' => $steps, 'own' => $own['labels'], 'type' => $type];
     }
 
     /** Amendment 421b-2: the most own fields in one AI call. */
@@ -247,10 +273,11 @@ class PageGenerate
     private static function calls(array $plan): array
     {
         $calls = [];
-        if ($plan['texts'] || $plan['images']) $calls[] = ['texts' => $plan['texts'], 'images' => $plan['images'], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => false];
+        $type = $plan['type'] ?? BusinessType::ORDERS;
+        if ($plan['texts'] || $plan['images']) $calls[] = ['texts' => $plan['texts'], 'images' => $plan['images'], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => false, 'type' => $type];
         $own = [...array_map(fn ($k) => [$k, 'texts'], $plan['own_texts']), ...array_map(fn ($k) => [$k, 'images'], $plan['own_images'])];
         foreach (array_chunk($own, self::OWN_PER_CALL) as $chunk) {
-            $call = ['texts' => [], 'images' => [], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => true];
+            $call = ['texts' => [], 'images' => [], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => true, 'type' => $type];
             foreach ($chunk as [$k, $kind]) $call[$kind][] = $k;
             $calls[] = $call;
         }
@@ -264,12 +291,14 @@ class PageGenerate
      * its name says so (img, image, photo, picture, pic) or its value is a picture link.
      * @return array{texts: array<int, string>, images: array<int, string>, labels: array<string, string>}
      */
-    private function ownFields(array $values): array
+    private function ownFields(array $values, string $type = BusinessType::ORDERS): array
     {
         $builtIn = ChatbotFields::defaults();
         $out = ['texts' => [], 'images' => [], 'labels' => []];
         foreach ($this->screen->fields() as $f) {
             $k = (string) $f['key'];
+            // Spec 424: only the fields used for the page's type, or both.
+            if (!in_array($f['used_for'] ?? 'both', ['both', $type], true)) continue;
             if (isset($builtIn[$k]) || $k === ShopDetails::KEY || in_array($k, ChatbotFields::INPUT_KEYS, true) || in_array($k, ChatbotFields::RESERVED, true)
                 || !ChatbotFields::isCopyable($k) || PageSettings::isSystemKey(ChatbotFields::PROVIDER . '.' . $k) || !($f['editable'] ?? false)) continue;
             $label = (string) ($f['label'] ?? $k);
@@ -292,6 +321,7 @@ class PageGenerate
     private function question(string $page, array $form, array $plan): array
     {
         $lang = self::str($form, 'language', 20) ?: 'Taglish';
+        if (($plan['type'] ?? BusinessType::ORDERS) === BusinessType::APPOINTMENTS) return $this->bookingQuestion($form, $plan, $lang);
         $about = [];
         foreach ($plan['texts'] as $k) {
             if (isset($plan['own'][$k])) { $about[$k] = 'the page\'s own field "' . $plan['own'][$k] . '": write what its name asks for, from the product facts; one short text'; continue; }
@@ -320,9 +350,53 @@ class PageGenerate
         return [$system, $user];
     }
 
-    /** The product fields straight from the form (stored as the page's values). @return array<string, string> */
-    private function inputs(array $form): array
+    /**
+     * Spec 424: the question of an Appointments page: the business, its services, location and hours; the texts take
+     * bookings instead of orders, and the after_order texts are the After booking ones.
+     * @return array{0: string, 1: string}
+     */
+    private function bookingQuestion(array $form, array $plan, string $lang): array
     {
+        $about = [];
+        foreach ($plan['texts'] as $k) {
+            if (isset($plan['own'][$k])) { $about[$k] = 'the page\'s own field "' . $plan['own'][$k] . '": write what its name asks for, from the business facts; one short text'; continue; }
+            $about[$k] = self::ABOUT_APPOINTMENTS[$k] ?? self::ABOUT[$k] ?? (preg_match('/^seq_(\d+)$/', $k, $m)
+                ? 'follow-up ' . $m[1] . ' of ' . $plan['steps'] . ', sent when the customer stopped replying (earlier ones gentle, later ones invite them to pick a date and time); one short message'
+                : (preg_match('/^after_order_(\d+)$/', $k, $m) ? self::AFTER_BOOKING[(int) $m[1]] ?? 'a message after the booking' : $k));
+        }
+        $imgs = [];
+        foreach ($plan['images'] as $k) {
+            if (isset($plan['own'][$k])) { $imgs[$k] = 'the picture of the page\'s own field "' . $plan['own'][$k] . '"'; continue; }
+            $imgs[$k] = $k === 'picture' ? 'the main picture of the business' : (str_starts_with($k, 'seq_img_') ? 'the picture sent with follow-up ' . substr($k, 8) : 'the picture sent with after-booking message ' . substr($k, 16));
+        }
+        $system = "You write the Messenger bot texts of a business in the Philippines that takes appointments (bookings) for its services.\n"
+            . "Language: {$lang}" . ($lang === 'Taglish' ? ' (casual Filipino mixed with English, polite with po/opo)' : '') . ".\n"
+            . "Write only from the business facts given; never invent claims, prices, open times, slots or deadlines that are not in them. Use {name} where the customer's first name fits. Keep each message under 900 characters; no markdown, no hashtags.\n"
+            . "Answer with one JSON object: {\"texts\": {<field key>: <text>}, \"images\": {<field key>: {\"title\": <2 to 6 words for the picture>, \"sub\": <one short line or empty>}}} with exactly the keys asked.";
+        $user = "Business: " . self::str($form, 'business_name', 120) . "\n"
+            . "Services (name - minutes - price):\n" . (self::str($form, 'services', 3000) ?: '-') . "\n"
+            . "Location: " . (self::str($form, 'location', 300) ?: '-') . "\n"
+            . "Hours: " . (self::str($form, 'hours', 300) ?: '-') . "\n"
+            . "Selling points: " . (self::str($form, 'selling_points', 2000) ?: '-') . "\n\n"
+            . "Texts to write:\n" . implode("\n", array_map(fn ($k, $a) => "- {$k}: {$a}", array_keys($about), $about)) . "\n\n"
+            . "Pictures to word:\n" . implode("\n", array_map(fn ($k, $a) => "- {$k}: {$a}", array_keys($imgs), $imgs));
+
+        return [$system, $user];
+    }
+
+    /** The product fields straight from the form (stored as the page's values); spec 424: the business of an Appointments page. @return array<string, string> */
+    private function inputs(array $form, string $type = BusinessType::ORDERS): array
+    {
+        if ($type === BusinessType::APPOINTMENTS) {
+            return array_filter([
+                'gen_business_name' => self::str($form, 'business_name', 120),
+                'gen_business_services' => self::str($form, 'services', 3000),
+                'gen_business_location' => self::str($form, 'location', 300),
+                'gen_business_hours' => self::str($form, 'hours', 300),
+                'product_photos' => implode("\n", self::photos($form)),
+                'selling_points' => self::str($form, 'selling_points', 2000),
+            ], fn ($v) => $v !== '');
+        }
         $prices = self::prices($form);
 
         return array_filter([

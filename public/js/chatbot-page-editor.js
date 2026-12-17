@@ -14,16 +14,22 @@
   var TABS = [['overview', 'Overview'], ['product', 'Product'], ['messages', 'Messages'], ['followups', 'Follow-ups'], ['after_order', 'After order'], ['comments', 'Comments'], ['ai', 'AI']];
   var SEQ = {followups: {img: 'seq_img_', txt: 'seq_', max: 20, word: 'Follow-up'}, after_order: {img: 'after_order_img_', txt: 'after_order_', max: 4, word: 'After order'}};
 
-  var st = {data: null, saved: {}, draft: {}, flow: null, active: null, via: null, tab: (location.hash || '#messages').slice(1), error: '', saving: false, dragFrom: null};
+  var st = {data: null, saved: {}, draft: {}, flow: null, active: null, via: null, ptype: null, tab: (location.hash || '#messages').slice(1), error: '', saving: false, dragFrom: null};
   if (!TABS.some(function (t) { return t[0] === st.tab; })) st.tab = 'messages';
 
-  var F = function (key) { return st.data.fields.find(function (f) { return f.key === key; }); };
+  // Spec 424: the page's type (Orders or Appointments, as saved) decides which fields the editor shows.
+  var ptype = function () { return st.data.page.page_type || 'orders'; };
+  var appt = function () { return ptype() === 'appointments'; };
+  var shown = function (f) { return !f.used_for || f.used_for === 'both' || f.used_for === ptype(); };
+  var fieldsOf = function (group) { return st.data.fields.filter(function (f) { return f.group === group && shown(f); }); };
+  var F = function (key) { return st.data.fields.find(function (f) { return f.key === key && shown(f); }); };
+  var tabLabel = function (t) { return (st.data && st.data.groups && st.data.groups[t[0]]) || t[1]; };
   var val = function (key) { return Object.prototype.hasOwnProperty.call(st.draft, key) ? st.draft[key] : (st.saved[key] || ''); };
   var changedKeys = function () { return Object.keys(st.draft).filter(function (k) { return st.draft[k] !== (st.saved[k] || ''); }); };
   var dirtyCount = function () {
     var pg = st.data.page;
     return changedKeys().length + (st.flow !== null && st.flow !== (pg.flow || '') ? 1 : 0) + (st.active !== null && st.active !== pg.active ? 1 : 0)
-      + (st.via !== null && st.via !== pg.provider ? 1 : 0);
+      + (st.via !== null && st.via !== pg.provider ? 1 : 0) + (st.ptype !== null && st.ptype !== ptype() ? 1 : 0);
   };
   var pageRef = function (p) { return encodeURIComponent(p.page_id || p.page); };
 
@@ -47,7 +53,7 @@
     if (typeof data.generate === 'boolean') cfg.generate = data.generate && window.CbGenerate ? '1' : '0';
     st.saved = {};
     data.fields.forEach(function (f) { st.saved[f.key] = f.value || ''; });
-    st.draft = {}; st.flow = null; st.active = null; st.via = null;
+    st.draft = {}; st.flow = null; st.active = null; st.via = null; st.ptype = null;
   }
 
   // ---- Render ----
@@ -101,7 +107,7 @@
       : '<span class="inline-flex items-center gap-1 font-medium text-emerald-700">' + ic(D.check, 'w-3.5 h-3.5') + 'Ready</span>';
     var tabs = TABS.map(function (t) {
       var a = t[0] === st.tab, c = counts(t[0]);
-      return '<a href="#' + t[0] + '" role="tab" aria-selected="' + a + '" data-tab="' + t[0] + '" class="flex shrink-0 items-center gap-1.5 px-3 pb-3 pt-1 border-b-2 text-sm font-medium ' + (a ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-800') + '">' + t[1]
+      return '<a href="#' + t[0] + '" role="tab" aria-selected="' + a + '" data-tab="' + t[0] + '" class="flex shrink-0 items-center gap-1.5 px-3 pb-3 pt-1 border-b-2 text-sm font-medium ' + (a ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-800') + '">' + esc(tabLabel(t))
         + (c ? '<span class="rounded-full px-1.5 py-px text-[11px] font-semibold ' + (a ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-500') + '">' + c + '</span>' : '') + '</a>';
     }).join('');
     var sw = '<button type="button" data-active role="switch" aria-checked="' + on + '" ' + (pg.can_set_up ? '' : 'disabled title="Only the page managers switch the bot"') + ' class="disabled:opacity-60">' + U.sw(on) + '</button>';
@@ -117,6 +123,8 @@
       + '<div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-gray-500"><span>Page ID <span class="font-mono text-gray-700">' + esc(pg.page_id || '-') + '</span></span><span class="text-gray-300">·</span>' + status
       + (pg.team ? '<span class="text-gray-300">·</span><span>Team ' + esc(pg.team) + '</span>' : '')
       // Spec 421b: what answers for this page, next to Ready and Team.
+      // Spec 424: the page's type.
+      + '<span class="text-gray-300">·</span><span data-page-type>Type <span class="font-medium text-gray-700">' + esc((st.data.page_types || {})[ptype()] || ptype()) + '</span></span>'
       + '<span class="text-gray-300">·</span><span data-bot-type>Bot type <span class="font-medium text-gray-700">' + esc(pg.bot_type || pg.replies_via || '-') + '</span></span>'
       + '<span class="text-gray-300">·</span><span>' + U.plural(pg.today || 0, 'chat') + ' today</span></div></div>'
       + '<label class="ml-auto flex items-center gap-2.5 rounded-xl border border-gray-200 bg-gray-50 pl-3 pr-2 h-11 text-sm font-medium text-gray-700">Bot ' + (on ? 'on' : 'off') + sw + '</label></div>'
@@ -131,7 +139,7 @@
       + '<div class="h-14 flex items-center gap-2 px-2"><a href="' + esc(cfg.listUrl) + '" data-leave class="inline-flex items-center gap-0.5 h-10 pl-1 pr-2 text-[13px] font-medium text-gray-500">' + ic(D.back, 'w-5 h-5') + 'Pages</a><span class="w-px h-5 bg-gray-200"></span>'
       + '<button type="button" data-switcher aria-haspopup="dialog" class="min-w-0 flex items-center gap-2 pl-1.5 text-left">' + U.avatar(pg.page, 'w-7 h-7 text-[10px] rounded-lg')
       + '<span class="min-w-0"><span class="flex items-center gap-1"><span class="truncate text-[14.5px] font-semibold">' + esc(pg.page) + '</span><span class="text-gray-400">' + ic(D.chev, 'w-3.5 h-3.5') + '</span></span>'
-      + '<span class="block truncate text-[11px] font-medium ' + (pg.status && pg.status.count ? 'text-orange-700' : 'text-emerald-700') + '">' + esc(pg.status && pg.status.count ? pg.status.text : 'Ready') + (pg.team ? ' · Team ' + esc(pg.team) : '') + '<span class="text-gray-500"> · ' + esc(pg.bot_type || pg.replies_via || '') + '</span></span></span></button>'
+      + '<span class="block truncate text-[11px] font-medium ' + (pg.status && pg.status.count ? 'text-orange-700' : 'text-emerald-700') + '">' + esc(pg.status && pg.status.count ? pg.status.text : 'Ready') + (pg.team ? ' · Team ' + esc(pg.team) : '') + '<span class="text-gray-500"> · ' + esc((st.data.page_types || {})[ptype()] || ptype()) + ' · ' + esc(pg.bot_type || pg.replies_via || '') + '</span></span></span></button>'
       + '<span class="ml-auto pr-2">' + sw + '</span></div>'
       + '<div class="px-4 pb-3 flex gap-2">' + (gen ? gen.replace('class="', 'class="h-10 flex-1 justify-center ') : '<span class="flex-1"></span>')
       + '<button type="button" data-phone-more aria-haspopup="menu" aria-label="More actions" class="' + U.btn.ghost + ' h-10 w-11 justify-center px-0">' + ic(D.dots) + '</button></div>'
@@ -155,11 +163,13 @@
     var previewLink = '<button type="button" data-preview class="ml-auto hidden sm:inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 hover:underline">' + ic(D.eye) + 'Preview in Messenger</button>';
     switch (st.tab) {
       case 'overview': return wrap('Overview', 'How this page runs: its flow, where replies go and its connections.', overview());
-      case 'product': return wrap('Product', 'What the page sells. The bot quotes these values; Generate uses them too.', product());
+      case 'product': return appt() ? wrap(esc(tabLabel(['product', 'Services'])), 'What the business offers. The bot quotes these values; Generate uses them too.', services())
+        : wrap('Product', 'What the page sells. The bot quotes these values; Generate uses them too.', product());
       case 'messages': return wrap('Messages', 'What the bot says in the Main flow, in order. Edit freely; nothing goes live until you Save.',
         '<div class="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-5">' + ['main_flow', 'main_flow_2', 'fill_up_form', 'loop_3_form'].map(msgCard).join('') + '</div>', previewLink);
       case 'followups': return wrap('Follow-ups', 'Sent in order when the customer stops replying', timeline('followups'), timelineHead('followups'));
-      case 'after_order': return wrap('After order', 'Sent in order after the order is uploaded', timeline('after_order'), timelineHead('after_order'));
+      case 'after_order': return appt() ? wrap(esc(tabLabel(['after_order', 'After booking'])), 'Sent in order after a booking: the confirmation, then the reminders', timeline('after_order'), timelineHead('after_order'))
+        : wrap('After order', 'Sent in order after the order is uploaded', timeline('after_order'), timelineHead('after_order'));
       case 'comments': return wrap('Comments', 'Replies to people who comment on the page\'s posts and ads.',
         '<div class="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-5">' + ['comment_reply_1', 'comment_reply_2', 'comment_reply_3', 'comment_pm'].map(msgCard).join('') + '</div>');
       case 'ai': return wrap('AI', 'The instructions of the AI replies of this page, and which AI answers.', ai());
@@ -212,8 +222,7 @@
         + '<button type="button" data-photo-remove="' + i + '" aria-label="Remove photo ' + (i + 1) + '" class="absolute top-1 right-1 w-6 h-6 grid place-items-center rounded-md bg-white/90 text-gray-600 shadow-sm hover:text-red-600">' + ic(D.x, 'w-3.5 h-3.5') + '</button></div>';
     }).join('');
     var add = photos.length < 5 ? '<button type="button" data-photo-add class="w-20 h-20 lg:w-24 lg:h-24 rounded-lg border-2 border-dashed border-gray-300 grid place-items-center text-gray-400 text-xs text-center hover:border-gray-400 hover:text-gray-600"><span class="flex flex-col items-center gap-1">' + ic(D.upload, 'w-5 h-5') + 'Upload</span></button>' : '';
-    var pic = val('picture');
-    var other = st.data.fields.filter(function (f) { return f.group === 'product' && ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'picture', 'product_photos', 'selling_points', 'who_buys', 'promo', 'shop_details'].indexOf(f.key) === -1; });
+    var other = fieldsOf('product').filter(function (f) { return ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'picture', 'product_photos', 'selling_points', 'who_buys', 'promo', 'shop_details'].indexOf(f.key) === -1; });
     return '<div class="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4 lg:gap-6 items-start">'
       + '<div class="rounded-xl border border-gray-200 bg-white p-4 lg:p-6 space-y-5">'
       + field('product_name')
@@ -224,13 +233,41 @@
       + other.map(function (f) { return field(f.key); }).join('')
       + (F('shop_details') ? '<div><div class="mb-1.5 text-[13px] font-medium text-gray-700">Shop details</div><p class="whitespace-pre-wrap rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">' + esc(val('shop_details') || '-') + '</p><p class="mt-1.5 text-xs text-gray-500">Built from the item name, price and quantity.</p></div>' : '')
       + '</div>'
-      + '<div class="rounded-xl border ' + (edited('picture') ? 'border-amber-300 ring-4 ring-amber-100/60' : 'border-gray-200') + ' bg-white p-4 lg:p-5">'
+      + '</div>' + pictureCard() + '</div>';
+  }
+
+  // Spec 424: the Services tab of an Appointments page: the business, its services, location and hours.
+  function services() {
+    var other = fieldsOf('product').filter(function (f) { return ['gen_business_name', 'gen_business_services', 'gen_business_location', 'gen_business_hours', 'picture', 'product_photos', 'selling_points'].indexOf(f.key) === -1; });
+    var bs = st.data.page.booking_services || [];
+    return '<div class="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4 lg:gap-6 items-start">'
+      + '<div class="rounded-xl border border-gray-200 bg-white p-4 lg:p-6 space-y-5">'
+      + field('gen_business_name')
+      + field('gen_business_services', area('gen_business_services', 4))
+      + (bs.length ? '<p class="-mt-3 text-xs text-gray-500">Booking setup: ' + esc(bs.map(function (s) { return s.name + ' (' + s.minutes + ' min' + (s.price ? ', ₱' + s.price : '') + ')'; }).join(', ')) + '</p>' : '')
+      + '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">' + field('gen_business_location') + field('gen_business_hours') + '</div>'
+      + field('product_photos', '<div class="flex flex-wrap gap-3">' + photoThumbs() + '</div><p class="mt-1.5 text-xs text-gray-500">Used by Generate and the AI replies. ' + photoList().length + ' of 5.</p>', {noHint: true})
+      + field('selling_points', area('selling_points', 4))
+      + other.map(function (f) { return field(f.key); }).join('')
+      + '</div>' + pictureCard() + '</div>';
+  }
+  function photoList() { return val('product_photos').split('\n').filter(function (x) { return x.trim(); }); }
+  function photoThumbs() {
+    var photos = photoList();
+    return photos.map(function (u, i) {
+      return '<div class="relative"><button type="button" data-enlarge="' + esc(u) + '" class="block"><img src="' + esc(u) + '" alt="Photo ' + (i + 1) + '" loading="lazy" class="w-20 h-20 lg:w-24 lg:h-24 rounded-lg object-cover ring-1 ring-black/10"></button>'
+        + '<button type="button" data-photo-remove="' + i + '" aria-label="Remove photo ' + (i + 1) + '" class="absolute top-1 right-1 w-6 h-6 grid place-items-center rounded-md bg-white/90 text-gray-600 shadow-sm hover:text-red-600">' + ic(D.x, 'w-3.5 h-3.5') + '</button></div>';
+    }).join('') + (photos.length < 5 ? '<button type="button" data-photo-add class="w-20 h-20 lg:w-24 lg:h-24 rounded-lg border-2 border-dashed border-gray-300 grid place-items-center text-gray-400 text-xs text-center hover:border-gray-400 hover:text-gray-600"><span class="flex flex-col items-center gap-1">' + ic(D.upload, 'w-5 h-5') + 'Upload</span></button>' : '');
+  }
+  function pictureCard() {
+    var pic = val('picture');
+    return '<div class="rounded-xl border ' + (edited('picture') ? 'border-amber-300 ring-4 ring-amber-100/60' : 'border-gray-200') + ' bg-white p-4 lg:p-5">'
       + '<div class="flex items-center mb-3"><h3 class="text-[13px] font-medium text-gray-700">Picture (main image)</h3>' + (edited('picture') ? '<button type="button" data-undo="picture" class="ml-2 text-xs text-amber-800 underline">Undo</button>' : '')
       + '<button type="button" data-field-history="picture" class="ml-auto text-xs text-gray-400 hover:text-gray-700 flex items-center gap-1">' + ic(D.hist, 'w-3.5 h-3.5') + 'History</button></div>'
       + (U.isImageUrl(pic) ? '<button type="button" data-enlarge="' + esc(pic) + '" class="block w-full"><img src="' + esc(pic) + '" alt="Main image" class="w-full aspect-square rounded-xl object-cover ring-1 ring-black/10"></button>'
         : '<div class="w-full aspect-square rounded-xl border-2 border-dashed border-gray-200 grid place-items-center text-sm text-gray-400">' + (pic ? 'Not an image link' : 'No picture yet') + '</div>')
       + '<div class="mt-4 flex gap-2"><button type="button" data-replace="picture" class="' + U.btn.ghost + ' flex-1 justify-center">' + ic(D.upload) + 'Replace</button>' + (cfg.generate === '1' ? '<button type="button" data-regen="picture" class="' + U.btn.ghost + ' flex-1 justify-center">' + ic(D.refresh) + 'Regenerate</button>' : '') + '</div>'
-      + '<p class="mt-3 text-xs text-gray-500">' + esc(F('picture') ? F('picture').hint : '') + '</p></div></div>';
+      + '<p class="mt-3 text-xs text-gray-500">' + esc(F('picture') ? F('picture').hint : '') + '</p></div>';
   }
 
   function overview() {
@@ -240,8 +277,13 @@
     var provs = Object.keys(st.data.providers || {}).map(function (k) { return '<option value="' + k + '"' + (k === via ? ' selected' : '') + '>' + esc(st.data.providers[k]) + '</option>'; }).join('');
     var conn = (pg.connected || []);
     var ai = pg.ai || {};
-    var others = st.data.fields.filter(function (f) { return f.group === 'overview'; });
+    var others = fieldsOf('overview');
+    var pt = st.ptype !== null ? st.ptype : ptype(), types = st.data.page_types || {orders: 'Orders', appointments: 'Appointments'};
     return '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-5">'
+      // Spec 424: the page's type: which fields it fills and whether it takes bookings.
+      + card('Type', '<select data-ptype aria-label="Page type" class="w-full h-10 rounded-lg border ' + (st.ptype !== null && st.ptype !== ptype() ? 'border-amber-400 bg-amber-50' : 'border-gray-300 bg-white') + ' px-3 text-sm">'
+        + Object.keys(types).map(function (k) { return '<option value="' + esc(k) + '"' + (k === pt ? ' selected' : '') + '>' + esc(types[k]) + '</option>'; }).join('') + '</select>'
+        + '<p class="mt-1.5 text-xs text-gray-500">' + (pt === 'appointments' ? 'Takes bookings: Services and After booking tabs, booking form, the Bookings calendar.' : 'Takes orders: Product and After order tabs, order form.') + ' Applied with Save.</p>')
       + card('Flow', '<select data-flow class="w-full h-10 rounded-lg border ' + (st.flow !== null && st.flow !== (pg.flow || '') ? 'border-amber-400 bg-amber-50' : 'border-gray-300 bg-white') + ' px-3 text-sm">' + flows + '</select>'
         + (pg.flow_text ? '<p class="mt-1.5 text-xs text-gray-500">Sheet value: ' + esc(pg.flow_text) + '</p>' : '') + '<p class="mt-1.5 text-xs text-gray-500">On with a flow: the bot answers. Without a flow: chats are only received.</p>')
       + card('Replies via', pg.can_set_up && provs ? '<select data-via class="w-full h-10 rounded-lg border ' + (st.via !== null && st.via !== pg.provider ? 'border-amber-400 bg-amber-50' : 'border-gray-300 bg-white') + ' px-3 text-sm">' + provs + '</select><p class="mt-1.5 text-xs text-gray-500">Now: ' + esc(pg.replies_via) + '. Applied with Save.</p>'
@@ -262,7 +304,7 @@
       + '<div class="rounded-xl border border-gray-200 bg-white p-4 lg:p-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm"><span class="font-semibold text-gray-900">AI settings</span>'
       + '<span class="text-gray-700">Provider: ' + esc(ai.label || '-') + '</span>' + (ai.chain ? '<span class="text-gray-500">Order: ' + esc(ai.chain) + '</span>' : '')
       + (cfg.tableUrl ? '<a href="' + esc(cfg.tableUrl + '?open=ai-site') + '" data-leave class="ml-auto text-[13px] font-medium text-blue-700 hover:underline">AI default</a>' : '') + '</div>'
-      + st.data.fields.filter(function (f) { return f.group === 'ai'; }).map(function (f) { return msgCard(f.key); }).join('') + '</div>';
+      + fieldsOf('ai').map(function (f) { return msgCard(f.key); }).join('') + '</div>';
   }
 
   // ---- Follow-ups and After order: the timeline (amendment 421-2) ----
@@ -610,13 +652,16 @@
     if (over.length && !window.confirm(over.map(function (k) { return F(k).label; }).join(', ') + ': longer than Messenger sends in one message. Save anyway?')) return;
     over.forEach(function (k) { changes[k] = {value: st.draft[k], was: st.saved[k] || ''}; });
     var flowChanged = st.flow !== null && st.flow !== (pg.flow || ''), activeChanged = st.active !== null && st.active !== pg.active, viaChanged = st.via !== null && st.via !== pg.provider;
+    var typeChanged = st.ptype !== null && st.ptype !== ptype();
     var wantActive = st.active, wantVia = st.via;
     st.saving = true; repaintStatus();
     var body = {page: pg.page, changes: changes, force: !!force};
     // Amendment 421-4: the flow the editor loaded goes too, for the same conflict check as the fields.
     if (flowChanged) { body.flow = st.flow; body.flow_was = pg.flow || ''; }
+    // Amendment 424-1: the type the editor loaded goes too, for the same conflict check.
+    if (typeChanged) { body.page_type = st.ptype; body.page_type_was = ptype(); }
     var after = [];
-    var step1 = Object.keys(changes).length || flowChanged ? api('save', 'POST', body) : Promise.resolve({ok: true, status: 200, data: null});
+    var step1 = Object.keys(changes).length || flowChanged || typeChanged ? api('save', 'POST', body) : Promise.resolve({ok: true, status: 200, data: null});
     step1.then(function (r) {
       if (r.status === 409) { st.saving = false; repaintStatus(); conflict(r.data); return; }
       if (!r.ok) {
@@ -643,17 +688,27 @@
     });
   }
 
+  // The draft's own value of a conflict: the type and the flow are no fields.
+  function mine(c) {
+    if (c.key === 'page_type') return (st.data.page_types || {})[st.ptype] || st.ptype || '';
+    if (c.key === 'flow') return st.flow !== null ? st.flow : '';
+    return val(c.key);
+  }
+
   function conflict(data) {
     var d = U.dialog(U.dialogHead(ic(D.alert, 'w-5 h-5'), 'Someone else changed this page', data.error || '', 'bg-amber-50 text-amber-700')
       + '<div class="flex-1 min-h-0 overflow-y-auto divide-y divide-gray-100">' + (data.conflicts || []).map(function (c) {
         return '<div class="px-6 py-3"><div class="text-[13px] font-medium text-gray-900">' + esc(c.label) + '</div><div class="mt-1 text-xs text-gray-500">Now saved:</div><div class="whitespace-pre-wrap text-[13px] text-gray-700 line-clamp-4">' + esc(c.current || '(empty)') + '</div>'
-          + '<div class="mt-1 text-xs text-gray-500">Yours:</div><div class="whitespace-pre-wrap text-[13px] text-gray-900 line-clamp-4">' + esc(val(c.key) || '(empty)') + '</div></div>';
+          + '<div class="mt-1 text-xs text-gray-500">Yours:</div><div class="whitespace-pre-wrap text-[13px] text-gray-900 line-clamp-4">' + esc(mine(c) || '(empty)') + '</div></div>';
       }).join('') + '</div>'
       + '<div class="flex flex-wrap items-center gap-3 px-6 py-3 border-t border-gray-200 shrink-0"><button type="button" data-reload class="' + U.btn.ghost + '">Take theirs for these fields</button>'
       + '<button type="button" data-close class="' + U.btn.ghost + ' ml-auto">Cancel</button><button type="button" data-force class="' + U.btn.primary + '">Save mine anyway</button></div>', {width: 'max-w-[700px]', height: 'max-h-[85vh]'});
     d.box.querySelector('[data-force]').addEventListener('click', function () { d.close(); save(true); });
     d.box.querySelector('[data-reload]').addEventListener('click', function () {
-      (data.conflicts || []).forEach(function (c) { st.saved[c.key] = c.current; delete st.draft[c.key]; });
+      (data.conflicts || []).forEach(function (c) {
+        if (c.key === 'page_type') { st.data.page.page_type = c.value || ptype(); st.ptype = null; return; }
+        st.saved[c.key] = c.current; delete st.draft[c.key];
+      });
       d.close(); render();
     });
   }
@@ -675,6 +730,7 @@
   root.addEventListener('change', function (e) {
     if (e.target.matches('[data-flow]')) { st.flow = e.target.value === (st.data.page.flow || '') ? null : e.target.value; render(); }
     if (e.target.matches('[data-via]')) { st.via = e.target.value === st.data.page.provider ? null : e.target.value; render(); }
+    if (e.target.matches('[data-ptype]')) { st.ptype = e.target.value === ptype() ? null : e.target.value; render(); }
   });
   root.addEventListener('click', function (e) {
     // Spec 421b (bug 4): U.hit, never closest(): the screen's own box carries data-generate and other settings.
@@ -685,7 +741,7 @@
     if (U.hit(root, t, '[data-generate]')) { generate(null); return; }
     if ((x = U.hit(root, t, '[data-regen]'))) { generate({only: [x.dataset.regen]}); return; }
     if (U.hit(root, t, '[data-save]')) { save(false); return; }
-    if (U.hit(root, t, '[data-discard]')) { if (window.confirm('Discard ' + U.plural(dirtyCount(), 'unsaved change') + '?')) { st.draft = {}; st.flow = null; st.active = null; st.via = null; render(); } return; }
+    if (U.hit(root, t, '[data-discard]')) { if (window.confirm('Discard ' + U.plural(dirtyCount(), 'unsaved change') + '?')) { st.draft = {}; st.flow = null; st.active = null; st.via = null; st.ptype = null; render(); } return; }
     if ((x = U.hit(root, t, '[data-undo]'))) { delete st.draft[x.dataset.undo]; render(); return; }
     if ((x = U.hit(root, t, '[data-field-history]'))) { fieldHistory(x.dataset.fieldHistory); return; }
     if ((x = U.hit(root, t, '[data-enlarge]'))) { enlarge(x.dataset.enlarge); return; }

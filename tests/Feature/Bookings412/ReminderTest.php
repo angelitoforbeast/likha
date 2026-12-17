@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Artisan;
 
 /**
  * Spec 412 "Reminder": bookings:remind sends a due reminder once per start time (a fake Messenger: no network; amendment
- * 412-3: a moved booking gets one for its new time), moves it on a reschedule, never sends it after a cancel, records a failure, and leaves Orders companies alone.
+ * 412-3: a moved booking gets one for its new time), moves it on a reschedule, never sends it after a cancel, records a failure, and (amendment 424-2) follows the booking, not the company's type.
  */
 class ReminderTest extends BookingTestCase
 {
@@ -111,12 +111,13 @@ class ReminderTest extends BookingTestCase
         $this->assertSame(['7002'], array_column($this->sent, 'psid'));
     }
 
-    public function test_an_orders_company_gets_no_reminders(): void
+    /** Amendment 424-2: reminders follow the booking, not the company: one made as an appointment is still reminded. */
+    public function test_a_booking_still_gets_its_reminder_after_its_company_turns_orders(): void
     {
         $this->book(['date' => '2026-12-17', 'time' => '2:00 PM']);
         \App\Support\BusinessType::set('likha', 'orders');
         $this->travelTo(\Carbon\Carbon::parse('2026-12-16 14:02:00', 'Asia/Manila'));
         $this->remind();
-        $this->assertSame([], $this->sent);
+        $this->assertSame(['7001'], array_column($this->sent, 'psid'));
     }
 }
