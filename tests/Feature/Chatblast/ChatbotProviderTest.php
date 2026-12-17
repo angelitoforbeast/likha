@@ -313,7 +313,7 @@ class ChatbotProviderTest extends ChatblastTestCase
         $this->assertFalse($this->getJson('/chatbot/data')->json('gateway_ready'));
         $this->postJson('/chatbot/provider', ['page_name' => 'Page Uno', 'provider' => 'gateway'])->assertStatus(422);
         $this->assertSame('botcake', $row()['provider']);
-        $this->get('/chatbot/pages')->assertOk()->assertSee('data-provider-url', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('data-provider-url', false);
     }
 
     public function test_S_111_10_a_bulk_switch_saves_every_page_with_its_own_history_and_changes_entry_or_nothing(): void
@@ -348,7 +348,7 @@ class ChatbotProviderTest extends ChatblastTestCase
     {
         $this->actingAs($this->user());
 
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         foreach (['sel-all', 'id="bulk-provider"', 'id="bulk-apply"'] as $needle) $this->assertStringContainsString($needle, $html);
         $this->assertStringContainsString("text: 'Forbeast'", $html);

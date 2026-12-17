@@ -103,7 +103,7 @@ class PagesListFastScriptTest extends ChatblastTestCase
     {
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $code = implode("\n", array_map(fn ($m) => $this->block($html, $m), $markers));
         $file = tempnam(sys_get_temp_dir(), 'fast') . '.mjs';
         file_put_contents($file, self::HARNESS . "\n" . $code . "\n" . $script);

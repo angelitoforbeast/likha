@@ -83,7 +83,7 @@ class ChatbotAmendmentOneTest extends ChatblastTestCase
         Http::fake();
         $this->actingAs($this->user());
 
-        $this->get('/chatbot/pages')->assertOk()->assertSee('On + a flow = the bot answers. On without a flow = chats are only received.');
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('On + a flow = the bot answers. On without a flow = chats are only received.');
         $this->get('/chatbot')->assertOk()->assertDontSee('Replies are switched off')->assertSee('On + a flow = the bot answers.');
 
         config(['services.chatbot.replies_enabled' => false]);

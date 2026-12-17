@@ -40,7 +40,10 @@ class ChatbotAiController extends Controller
         if (!is_scalar($name)) return null;
         $key = $this->settings->pageKey(mb_substr((string) $name, 0, 255));
         // Spec 381 L22: only a page of the viewer's company (pagesWith keeps the current company).
-        foreach ($this->settings->pagesWith('botcake', ['page_id', 'token'], \App\Support\Company::current()) as $p) if ($this->settings->pageKey($p) === $key) return $p;
+        // Spec 421: and of the viewer's team while the org chart switch is on.
+        foreach ($this->settings->pagesWith('botcake', ['page_id', 'token'], \App\Support\Company::current()) as $p) {
+            if ($this->settings->pageKey($p) === $key) return \App\Services\Chatbot\ChatbotPageList::visible($p) ? $p : null;
+        }
 
         return null;
     }

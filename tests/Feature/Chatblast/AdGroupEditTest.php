@@ -142,7 +142,7 @@ class AdGroupEditTest extends ChatblastTestCase
         $id = $this->group('Serum', ['111'], ['main_flow' => 'Old MF']);
         $before = PageSetting::count();
         $this->actingAs($this->user('Data Encoder', 'enc@example.test'));
-        $this->get('/chatbot/pages')->assertForbidden();
+        $this->get('/chatbot/pages/table')->assertForbidden();
         $this->postJson('/chatbot/ad-groups/value', ['page' => 'Page P', 'id' => $id, 'values' => ['main_flow' => 'New MF']])->assertForbidden();
         $this->postJson('/chatbot/cells', ['changes' => [['page_name' => 'Page P', 'key' => 'main_flow', 'value' => 'X']]])->assertForbidden();
         $this->assertSame($before, PageSetting::count());

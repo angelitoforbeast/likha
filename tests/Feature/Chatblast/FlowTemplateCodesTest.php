@@ -261,7 +261,7 @@ class FlowTemplateCodesTest extends ChatblastTestCase
         $this->actingAs($this->user());
         $row = collect($this->getJson('/chatbot/data')->assertOk()->json('rows'))->firstWhere('page', 'Page Uno');
         $this->assertSame(['main_flow' => self::ACTOR, 'prompt_1' => self::ACTOR], $row['from_forbeast']);
-        $this->assertStringContainsString('via Forbeast', $this->get('/chatbot/pages')->assertOk()->getContent());
+        $this->assertStringContainsString('via Forbeast', $this->get('/chatbot/pages/table')->assertOk()->getContent());
     }
 
     public function test_S_195_8_publishing_the_flow_in_likha_changes_every_page_that_uses_it(): void

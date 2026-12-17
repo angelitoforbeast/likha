@@ -118,6 +118,9 @@ trait GetRouteWalk
         'chatbot/sequences/{id}' => ['id' => 'chatbot_sequences'],
         'chatbot/sequences/{id}/subscribers' => ['id' => 'chatbot_sequences'],
         'chatbot/table-sources/{id}/columns' => ['id' => '=1'],
+        // Spec 421: one page's editor (Shop L, Likha's page: Incepxion gets 404) and the screens' read API.
+        'chatbot/pages/{page}' => ['page' => '=1001'],
+        'chatbot/pages-api/{action}' => ['action' => '=list'],
         'checklist/submission/{submission}/analysis-logs' => ['submission' => 'checklist_submissions'],
         'checklist/submission/{submission}/approval-logs' => ['submission' => 'checklist_submissions'],
         'encoder/checker_1/ai-checker/night/{step}/rows' => ['step' => 'night_run_steps'],

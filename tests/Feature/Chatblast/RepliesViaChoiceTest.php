@@ -115,7 +115,7 @@ class RepliesViaChoiceTest extends ChatblastTestCase
     {
         $this->actingAs($this->user());
 
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         $this->assertStringContainsString('function repliesViaSelect(', $html);
         $this->assertStringNotContainsString('function gatewayAppSelect(', $html);

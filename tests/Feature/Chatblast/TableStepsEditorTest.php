@@ -97,12 +97,12 @@ class TableStepsEditorTest extends TableStepsTestCase
             'function tableForm(', 'data-table-columns-url="' . url('/chatbot/table-sources/SOURCE/columns') . '"', 'Still missing: '] as $needle) {
             $this->assertStringContainsString($needle, $page, $needle);
         }
-        $this->get('/chatbot/pages')->assertOk()->assertSee('/chatbot/table-steps');
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('/chatbot/table-steps');
         $this->get('/chatbot/table-steps')->assertOk()->assertSee('Our tables')->assertSee('Sources')->assertSee('Trusted internal API hosts')->assertSee('Add a source');
 
         // A non-CEO editor does not see the link, and the columns call is the editor's (403 without it).
         $this->actingAs($this->user('Marketing', 'm@example.test'));
-        $this->get('/chatbot/pages')->assertDontSee('/chatbot/table-steps');
+        $this->get('/chatbot/pages/table')->assertDontSee('/chatbot/table-steps');
     }
 
     public function test_S_355_11_5_the_history_lines(): void

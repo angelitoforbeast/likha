@@ -122,6 +122,11 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
 Route::any('/gateway/site/writes/{action}', [\App\Http\Controllers\SiteWriteController::class, 'handle'])
     ->where('action', '[a-z0-9][a-z0-9-]{0,63}')->middleware(\App\Http\Middleware\SiteWriteGuard::class)->name('site-write');
 
+// Spec 421 (bot 109): the page settings screens of the bot, as the signed-in site user (PageSettingsApi; GET reads,
+// POST writes). Same signing and guard as every identity route.
+Route::match(['GET', 'POST'], '/gateway/site/identity/page-settings/{action}', [\App\Http\Controllers\SiteIdentity\PageSettingsIdentityController::class, 'handle'])
+    ->where('action', '[a-z-]{1,30}')->middleware(\App\Http\Middleware\SiteIdentityGuard::class)->name('site-identity.page-settings');
+
 // Spec 412: the bookings of the identity API for the bot (spec 106 on the bot): the same signing and guard as the identity
 // routes, the actor's company and rights (BookingDesk).
 Route::prefix('/gateway/site/identity/bookings')->middleware(\App\Http\Middleware\SiteIdentityGuard::class)

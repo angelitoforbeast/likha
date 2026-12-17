@@ -609,7 +609,7 @@ Landmark:");
         $this->assertStringStartsWith('Hi po! 😊 {{ITEM NAME}} — ₱{{PRICE}} lang po', CommentCheck::templates()['comment_pm']);
 
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertStringContainsString('Use template', $html);
         $this->assertStringContainsString('const commentTemplates = ' . json_encode(CommentCheck::templates()), $html);
         $this->assertNull($this->settings()->get('Page Uno', 'chatbot', 'comment_pm'), 'opening the page saves nothing');

@@ -23,6 +23,8 @@ return [
     'jnt_pickup_days_offset' => 'company',
     'jnt_sender_default_columns' => 'company',
     'meta_ads.accounts' => 'company',
+    // Spec 421: the company's own Image Host key (encrypted).
+    'image_host.api_key' => 'company',
     'meta_ads.schedule' => 'company',
     'meta_ads.interval_minutes' => 'company',
     'meta_ads.write_mode' => 'company',

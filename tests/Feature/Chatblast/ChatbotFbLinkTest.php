@@ -25,7 +25,7 @@ class ChatbotFbLinkTest extends ChatblastTestCase
     /** Pinapatakbo ang fbLink() ng page sa Node para sa bawat [id, page]. */
     private function links(array $pairs): array
     {
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// fb-link:start(.*?)// fb-link:end~s', $html, $m), 'the helper is on the page');
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
@@ -58,7 +58,7 @@ class ChatbotFbLinkTest extends ChatblastTestCase
 
     public function test_S_157_3_the_icon_is_beside_the_name_in_the_edit_and_connections_headers(): void
     {
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         $this->assertSame(1, preg_match('~<span id="pe-name"></span>.*?</div><span id="pe-fb"~', $html), 'Edit: icon right after the name');
         $this->assertSame(1, preg_match('~<div id="conn-title"[^>]*>Connections</div><span id="conn-fb"~', $html), 'Connections: icon right after the name');
@@ -69,7 +69,7 @@ class ChatbotFbLinkTest extends ChatblastTestCase
 
     public function test_S_157_4_the_icon_sits_beside_the_page_name_in_the_grid_with_no_separate_column(): void
     {
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         $this->assertSame(1, preg_match("~\[pickBox\(r\), r\.page, fbAnchor\(r\),~", $html), 'icon right after the page name');
         $this->assertStringNotContainsString("text: 'FB link'", $html);

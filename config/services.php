@@ -416,8 +416,15 @@ return [
     // forbeast_site sa itaas; walang URL = hindi naka-set up. Ang mga bilang ng kusang lipat at echo ay ang sa gateway.
     // app_id: ang Meta app ng incepxionbot, para makilala ang echo nito (Bot Health). Ang mga event nito ay sa
     // /api/gateway/events/incepxionbot (ang webhook na inilalagay ng Likha kada page).
-    'incepxionbot' => [
-        'url' => rtrim((string) env('INCEPXIONBOT_URL', ''), '/'),
+    // Spec 421: the Image Host (botcake.pro) upload API (spec 162 contract part A). The key is per company: the
+    // app setting image_host.api_key (encrypted, per company through CompanySetting) wins over IMAGE_HOST_KEY.
+    'image_host' => [
+        'url' => rtrim((string) env('IMAGE_HOST_URL', 'https://botcake.pro'), '/'),
+        'key' => env('IMAGE_HOST_KEY'),
+        'timeout' => (int) env('IMAGE_HOST_TIMEOUT', 20),
+    ],
+
+    'incepxionbot' => [        'url' => rtrim((string) env('INCEPXIONBOT_URL', ''), '/'),
         'key' => env('INCEPXIONBOT_KEY'),
         'webhook_secret' => env('INCEPXIONBOT_WEBHOOK_SECRET'),
         'timeout' => (int) env('INCEPXIONBOT_TIMEOUT', 10),

@@ -202,7 +202,7 @@ class GatewayRoutePerPageTest extends ChatblastTestCase
         $this->postJson('/chatbot/gateway-app', ['page_name' => 'Page Uno', 'gateway_app' => 'nowhere'])->assertStatus(422);
         $this->postJson('/chatbot/gateway-app', ['page_name' => 'Not Listed', 'gateway_app' => 'forbeast'])->assertStatus(422);
         $this->assertSame('incepxion', Gateways::route('Page Uno'));
-        $this->get('/chatbot/pages')->assertOk()->assertSee('data-gateway-app-url', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('data-gateway-app-url', false);
 
         config(['services.gateway.urls' => '']);
         $this->assertNull($data()->json('gateway_apps'), 'one address: nothing to choose, and the data is as before');

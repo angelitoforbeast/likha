@@ -17,7 +17,8 @@
   // Ang Chatbot ay para sa may /chatblast access (gaya ng mga route nito); ang iba ay walang link papunta roon.
   $cbChatbotOpen = \App\Support\NavAccess::allows(preg_replace('/\s+/u', ' ', trim((string) $cbRole)), '/chatblast');
   // Ang mga page na may problema (pumapalya, hindi nasagot, lipat ng bot, mabagal, setup, walang chat): para sa may Chatbot menu lang.
-  $cbProblems = $cbChatbotOpen ? app(\App\Services\Chatbot\ProblemsPanel::class)->panel() : null;
+  // Spec 421: the page settings list and editor show problems per page (the "Has problems" filter), not this banner.
+  $cbProblems = $cbChatbotOpen && !$__env->hasSection('no_problems_banner') ? app(\App\Services\Chatbot\ProblemsPanel::class)->panel() : null;
   // Spec 245: lines per level for the tabs, so the urgent ones are not buried. Red opens first, else the first level
   // that has lines; All only when every line is acknowledged (then All is the only tab with something under it).
   $cbTabCounts = array_fill_keys([...array_keys(\App\Services\Chatbot\ProblemsPanel::LEVELS), 'all'], 0);
@@ -206,6 +207,12 @@
     </div>
 @endif
 
+@hasSection('bare')
+{{-- Spec 421: a page that lays out its own heading and width (the page settings list and editor). --}}
+<main class="min-h-0 flex-1 overflow-y-auto bg-gray-50" data-bare-main>
+    @yield('content')
+</main>
+@else
 <main class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6">
     <div class="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-3">
         <div>
@@ -219,6 +226,7 @@
 
     @yield('content')
 </main>
+@endif
 
 <script>
     // Ang anino sa ilalim ng header row: lalabas lang kapag na-scroll na ang mga row.

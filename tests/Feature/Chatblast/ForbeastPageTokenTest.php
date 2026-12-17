@@ -185,7 +185,7 @@ class ForbeastPageTokenTest extends ChatblastTestCase
         config(['services.gateway.key' => 'gw_global_key_9z8x']);
         $this->postJson('/chatbot/provider', ['page_names' => ['Page Uno', 'Page Dos'], 'provider' => 'gateway'])->assertStatus(422)->assertJson(['error' => 'Add the Forbeast token first: Page Dos. ' . self::NEW_TOKEN_HINT]);
         $this->assertFalse($ready()['Page Dos']);
-        $this->get('/chatbot/pages')->assertOk()->assertSee('Add the Forbeast token first', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('Add the Forbeast token first', false);
     }
 
     public function test_S_113_8_clearing_the_token_deletes_the_webhook_and_removes_both_keys(): void

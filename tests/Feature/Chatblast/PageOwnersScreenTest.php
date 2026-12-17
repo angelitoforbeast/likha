@@ -99,7 +99,7 @@ class PageOwnersScreenTest extends ChatblastTestCase
 
         $this->get('/chatbot/owners')->assertForbidden();
         $this->post('/chatbot/owners/take', ['target' => '3003', 'password' => 'secret-password', 'phrase' => 'TAKE Page Tres TO LIKHA'])->assertForbidden();
-        $this->assertStringNotContainsString('data-cb-nav="Owners"', $this->get('/chatbot/pages')->assertOk()->getContent());
+        $this->assertStringNotContainsString('data-cb-nav="Owners"', $this->get('/chatbot/pages/table')->assertOk()->getContent());
         Http::assertNothingSent();
     }
 
@@ -237,7 +237,7 @@ class PageOwnersScreenTest extends ChatblastTestCase
         $this->actingAs($this->user($role, 'mkt@example.test'));
 
         $this->assertMatchesRegularExpression('/data-cb-nav="Owners"[^>]*aria-current="page"/', $this->get('/chatbot/owners')->assertOk()->getContent());
-        $this->assertStringContainsString('data-cb-nav="Owners"', $this->get('/chatbot/pages')->assertOk()->getContent());
+        $this->assertStringContainsString('data-cb-nav="Owners"', $this->get('/chatbot/pages/table')->assertOk()->getContent());
     }
 
     public function test_S_170_2_marketing_sees_only_unowned_and_this_sites_pages_and_no_requests(): void

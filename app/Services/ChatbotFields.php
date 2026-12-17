@@ -143,7 +143,8 @@ class ChatbotFields
         // Isang beses lang sa loob ng PageSettings::snapshot() (ang listahan ng /chatbot/data), hanggang may sumulat (spec 337).
         $inUse = app(PageSettings::class)->once('chatbot-fields:in-use', fn () => PageSetting::where('provider', self::PROVIDER)->where('active', true)->distinct()->pluck('key'));
         foreach ($inUse as $key) {
-            if (!in_array($key, self::RESERVED, true)) $labels[$key] ??= $key === ShopDetails::KEY ? ShopDetails::LABEL : ucwords(str_replace('_', ' ', $key));
+            // Spec 421: a key only the system writes (problem_ack.<hash>, restricted_until, …) is never a column.
+            if (!in_array($key, self::RESERVED, true) && !PageSettings::isSystemKey(self::PROVIDER . '.' . $key)) $labels[$key] ??= $key === ShopDetails::KEY ? ShopDetails::LABEL : ucwords(str_replace('_', ' ', $key));
         }
         // Ang SHOP DETAILS ay laging column (binubuo, Chatbot\ShopDetails), sa dati nitong puwesto (o sa dulo): ang paste ng sheet ay hindi naurong.
         $labels[ShopDetails::KEY] ??= ShopDetails::LABEL;

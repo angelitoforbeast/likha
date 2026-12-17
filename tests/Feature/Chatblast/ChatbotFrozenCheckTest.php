@@ -25,7 +25,7 @@ class ChatbotFrozenCheckTest extends ChatblastTestCase
 
     public function test_S_149_27_check_is_frozen_on_desktop_only_with_a_compact_cell_that_opens_the_full_list(): void
     {
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         foreach (['@media (min-width: 1024px)', '#cb-table .stick-4 { position: sticky; left: calc(var(--cb-w1) + var(--cb-w2) + var(--cb-w3));', "matchMedia('(min-width: 1024px)')",
             "'stick-4 ", 'cb-chk-pop', "'aria-expanded'", '#cb-table td.stick-4:hover .cb-chk-pop', '.cb-chk:focus-within .cb-chk-pop'] as $part) {

@@ -3367,7 +3367,20 @@
     $('f-q').addEventListener('input', render);
 
     $('f-state').addEventListener('change', render);
-    load();
+    // Spec 421: the new page editor opens this Table view at one page's Connections (?connections=<page>) or Ad groups
+    // (?adgroups=<page>): the dialogs that stay here.
+    const deep = new URLSearchParams(location.search);
+    load().then(() => {
+        // ?open=<tool>: the list's Tools menu (+ Column, AI default, Compare AI, Re-analyse promos, + Page).
+        const tool = {'add-column': 'add-column', 'ai-site': 'ai-site-open', 'ai-compare': 'ai-compare-open', 'promos': 'promo-all', 'add-page': 'add-page'}[deep.get('open') || ''];
+        if (tool && $(tool)) $(tool).click();
+        const want = deep.get('connections') || deep.get('adgroups');
+        const r = want ? rows.find(x => x.page.toLowerCase() === want.toLowerCase()) : null;
+        if (!r) return;
+        $('f-q').value = r.page;
+        render();
+        if (deep.has('connections')) openConnections(r.page); else manageAdGroups(r);
+    }, () => {});
 })();
 </script>
 @endsection

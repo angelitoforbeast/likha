@@ -263,7 +263,7 @@ class GatewayNewTokenTest extends ChatblastTestCase
     {
         Http::fake();
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~<form class="conn-card[^"]*" data-provider="forbeast".*?</form>~s', $html, $card));
         $this->assertMatchesRegularExpression('~class="conn-new-token[^"]*"[^>]*hidden[^>]*>' . preg_quote(self::BUTTON, '~') . '</button>~', $card[0]);
         $this->assertStringContainsString('data-new-token-url="' . route('chatbot.new-token') . '"', $html);
@@ -271,7 +271,7 @@ class GatewayNewTokenTest extends ChatblastTestCase
 
         $this->navLink('/chatblast', ['Marketing']);
         $this->actingAs($this->user('Marketing', 'mkt@example.test'));
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertStringNotContainsString(self::BUTTON . '</button>', $html);
         $this->assertStringNotContainsString('data-new-token-url', $html);
         $this->postJson('/chatbot/new-token', ['page_name' => 'Page Uno'])->assertForbidden();
@@ -312,7 +312,7 @@ class GatewayNewTokenTest extends ChatblastTestCase
     {
         Http::fake();
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// new-token:start(.*?)// new-token:end~s', $html, $m), 'the helpers are on the page');
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
@@ -354,7 +354,7 @@ class GatewayNewTokenTest extends ChatblastTestCase
         $this->tokenAdopt()->assertOk();
         $this->actingAs($this->user());
 
-        $bodies = [$this->postJson('/chatbot/new-token', ['page_name' => 'Page Uno'])->getContent(), $this->get('/chatbot/pages')->getContent(),
+        $bodies = [$this->postJson('/chatbot/new-token', ['page_name' => 'Page Uno'])->getContent(), $this->get('/chatbot/pages/table')->getContent(),
             $this->getJson('/chatbot/connections?page_name=Page%20Uno')->getContent(), $this->getJson('/chatbot/changes?page=Page%20Uno')->assertOk()->getContent()];
         foreach ($bodies as $body) $this->assertStringNotContainsString(self::NEW_TOKEN, $body);
     }
@@ -370,6 +370,6 @@ class GatewayNewTokenTest extends ChatblastTestCase
         $this->postJson('/chatbot/provider', ['page_name' => 'Page Uno', 'provider' => 'gateway'])->assertStatus(422)
             ->assertExactJson(['error' => 'Add the Forbeast token first: Page Uno. ' . $hint]);
         $this->assertSame('botcake', \App\Services\Chatbot\ChatbotProvider::name('Page Uno'), 'nothing moves');
-        $this->get('/chatbot/pages')->assertOk()->assertSee('data-new-token-hint="' . e($hint) . '"', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('data-new-token-hint="' . e($hint) . '"', false);
     }
 }

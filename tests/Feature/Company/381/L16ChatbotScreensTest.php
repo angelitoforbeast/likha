@@ -23,7 +23,7 @@ class L16ChatbotScreensTest extends AChatbotCase
 
         $this->signIn('likha');
         $this->assertSame(['Shop L'], $this->get('/chatbot/test')->assertOk()->viewData('pageFlows')->keys()->all());
-        $others = collect($this->get('/chatbot/pages')->assertOk()->viewData('otherPages'))->all();
+        $others = collect($this->get('/chatbot/pages/table')->assertOk()->viewData('otherPages'))->all();
         $this->assertContains('Shop L2', $others);
         $this->assertNotContains('Shop I2', $others);
         $this->assertNotContains('Shop I', $others);

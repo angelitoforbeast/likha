@@ -122,7 +122,7 @@ class AiKeyScreenTest extends AiKeyPoolTestCase
     public function test_S_210_1_5_anyone_but_the_ceo_gets_403_on_the_key_screen_sees_no_link_and_nothing_changes(): void
     {
         $id = $this->addKey('openai', 'pool-1', self::KEY_A);
-        $this->get('/chatbot/pages')->assertOk()->assertSee('/chatbot/ai-keys', false); // ang CEO ay may link
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('/chatbot/ai-keys', false); // ang CEO ay may link
         $this->navLink('/chatblast', ['Marketing']);
         foreach ([['Data Encoder', 'enc@example.test'], ['Marketing', 'mkt@example.test'], ['  ceo office  ', 'not-ceo@example.test']] as [$role, $email]) {
             $before = PageSetting::count();
@@ -139,7 +139,7 @@ class AiKeyScreenTest extends AiKeyPoolTestCase
         $this->assertSame([], $this->providerCalls);
         // Ang Marketing (may /chatblast) ay nakikita pa rin ang /chatbot/pages at nagpapalit ng AI default, pero walang link sa mga key.
         $this->actingAs(\App\Models\User::where('email', 'mkt@example.test')->first());
-        $this->get('/chatbot/pages')->assertOk()->assertDontSee('/chatbot/ai-keys', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertDontSee('/chatbot/ai-keys', false);
         $this->postJson('/chatbot/ai/site', ['provider' => 'anthropic'])->assertOk();
     }
 

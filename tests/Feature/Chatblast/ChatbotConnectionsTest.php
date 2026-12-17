@@ -220,7 +220,7 @@ class ChatbotConnectionsTest extends ChatblastTestCase
     public function test_S_148_7_the_row_has_a_connections_popup_instead_of_the_forbeast_buttons_and_page_settings_links_to_it(): void
     {
         Http::fake();
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         foreach (['id="conn"', 'data-connections-url', 'Fix chat block', "This replaces the page's Default Reply in Botcake.", 'id="flow-box"', 'id="flow-q"', 'Check all', 'Uncheck all', "'Connected'"] as $want) {
             $this->assertStringContainsString($want, $html, $want);
         }
@@ -611,7 +611,7 @@ class ChatbotConnectionsTest extends ChatblastTestCase
     public function test_S_153_10_the_keyword_line_wraps_on_a_phone(): void
     {
         Http::fake();
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertMatchesRegularExpression('/<p class="conn-kw[^"]*break-words[^"]*"/', $html);
         foreach (['May naka-on na keyword sa Botcake (flow: ', 'Hindi pa gumagana nang buo ang bot: may mga message na hindi aabot dito. I-off ang keyword sa Botcake, saka i-Test ulit.',
             'Walang naka-on na keyword', "'Botcake: keyword on'"] as $want) {
@@ -647,6 +647,6 @@ class ChatbotConnectionsTest extends ChatblastTestCase
             ->assertJson(['keywords' => 'none', 'connections' => ['botcake' => ['keywords_on' => null]]]);
         $this->assertNotContains($x, $reasons());
         $this->assertSame('none', $row());
-        $this->assertStringContainsString('could not re-check now', $this->get('/chatbot/pages')->getContent());
+        $this->assertStringContainsString('could not re-check now', $this->get('/chatbot/pages/table')->getContent());
     }
 }

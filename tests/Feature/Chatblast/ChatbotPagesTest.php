@@ -65,17 +65,17 @@ class ChatbotPagesTest extends ChatblastTestCase
         BotcakeChat::create(['page_id' => '1001', 'page_name' => 'Page Uno', 'psid' => 'p1', 'message' => 'b', 'payload' => [], 'received_at' => '2026-10-19 10:30:00']);
         BotcakeChat::create(['page_id' => '1001', 'page_name' => 'Page Uno', 'psid' => 'p2', 'message' => 'c', 'payload' => [], 'received_at' => '2026-10-19 11:45:00']);
 
-        $this->get('/chatbot/pages')->assertRedirect();
+        $this->get('/chatbot/pages/table')->assertRedirect();
         $this->actingAs($this->user('Data Encoder', 'enc@example.test'));
-        $this->get('/chatbot/pages')->assertForbidden();
+        $this->get('/chatbot/pages/table')->assertForbidden();
         $this->getJson('/chatbot/data')->assertForbidden();
 
         $this->navLink('/chatblast', ['Marketing']);
         $this->actingAs($this->user('Marketing', 'mkt@example.test'));
-        $this->get('/chatbot/pages')->assertOk();
+        $this->get('/chatbot/pages/table')->assertOk();
 
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->assertSee('Chatbot')->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->assertSee('Chatbot')->getContent();
         $this->assertStringNotContainsString(self::TOKEN, $html);
         $data = $this->getJson('/chatbot/data')->assertOk()->json();
 
@@ -306,7 +306,7 @@ class ChatbotPagesTest extends ChatblastTestCase
     public function test_S_080_text_cells_keep_line_breaks_fold_to_three_lines_and_open_the_row(): void
     {
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         foreach (['.cb-txt {', 'white-space: pre-line', 'overflow-wrap: anywhere', '-webkit-line-clamp: 3', 'tr.cb-open .cb-txt {', 'max-height: 15rem',
             '.cb-txt.cb-clamped {', "'aria-label': 'Edit ' + c.label", "ev.key === 'Enter' || ev.key === ' '",
