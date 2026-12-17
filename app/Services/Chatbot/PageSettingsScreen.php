@@ -159,6 +159,7 @@ class PageSettingsScreen
                 $f['hint'] = ['', 'Sent after the booking: the confirmation.', 'A reminder before the appointment.', 'A reminder on the day.', 'After the visit: thanks and a review.'][(int) $m[1]] ?? 'Sent after the booking.';
             }
             if (isset(self::APPOINTMENT_HINTS[$k])) $f['hint'] = self::APPOINTMENT_HINTS[$k];
+            if ($k === 'product_photos') $f['label'] = 'Photos';
         }
         unset($f);
 

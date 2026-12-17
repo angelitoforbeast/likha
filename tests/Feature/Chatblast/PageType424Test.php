@@ -109,6 +109,8 @@ class PageType424Test extends ChatblastTestCase
         $this->assertSame(['Services', 'After booking'], [$dos['groups']['product'], $dos['groups']['after_order']]);
         $this->assertSame('After booking 1 text', collect($dos['fields'])->firstWhere('key', 'after_order_1')['label']);
         $this->assertStringContainsString('date and time', collect($dos['fields'])->firstWhere('key', 'fill_up_form')['hint']);
+        $this->assertSame('Photos', collect($dos['fields'])->firstWhere('key', 'product_photos')['label']);
+        $this->assertSame('Product photos', collect($uno['fields'])->firstWhere('key', 'product_photos')['label']);
 
         // Overview: a new type, saved with Save (a wrong one is refused, nothing saved).
         $this->postJson('/chatbot/pages-api/save', ['page' => '1001', 'changes' => [], 'page_type' => 'shop'])->assertStatus(422);
