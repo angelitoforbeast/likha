@@ -1594,6 +1594,8 @@ Route::post('/jnt/status/export-to-gsheet', [JntStatusController::class, 'export
     Route::post  ('/finance/supply/orders/{order}/restore', [\App\Http\Controllers\SupplyFinanceController::class, 'restoreOrder'])   ->whereNumber('order')->name('finance.supply.orders.restore');
     Route::post  ('/finance/supply/payments/{payment}/restore', [\App\Http\Controllers\SupplyFinanceController::class, 'restorePayment'])->whereNumber('payment')->name('finance.supply.payments.restore');
     Route::delete('/finance/supply/files/{file}',           [\App\Http\Controllers\SupplyFinanceController::class, 'unlinkFile'])     ->whereNumber('file')->name('finance.supply.files.unlink');
+    // Spec 423: pcs/box of an item, from an order's detail (Encode and up; SupplyAccess in the controller).
+    Route::post  ('/finance/supply/items/pcs-per-box',     [\App\Http\Controllers\SupplyFinanceController::class, 'savePcsPerBox'])  ->name('finance.supply.items.pcs');
     Route::post  ('/finance/supply/access',                 [\App\Http\Controllers\SupplyFinanceController::class, 'storeAccess'])    ->name('finance.supply.access.store');
     Route::delete('/finance/supply/access/{user}',          [\App\Http\Controllers\SupplyFinanceController::class, 'destroyAccess'])  ->whereNumber('user')->name('finance.supply.access.destroy');
     // ── Playbook (Problem & Solution) — CEO + Marketing-OIC + Marketing ──
