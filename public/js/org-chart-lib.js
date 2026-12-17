@@ -462,8 +462,9 @@
      * Whether a box can make or join a team. Spec 419b: only a box of the team level (a box with no level, even one whose
      * person's role is on the team level, is not offered it), in no team and with no team below it (teams don't nest).
      */
-    function canMakeTeam(org, boxes, id) {
-        if (!org || metaOf(org, id).level !== org.team_level) return false;
+    function canMakeTeam(org, boxes, id, roles) {
+        // Spec 419b-2 B1: a box with no level of its own goes by its person's role's level (as the co-leader rule).
+        if (!org || !onTeamLevel(org, boxes, id, roles)) return false;
         return teamOf(org, boxes, id) === null && ![...descendantsOf(boxes, id)].some((below) => leadOf(org, below) !== null);
     }
 
@@ -609,6 +610,8 @@
             : boss ? 'the boxes under it move up to ' + boss.title : 'the boxes under it become not connected';
         const first = person && under ? person + '; ' + under + '.' : person ? person + '.' : under ? under[0].toUpperCase() + under.slice(1) + '.' : '';
         const lines = first ? [first] : [];
+        // Spec 419b-2 B7: with "Page access follows the org chart" on, the person loses what the box gave.
+        if (person && org && org.page_access_by_chart === true) lines.push(h.name + ' loses the pages this box gave.');
         const team = heldTeam(org, boxes, id);
         if (team) {
             lines.push(team.leaders.some((leader) => leader !== id && boxes.some((b) => b.id === leader))
@@ -822,7 +825,7 @@
      * a team, a box on the team level joins it as co-leader (refused at 2 leaders), any other box becomes a member (refused
      * at 6); on any other box it goes under it. Answer {action: 'coleader' | 'member' | 'under' | null (no drop), label}.
      */
-    function boxDrop(org, boxes, target, people, dragged, roles) {
+    function boxDrop(org, boxes, target, people, dragged, roles, canTeam) {
         const nothing = {action: null, label: 'Drop on a box to put it under it'};
         if (target === null || target === undefined) return nothing;
         const box = boxes.find((b) => b.id === target);
@@ -832,6 +835,8 @@
         const team = teamList(org, boxes).find((t) => t.box_id === lead) || {name: '', leaders: [lead]};
         const moving = dragged === null || dragged === undefined ? null : boxes.find((b) => b.id === dragged);
         if (moving && onTeamLevel(org, boxes, moving.id, roles) && !team.leaders.includes(moving.id)) {
+            // Spec 419b-2 B2: no co-leader drop for someone who may not change these teams (the server's refusal).
+            if (canTeam === false) return {action: null, label: TEAM_RIGHTS};
             if (team.leaders.length >= MAX_LEADERS) return {action: null, label: leadersFull(team.name)};
             return {action: 'coleader', label: 'Drop to make ' + firstName(moving, people) + ' a co-leader of ' + team.name};
         }
@@ -847,6 +852,8 @@
     const boxDropLabel = (org, boxes, target, people, dragged, roles) => boxDrop(org, boxes, target, people, dragged, roles).label;
 
     const MAX_LEADERS = 2;
+    /** Spec 419b-2 B2: the server's refusal of a team change by someone without team rights (OrgChartStore::TEAM_RIGHTS). */
+    const TEAM_RIGHTS = "Only the CEO, Owner or the branch's editor can change teams.";
     /** The server's refusal of a third leader (OrgChart::leadersFull). */
     const leadersFull = (name) => name + ' already has ' + MAX_LEADERS + ' leaders.';
     /** The first name of the box's person, else the box's title. */
@@ -901,7 +908,7 @@
         NODE_H_HEAD: NODE_H + HEAD_H, HEAD_H, GAP_X, GAP_Y, TEAM_GAP, TEAM_PAD, TEAM_PAD_TOP, TEAM_FOOT, BUS_DROP, MAX_POSITION, LEADERS_TOP,
         hiddenBoxes, hasHeader, chartPlaces, busPath, teamLabel, teamAreas, underCount, levelBadge, initials, AVATAR_COLORS, avatarColor,
         zoomLabel, positionBody, TIDY_QUESTION, collapsedKey, readCollapsed, boxDropLabel, personDrop, peopleRows,
-        onTeamLevel, boxDrop, MAX_LEADERS, leadersFull, firstName, coLeaderQuestion, onLineEnd, unlinkBody,
+        onTeamLevel, boxDrop, MAX_LEADERS, TEAM_RIGHTS, leadersFull, firstName, coLeaderQuestion, onLineEnd, unlinkBody,
         TEAM_COLORS, DEFAULT_COMMISSION, leadOf, teamList, teamOf, teamColor, isLeaderBox, canMakeTeam, joinChoices, teamMembers, commissionLines, moveTeamNote,
         MAX_STAFF, BOX_PAGES, teamPagesLine, isUnconnected, childrenIds, underChoices, personChoices, personMoveHint, boxForm, saveBody, heldTeam,
         removeQuestion, deleteLineQuestion, leaderLabel, memberCount, roleNames, seeAllChanges, HISTORY_KINDS, historyUrl, historyChange, historyTime, lineMiddle,

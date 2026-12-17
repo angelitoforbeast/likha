@@ -683,3 +683,38 @@ test('419b amendment 1: a team with 2 leaders has both leader cards at the top o
     for (const id of ['tl', 'tl0']) assert.ok(inside(atBare[id], empty), id + ' inside');
     assert.equal(empty.count, 0);
 });
+// ---- Amendment 419b-2 ----
+const roles2 = {8: 'Marketing - OIC', 3: 'Marketing Staff 1', 9: 'Marketing Staff 1'};
+const org2 = {...org419b, roles: {'Marketing - OIC': 'team-leader', 'Marketing Staff 1': 'staff'},
+    boxes: {...org419b.boxes, oic: {level: null, team: null}, s1: {level: null, team: null}}};
+const chart2 = [...chart419b, o('oic', 'm2', 8, 'Marketing - OIC 2'), o('kid', 'oic', 9, 'Staff under the OIC')];
+
+test('419b-2 B1: Make team on a box with no level whose person\'s role is on the team level', () => {
+    assert.equal(L.canMakeTeam(org2, chart2, 'oic', roles2), true, 'a no-level OIC box keeps Make team');
+    assert.equal(L.canMakeTeam(org2, chart2, 'oic', {}), false, 'no role known');
+    assert.equal(L.canMakeTeam(org2, chart2, 's1', roles2), false, 'a staff role under a leader (no level): no');
+    const oicInTeam = chart2.map((box) => (box.id === 's1' ? {...box, user_id: 8} : box)).filter((box) => box.id !== 'oic' && box.id !== 'kid');
+    assert.equal(L.canMakeTeam(org2, oicInTeam, 's1', roles2), false, 'still hidden inside a team');
+    const teamBelow = {...org2, boxes: {...org2.boxes, kid: {level: 'team-leader', team: {name: 'Below', pages: []}}}};
+    assert.equal(L.canMakeTeam(teamBelow, chart2, 'oic', roles2), false, 'a team below it');
+    assert.equal(L.canMakeTeam(org419b, chart419b, 'tl0'), true, 'a box of the team level, as before');
+});
+
+test('419b-2 B2: no co-leader drop for someone who may not change teams', () => {
+    assert.deepEqual(L.boxDrop(org419b, chart419b, 'tl', people419b, 'tl0', {}, false), {action: null, label: L.TEAM_RIGHTS});
+    assert.equal(L.TEAM_RIGHTS, "Only the CEO, Owner or the branch's editor can change teams.");
+    assert.equal(L.boxDrop(org419b, chart419b, 'tl', people419b, 'tl0', {}, true).action, 'coleader');
+    const plain = [...chart419b, o('plain', null, null, 'Helper')];
+    assert.equal(L.boxDrop(org419b, plain, 'tl', people419b, 'plain', {}, false).action, 'member', 'a member drop is a plain move');
+});
+
+test('419b-2 B7: the remove confirm says the person loses the pages when page access follows the chart', () => {
+    const people = {21: 'Mia Cruz'};
+    const withMia = chart417.map((box) => (box.id === 'a1' ? {...box, user_id: 21} : box));
+    const on = {...org417, page_access_by_chart: true};
+    assert.equal(L.removeQuestion(on, withMia, 'a1', people).text,
+        'Mia Cruz goes back to People not on the chart; the boxes under it move up to A. Mia Cruz loses the pages this box gave.');
+    assert.equal(L.removeQuestion({...org417, page_access_by_chart: false}, withMia, 'a1', people).text,
+        'Mia Cruz goes back to People not on the chart; the boxes under it move up to A.', 'switch off');
+    assert.equal(L.removeQuestion(on, chart417, 'a1', people).text, 'The boxes under it move up to A.', 'a vacant box');
+});

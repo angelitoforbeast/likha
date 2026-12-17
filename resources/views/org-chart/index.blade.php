@@ -444,6 +444,8 @@
     const canBox = (id) => L.inScope(rights.boxes, rights.below, boxes(), id);
     const canOrg = (id) => org !== null && L.inScope(rights.org, rights.below, boxes(), id);
     const canAdd = (parent) => L.canAddUnder(rights, boxes(), parent);
+    // Spec 419b-2 B2: a co-leader drop is a team change: the dragged box and the team's first box in the person's reach.
+    const canTeam = (id, target) => { const lead = org === null ? null : L.leadOf(org, target); return lead !== null && canOrg(id) && canOrg(lead); };
     const teamName = (lead) => (L.teamList(org, boxes()).find((t) => t.box_id === lead) || {name: ''}).name;
     const nodeOf = (id) => world.querySelector('.oc-node[data-id="' + id + '"]');
     // Spec 419b: a new member box's title: the name of the level under its Team Leader's ("Marketing Staff"), else "Staff".
@@ -488,7 +490,7 @@
             band = el('div', {class: 'oc-band', 'data-team': '', style: 'background:' + (color ? color.band : '#0d9488'), title: L.teamPagesLine(team) || null}, [
                 el('span', {class: 'oc-team-name', text: held.name}), team ? el('span', {class: 'oc-band-pages', text: pagesShort(team)}) : null]);
         } else if (L.hasHeader(org, box.id)) {
-            const makeTeam = canOrg(box.id) && L.canMakeTeam(org, boxes(), box.id);
+            const makeTeam = canOrg(box.id) && L.canMakeTeam(org, boxes(), box.id, personRoles);
             band = el('div', {class: 'oc-band none'}, [el('p', {class: 'oc-noteam', text: 'No team yet'}),
                 makeTeam ? el('button', {type: 'button', class: 'oc-make', 'data-make-team': box.id, onclick: () => leave(() => openTeam(box.id, 'make'))}, 'Make team') : null]);
         }
@@ -676,7 +678,7 @@
             drag.x = w.x - drag.dx; drag.y = w.y - drag.dy; drag.pointer = w;
             drag.node.style.transform = `translate(${drag.x}px, ${drag.y}px)`;
             const target = dropOn(drag);
-            const what = L.boxDrop(org, boxes(), target, people, drag.id, personRoles);
+            const what = L.boxDrop(org, boxes(), target, people, drag.id, personRoles, canTeam(drag.id, target));
             showDrop(target, what.label, drag.x, drag.y + hOf(drag.id) + 14);
             drawLines();
         } else if (drag.kind === 'line') {
@@ -719,7 +721,7 @@
             // Spec 419b: dropped on a box: ask to put it under that box. Anywhere else: it stays where it was dropped.
             // Spec 419b amendment 1: on a Team Leader box: co-leader or member (a full team: no drop).
             if (target !== null) {
-                const what = L.boxDrop(org, boxes(), target, people, d.id, personRoles);
+                const what = L.boxDrop(org, boxes(), target, people, d.id, personRoles, canTeam(d.id, target));
                 snapBack(d);
                 if (what.action === null) return;
                 return what.action === 'coleader' ? askCoLeader(d.id, target) : askMove(d.id, target);
@@ -734,7 +736,7 @@
             const hit = document.elementFromPoint(ev.clientX, ev.clientY), node = hit && hit.closest('.oc-node');
             const target = node ? node.dataset.id : null;
             if (target !== null && L.canMoveUnder(boxes(), target, d.from) && canBox(target) && canAdd(d.from)) {
-                const what = L.boxDrop(org, boxes(), d.from, people, target, personRoles);
+                const what = L.boxDrop(org, boxes(), d.from, people, target, personRoles, canTeam(target, d.from));
                 if (what.action === null) return;
                 if (what.action === 'coleader') askCoLeader(target, d.from); else askMove(target, d.from);
             }
@@ -1208,7 +1210,7 @@
                 const rows = [];
                 if (held === null) {
                     rows.push(el('p', {class: 'oc-text', text: 'This box can lead a team. Members are the boxes under it (up to 6).'}));
-                    if (organize && L.canMakeTeam(org, boxes(), id)) {
+                    if (organize && L.canMakeTeam(org, boxes(), id, personRoles)) {
                         const joinable = L.joinChoices(org, boxes(), id);
                         rows.push(el('div', {class: 'oc-btns'}, [
                             button('primary', 'Make team', () => leave(() => openTeam(id, 'make')), {'data-make-team': id}),

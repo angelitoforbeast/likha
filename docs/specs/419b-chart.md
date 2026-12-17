@@ -104,3 +104,17 @@ fallback.
 - The top dot and the end of a box's line start the box drag.
 - Team colours: one list shared with the bot, starting with the mockup's teal (see the contract).
 - Tests: tests/Feature/Chart419b/CoLeaderDropTest.php and tests/js/org-chart.test.cjs (amendment 1).
+## Amendment 419b-2 (review decisions, 2026-12-18)
+
+- B1: Make team also shows on a box with no level whose person's role is on the team level. It stays hidden inside a
+  team, with a team below the box, and on staff boxes.
+- B2: a co-leader drop by someone without team rights (an Admin, or a box outside the branch) is refused with 403:
+  "Only the CEO, Owner or the branch's editor can change teams." The page offers no co-leader drop to them.
+- B3: the saved places live in their own app_settings row, `company.<co>.org_chart.layout`, outside the chart's org
+  part. A first drag never makes an org part. The answers still give `org.layout`.
+- B4: the places don't count toward the chart's 60,000 bytes. A chart can have at most 500 places (one per box); more
+  in one PUT is refused with 422.
+- B7: with "Page access follows the org chart" on, the remove confirm of a filled box adds "<name> loses the pages this
+  box gave."
+- Tests: tests/Feature/Chart419b/LayoutStorageTest.php, CoLeaderDropTest B2, FreePlacementTest, and
+  tests/js/org-chart.test.cjs (419b-2).

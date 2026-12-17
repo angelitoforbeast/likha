@@ -34,7 +34,7 @@ final class CoLeaderDropTest extends Chart419bTestCase
         $this->assertNotNull($r->json('chart'));
         $this->assertSame($m1, $this->boxRow($tl2)['parent_id'], 'beside the first leader: under its boss');
         $this->assertSame(['with' => $lead], $this->stored()['org']['boxes'][$tl2]['team']);
-        $this->assertArrayNotHasKey($tl2, $this->stored()['org']['layout'] ?? [], 'its saved place goes');
+        $this->assertArrayNotHasKey($tl2, $this->storedLayout() ?? [], 'its saved place goes');
 
         $rows = DB::table('org_change_logs')->where('action', 'team_joined')->get();
         $this->assertCount(1, $rows);
@@ -125,13 +125,34 @@ final class CoLeaderDropTest extends Chart419bTestCase
         $this->refusal($this->drop($oic, $outside, $lead), 403, 'forbidden');
     }
 
+    public function test_S_419b_B2_an_admin_gets_a_readable_refusal_for_a_co_leader_drop_and_may_still_add_members(): void
+    {
+        [$ceo, , , $m2, $lead] = $this->mockChart();
+        $admin = $this->person('likha', 'Admin', name: 'Ada Admin');
+        $tl2 = $this->box($ceo, 'Team Leader', $m2);
+        $before = [$this->ver(), $this->stored()];
+        $r = $this->refusal($this->drop($admin, $tl2, $lead), 403, 'forbidden');
+        $this->assertSame("Only the CEO, Owner or the branch's editor can change teams.", $r['message']);
+        $this->assertSame(\App\Support\OrgChart\OrgChartStore::TEAM_RIGHTS, $r['message']);
+        $this->assertSame($before, [$this->ver(), $this->stored()], 'nothing saved');
+        // The web page gives the same words.
+        $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
+        $web = $this->actingAs($admin)->patchJson("/org-chart/boxes/{$tl2}", ['save' => true, 'parent_id' => $lead, 'version' => $this->ver()]);
+        $web->assertStatus(403);
+        $this->assertSame(\App\Support\OrgChart\OrgChartStore::TEAM_RIGHTS, $web->json('message'));
+        // A member drop is a plain move.
+        $plain = $this->box($ceo, 'Helper');
+        $this->drop($admin, $plain, $lead)->assertOk();
+        $this->assertSame($lead, $this->boxRow($plain)['parent_id']);
+    }
+
     public function test_S_419b_A2_delete_line_with_position_keeps_the_box_where_it_is(): void
     {
         [$ceo, , , , $lead, $s1, $s2] = $this->mockChart();
         DB::table('org_change_logs')->delete();
         $r = $this->drop($ceo, $s1, null, ['position' => ['x' => 120.4, 'y' => -33.6]])->assertOk();
         $this->assertNull($this->boxRow($s1)['parent_id']);
-        $this->assertSame(['x' => 120, 'y' => -34], $this->stored()['org']['layout'][$s1]);
+        $this->assertSame(['x' => 120, 'y' => -34], $this->storedLayout()[$s1]);
         $this->assertSame(['x' => 120, 'y' => -34], $r->json('org.layout.' . $s1));
         $this->assertSame(['line_deleted'], DB::table('org_change_logs')->pluck('action')->all());
 
@@ -141,7 +162,7 @@ final class CoLeaderDropTest extends Chart419bTestCase
         $this->refusal($this->w($ceo, 'PATCH', "chart/boxes/{$s2}", ['save' => true, 'position' => ['x' => 1, 'y' => 2]]), 422, 'invalid');
         $this->assertSame($lead, $this->boxRow($s2)['parent_id']);
         $this->drop($ceo, $s2, null)->assertOk();
-        $this->assertArrayNotHasKey($s2, $this->stored()['org']['layout']);
+        $this->assertArrayNotHasKey($s2, $this->storedLayout());
         $this->assertSame(['x' => 100000, 'y' => 5], $this->drop($ceo, $s2, null, ['position' => ['x' => 1e9, 'y' => 5]])->assertOk()->json('org.layout.' . $s2), 'clamped; an unlinked box gets its place');
     }
 }

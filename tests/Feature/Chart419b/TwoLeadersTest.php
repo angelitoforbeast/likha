@@ -41,6 +41,6 @@ final class TwoLeadersTest extends Chart419bTestCase
         // Both buttons in one row whenever Make team is offered; Join says why it can't be used when there is no team.
         $this->assertStringContainsString("button('secondary', 'Join an existing team'", $m[1]);
         $this->assertStringContainsString("'No team to join yet.'", $m[1]);
-        $this->assertStringContainsString('L.canMakeTeam(org, boxes(), id)', $m[1]);
+        $this->assertStringContainsString('L.canMakeTeam(org, boxes(), id, personRoles)', $m[1]);
     }
 }

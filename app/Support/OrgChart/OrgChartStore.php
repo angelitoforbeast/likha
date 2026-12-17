@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Spec 379 S-379.D: one org chart per company, in two app_settings rows (no new table):
  * - `company.<slug>.org_chart`: the JSON {v:1, boxes, adds};
- * - `company.<slug>.org_chart_version`: an integer, +1 on every change.
+ * - `company.<slug>.org_chart_version`: an integer, +1 on every change;
+ * - `company.<slug>.org_chart.layout` (spec 419b-2): the saved places of dragged boxes, beside the chart.
  * Every change runs in one transaction that locks the version row (SELECT … FOR UPDATE), reads the chart again inside
  * the lock, refuses a stale `version` (409 `stale_chart` with the current chart), applies one change and saves. The
  * site page and the bot's API both write through here, so neither overwrites the other silently.
@@ -37,12 +38,21 @@ final class OrgChartStore
         return 'company.' . $co . '.org_chart_version';
     }
 
+    /**
+     * Spec 419b-2 B3: the saved places (a JSON object {box id: {x, y}}), in their own row beside the chart: never in the
+     * org part, never counted in MAX_BYTES. Written under the chart's lock with the chart's version.
+     */
+    public static function layoutKey(string $co): string
+    {
+        return 'company.' . $co . '.org_chart.layout';
+    }
+
     /** @return array{0: ?OrgChart, 1: int} the chart (null: can't be read) and its version */
     public static function read(string $co): array
     {
-        $rows = DB::table('app_settings')->whereIn('key', [self::chartKey($co), self::versionKey($co)])->pluck('value', 'key');
+        $rows = DB::table('app_settings')->whereIn('key', [self::chartKey($co), self::versionKey($co), self::layoutKey($co)])->pluck('value', 'key');
 
-        return [OrgChart::fromStored($rows[self::chartKey($co)] ?? null), (int) ($rows[self::versionKey($co)] ?? 0)];
+        return [OrgChart::fromStored($rows[self::chartKey($co)] ?? null)?->withStoredLayout($rows[self::layoutKey($co)] ?? null), (int) ($rows[self::versionKey($co)] ?? 0)];
     }
 
     /** The chart as the API gives it: {v, version, boxes}. */
@@ -216,6 +226,7 @@ final class OrgChartStore
         return $i === null ? null : ($c->org()['levels'][$i + 1]['id'] ?? null);
     }
 
+    public const LAYOUT_FULL = 'Send at most 500 places at a time: a chart has at most 500 boxes.';
     public const LAYOUT_SHAPE = 'Send positions as {"<box id>": {"x": number, "y": number} or null}, or reset: true.';
 
     /**
@@ -233,6 +244,8 @@ final class OrgChartStore
         if (!$reset) {
             $positions = $body['positions'] ?? null;
             if (!is_array($positions) || $positions === [] || array_is_list($positions)) throw IdentityError::invalid(self::LAYOUT_SHAPE);
+            // Spec 419b-2 B4: at most one place per box a chart can hold.
+            if (count($positions) > OrgChart::MAX_LAYOUT) throw IdentityError::invalid(self::LAYOUT_FULL);
             foreach ($positions as $id => $p) $clean[(string) $id] = $p === null ? null : self::position($p, self::LAYOUT_SHAPE);
         }
 
@@ -383,8 +396,13 @@ final class OrgChartStore
     private static function coLeader(OrgChart $c, string $box, string $lead, ChartEditor $editor): OrgChart
     {
         if (in_array($box, $c->leadersOf($lead), true)) return $c;
-        $editor->organize($c, $box);
-        $editor->organize($c, $lead);
+        // Spec 419b-2 B2: someone without team rights (an Admin, or outside the branch) hears why, not a bare 403.
+        try {
+            $editor->organize($c, $box);
+            $editor->organize($c, $lead);
+        } catch (IdentityError $e) {
+            throw $e->errorCode === 'forbidden' ? new IdentityError('forbidden', self::TEAM_RIGHTS) : $e;
+        }
         $up = $c->box($lead)['parent_id'];
         $editor->parent($c, $up);
         $next = $c->reparent($box, $up)->setTeam($box, ['join' => $lead], []);
@@ -396,6 +414,9 @@ final class OrgChartStore
 
         return TeamRoster::capped($c, $next, $box);
     }
+
+    /** Spec 419b-2 B2: the refusal of a team change (a co-leader drop) by someone without team rights. */
+    public const TEAM_RIGHTS = "Only the CEO, Owner or the branch's editor can change teams.";
 
     /** Spec 419b amendment 1: the box's own level, else its (active) person's role's, is the team level. */
     private static function onTeamLevel(OrgChart $c, string $box): bool
@@ -746,16 +767,25 @@ final class OrgChartStore
                 DB::table('app_settings')->insertOrIgnore(['key' => self::versionKey($co), 'value' => '0', 'created_at' => now(), 'updated_at' => now()]);
                 $version = (int) DB::table('app_settings')->where('key', self::versionKey($co))->lockForUpdate()->value('value');
                 $stored = DB::table('app_settings')->where('key', self::chartKey($co))->value('value');
-                $chart = OrgChart::fromStored($stored);
+                $chart = OrgChart::fromStored($stored)?->withStoredLayout(DB::table('app_settings')->where('key', self::layoutKey($co))->value('value'));
                 if ($chart === null) throw new IdentityError('chart_unreadable');
                 if (!$anyVersion && $version !== $expected) throw new IdentityError('stale_chart', null, ['chart' => self::view($chart, $version)]);
 
                 $next = $change($chart);
-                if ($next->toArray() === $chart->toArray()) return [$chart, $version];
+                $sameChart = $next->toArray() === $chart->toArray();
+                $samePlaces = $next->layout() === $chart->layout();
+                if ($sameChart && $samePlaces) return [$chart, $version];
 
                 $version++;
-                DB::table('app_settings')->updateOrInsert(['key' => self::chartKey($co)],
-                    ['value' => OrgChart::encode($next->toArray()), 'updated_at' => now()]);
+                if (!$sameChart) {
+                    DB::table('app_settings')->updateOrInsert(['key' => self::chartKey($co)],
+                        ['value' => OrgChart::encode($next->toArray()), 'updated_at' => now()]);
+                }
+                if (!$samePlaces) {
+                    $places = $next->layoutJson();
+                    if ($places === null) DB::table('app_settings')->where('key', self::layoutKey($co))->delete();
+                    else DB::table('app_settings')->updateOrInsert(['key' => self::layoutKey($co)], ['value' => $places, 'updated_at' => now()]);
+                }
                 DB::table('app_settings')->where('key', self::versionKey($co))->update(['value' => (string) $version, 'updated_at' => now()]);
                 // Spec 419 amendment 3: one history row per thing that changed, in the same transaction.
                 ChartLog::diff($co, $chart, $next);

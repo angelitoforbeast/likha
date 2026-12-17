@@ -57,7 +57,11 @@ final class OrgChart
      * @param  array<string, array{id: string, title: string, parent_id: ?string, user_id: ?int}>  $boxes  by id, in order
      * @param  list<string>  $adds
      */
-    private function __construct(private array $boxes, private array $adds, private ?string $lastAdded = null, private ?array $org = null) {}
+    /**
+     * Spec 419b-2 B3: `$layout`, the saved places, is kept beside the chart, not in it: it is stored in its own row
+     * (OrgChartStore::layoutKey), never counts toward MAX_BYTES and never makes an org part.
+     */
+    private function __construct(private array $boxes, private array $adds, private ?string $lastAdded = null, private ?array $org = null, private array $layout = []) {}
 
     public static function empty(): self
     {
@@ -133,7 +137,7 @@ final class OrgChart
     {
         if (!is_string($key) || preg_match(self::KEY, $key) !== 1) throw new ChartRefused(self::BAD_KEY);
         $title = self::title($title);
-        if (in_array($key, $this->adds, true)) return new self($this->boxes, $this->adds, null, $this->org); // a double submit
+        if (in_array($key, $this->adds, true)) return new self($this->boxes, $this->adds, null, $this->org, $this->layout); // a double submit
         if ($parentId !== null && !isset($this->boxes[$parentId])) throw new ChartRefused(self::NO_PARENT);
         if (count($this->boxes) >= self::MAX_BOXES) throw new ChartRefused(self::FULL);
         do {
@@ -141,7 +145,7 @@ final class OrgChart
         } while (isset($this->boxes[$id]));
         $boxes = $this->boxes + [$id => ['id' => $id, 'title' => $title, 'parent_id' => $parentId, 'user_id' => null]];
 
-        return (new self($boxes, array_slice([...$this->adds, $key], -self::MAX_ADDS), $id, $this->org))->checked();
+        return (new self($boxes, array_slice([...$this->adds, $key], -self::MAX_ADDS), $id, $this->org, $this->layout))->checked();
     }
 
     public function rename(string $id, mixed $title): self
@@ -149,7 +153,7 @@ final class OrgChart
         $boxes = $this->boxes;
         $boxes[$this->existing($id)]['title'] = self::title($title);
 
-        return (new self($boxes, $this->adds, null, $this->org))->checked();
+        return (new self($boxes, $this->adds, null, $this->org, $this->layout))->checked();
     }
 
     /** Moves a box (and everything under it) under another box, or under the company with null. */
@@ -162,13 +166,10 @@ final class OrgChart
         $boxes = $this->boxes;
         $boxes[$id]['parent_id'] = $parentId;
         // Spec 419b: a box put under another box goes into the automatic layout under its new boss (its saved place goes).
-        $org = $this->org;
-        if (isset($org['layout'][$id])) {
-            unset($org['layout'][$id]);
-            if ($org['layout'] === []) unset($org['layout']);
-        }
+        $layout = $this->layout;
+        unset($layout[$id]);
 
-        return (new self($boxes, $this->adds, null, $org))->checked();
+        return (new self($boxes, $this->adds, null, $this->org, $layout))->checked();
     }
 
     /** Puts a person in a vacant box. The same person in the same box again changes nothing. */
@@ -182,7 +183,7 @@ final class OrgChart
         $boxes = $this->boxes;
         $boxes[$id]['user_id'] = $userId;
 
-        return (new self($boxes, $this->adds, null, $this->org))->checked();
+        return (new self($boxes, $this->adds, null, $this->org, $this->layout))->checked();
     }
 
     /** Moves a person from their box to a vacant box in one step. */
@@ -197,7 +198,7 @@ final class OrgChart
         $boxes[$from['id']]['user_id'] = null;
         $boxes[$toId]['user_id'] = $userId;
 
-        return (new self($boxes, $this->adds, null, $this->org))->checked();
+        return (new self($boxes, $this->adds, null, $this->org, $this->layout))->checked();
     }
 
     /** Takes the person out of the box; the box stays, vacant. */
@@ -208,7 +209,7 @@ final class OrgChart
         $boxes = $this->boxes;
         $boxes[$id]['user_id'] = null;
 
-        return (new self($boxes, $this->adds, null, $this->org))->checked();
+        return (new self($boxes, $this->adds, null, $this->org, $this->layout))->checked();
     }
 
     /**
@@ -244,7 +245,7 @@ final class OrgChart
             if ($b['parent_id'] === $id) $boxes[$bid]['parent_id'] = $parent;
         }
 
-        return (new self($boxes, $chart->adds, null, $org))->checked();
+        return (new self($boxes, $chart->adds, null, $org, $chart->layout))->checked();
     }
 
     /** @return list<string> the ids of the boxes directly under this one, in chart order */
@@ -261,7 +262,7 @@ final class OrgChart
     /** The same boxes with no add keys (an import starts its own list). */
     public function withoutAdds(): self
     {
-        return (new self($this->boxes, [], null, $this->org))->checked();
+        return (new self($this->boxes, [], null, $this->org, $this->layout))->checked();
     }
 
     private function existing(string $id): string
@@ -287,6 +288,7 @@ final class OrgChart
     {
         $checked = self::parse($this->toArray());
         $checked->lastAdded = $this->lastAdded;
+        $checked->layout = array_intersect_key($this->layout, $checked->boxes); // a removed box's place goes with it
         if (strlen(self::encode($checked->toArray())) > self::MAX_BYTES) throw new ChartTooLarge(self::TOO_LARGE);
 
         return $checked;
@@ -644,38 +646,66 @@ final class OrgChart
     public const MAX_POSITION = 100000;
     public const LAYOUT_BOX = 'This box is no longer in the chart. Reload.';
 
+    /** Spec 419b-2 B4: the most saved places: one per box a chart can hold. */
+    public const MAX_LAYOUT = self::MAX_BOXES;
+
     /** @return array<string, array{x: int, y: int}> box id => its saved place (boxes with none are laid out automatically) */
     public function layout(): array
     {
         $out = [];
-        foreach ($this->org['layout'] ?? [] as $id => $p) $out[(string) $id] = $p;
+        foreach ($this->layout as $id => $p) $out[(string) $id] = $p;
 
         return $out;
     }
 
     /**
-     * The saved places replaced by $layout (box id => {x, y}, integers). Every box must be in the chart; none: no layout
-     * key at all (a chart that never had one stays exactly as it was).
+     * The saved places replaced by $layout (box id => {x, y}, integers within MAX_POSITION). Every box must be in the
+     * chart. Spec 419b-2: the chart itself (and its org part) is unchanged.
      *
      * @param  array<string, array{x: int, y: int}>  $layout
      */
     public function setLayout(array $layout): self
     {
-        foreach (array_keys($layout) as $id) {
+        $out = [];
+        foreach ($layout as $id => $p) {
             if (!isset($this->boxes[(string) $id])) throw new ChartRefused(self::LAYOUT_BOX);
+            $out[(string) $id] = ['x' => (int) $p['x'], 'y' => (int) $p['y']];
         }
-        if ($this->org === null && $layout === []) return $this;
-        $org = $this->org();
-        if ($layout === []) unset($org['layout']);
-        else $org['layout'] = $layout;
+        $next = new self($this->boxes, $this->adds, null, $this->org, $out);
 
-        return $this->withOrgPart($org);
+        return $next;
+    }
+
+    /**
+     * Spec 419b-2 B3/B5: the stored places row read entry by entry: an entry that is not {x, y} integers within
+     * MAX_POSITION, or of a box no longer in the chart, is left out; at most MAX_LAYOUT.
+     */
+    public function withStoredLayout(?string $json): self
+    {
+        $raw = $json === null ? null : json_decode($json, true, 4);
+        $out = [];
+        if (is_array($raw) && !array_is_list($raw)) {
+            foreach ($raw as $id => $p) {
+                if (count($out) >= self::MAX_LAYOUT) break;
+                if (!isset($this->boxes[(string) $id]) || !is_array($p) || !is_int($p['x'] ?? null) || !is_int($p['y'] ?? null)
+                    || abs($p['x']) > self::MAX_POSITION || abs($p['y']) > self::MAX_POSITION) continue;
+                $out[(string) $id] = ['x' => $p['x'], 'y' => $p['y']];
+            }
+        }
+
+        return new self($this->boxes, $this->adds, $this->lastAdded, $this->org, $out);
+    }
+
+    /** The stored places row: a JSON object, or null for none. */
+    public function layoutJson(): ?string
+    {
+        return $this->layout === [] ? null : self::encode($this->layout);
     }
 
     /** The whole org part replaced: the stored org, validated with the boxes. */
     private function withOrgPart(array $org): self
     {
-        return (new self($this->boxes, $this->adds, null, $org))->checked();
+        return (new self($this->boxes, $this->adds, null, $org, $this->layout))->checked();
     }
 
     /**
@@ -1055,17 +1085,7 @@ final class OrgChart
             $outHeld[(string) $key] = $box;
         }
 
-        $out = ['levels' => $outLevels, 'team_level' => $teamLevel, 'roles' => $outRoles, 'boxes' => $outBoxes, 'held' => $outHeld];
-        // Spec 419b: the saved places {box id: {x, y}} (integers within MAX_POSITION). A place of a box no longer in the
-        // chart goes with the box; an empty layout is not kept.
-        $layout = $raw['layout'] ?? [];
-        if (!is_array($layout) || ($layout !== [] && array_is_list($layout))) throw $broken;
-        foreach ($layout as $id => $p) {
-            if (!is_array($p) || array_keys($p) !== ['x', 'y'] || !is_int($p['x']) || !is_int($p['y'])
-                || abs($p['x']) > self::MAX_POSITION || abs($p['y']) > self::MAX_POSITION) throw $broken;
-            if (isset($boxes[(string) $id])) $out['layout'][(string) $id] = ['x' => $p['x'], 'y' => $p['y']];
-        }
-
-        return $out;
+        // Spec 419b-2 B3: the saved places are not in the org part (a `layout` key here, never live, is left out).
+        return ['levels' => $outLevels, 'team_level' => $teamLevel, 'roles' => $outRoles, 'boxes' => $outBoxes, 'held' => $outHeld];
     }
 }

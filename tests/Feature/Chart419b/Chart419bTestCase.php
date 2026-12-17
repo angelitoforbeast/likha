@@ -40,6 +40,14 @@ abstract class Chart419bTestCase extends Org389TestCase
         return $this->stored()['org']['boxes'][$id]['level'] ?? null;
     }
 
+    /** Spec 419b-2 B3: the saved places, in their own row (null: none saved). */
+    protected function storedLayout(string $co = 'likha'): ?array
+    {
+        $v = \Illuminate\Support\Facades\DB::table('app_settings')->where('key', "company.{$co}.org_chart.layout")->value('value');
+
+        return $v === null ? null : json_decode((string) $v, true);
+    }
+
     protected function layout(\App\Models\User $actor, array $body): \Illuminate\Testing\TestResponse
     {
         return $this->w($actor, 'PUT', 'chart/layout', $body);
