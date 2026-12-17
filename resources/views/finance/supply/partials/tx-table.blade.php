@@ -12,8 +12,8 @@
   $num = fn ($v) => \App\Services\SupplyFinance\SupplyLines::number($v === null ? null : (float) $v);
   $showSupplier = $showSupplier ?? true;
   $cols = $showSupplier
-      ? 'xl:grid-cols-[6.25rem_minmax(0,2.2fr)_minmax(0,1.3fr)_4.5rem_4.5rem_4.5rem_6.5rem_7.5rem_minmax(6.5rem,0.8fr)_minmax(8.5rem,1fr)]'
-      : 'xl:grid-cols-[6.25rem_minmax(0,2.6fr)_4.5rem_4.5rem_4.5rem_6.5rem_7.5rem_minmax(6.5rem,0.8fr)_minmax(8.5rem,1fr)]';
+      ? 'xl:grid-cols-[6.25rem_minmax(0,1.8fr)_minmax(9rem,1.4fr)_4rem_4rem_4.5rem_6.5rem_7.5rem_minmax(6.5rem,0.7fr)_minmax(8.5rem,0.8fr)]'
+      : 'xl:grid-cols-[6.25rem_minmax(0,2.6fr)_4rem_4rem_4.5rem_6.5rem_7.5rem_minmax(6.5rem,0.7fr)_minmax(8.5rem,0.8fr)]';
   $chips = ['all' => 'All', 'orders' => 'Orders', 'payments' => 'Payments', 'uncounted' => 'Not counted'];
   $statusPill = [
     'ordered'   => 'bg-gray-100 text-gray-700',
