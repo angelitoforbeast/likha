@@ -94,6 +94,8 @@ final class OrgChartStore
         // level (drawn "Not connected"; with the switch on they see no pages).
         $out['roles_see_all'] = RolePageAccess::view($co);
         $out['unconnected'] = self::unconnected($chart);
+        // Spec 419b: where boxes were dragged on the canvas ({} : every box laid out automatically).
+        $out['layout'] = (object) $chart->layout();
 
         return $out;
     }
@@ -169,17 +171,97 @@ final class OrgChartStore
 
     // ---- the changes (each one write). Each returns [the chart, its version]; the editor's checks run in the lock ----
 
-    /** @return array{0: OrgChart, 1: int} */
+    /**
+     * POST boxes. Spec 419b: the new box gets the level right below its parent's level (none at the top, under a box
+     * with no level, or under the last level), and an optional `user_id` puts a person in it in the same write (as Fill:
+     * an active person of the company; someone in another box moves here, their box stays, vacant).
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
     public static function add(string $co, array $body, ChartEditor $editor): array
     {
         $parent = self::parentId($body['parent_id'] ?? null);
+        $withPerson = ($body['user_id'] ?? null) !== null;
 
-        return self::change($co, $body, function (OrgChart $c) use ($body, $parent, $editor) {
+        return self::change($co, $body, function (OrgChart $c) use ($co, $body, $parent, $editor, $withPerson) {
             $editor->parent($c, $parent);
+            $person = $withPerson ? self::eligible($co, $body['user_id']) : null;
             $next = $c->addBox($body['title'] ?? null, $parent, $body['add_key'] ?? null);
+            $id = $next->lastAdded();
+            if ($id === null) return $next; // the same add again
+            $level = self::levelBelow($c, $parent);
+            if ($level !== null) $next = $next->setBoxLevel($id, $level);
+            if ($person !== null) {
+                [$pid, $name] = $person;
+                $from = $next->boxOf($pid);
+                if ($from !== null) {
+                    $editor->box($c, (string) $from['id']);
+                    $next = $next->move($pid, $id);
+                } else {
+                    $next = $next->put($id, $pid, $name);
+                }
+            }
 
             // Spec 419: a 7th box under a team is refused.
-            return $next->lastAdded() === null ? $next : TeamRoster::capped($c, $next, (string) $next->lastAdded());
+            return TeamRoster::capped($c, $next, $id);
+        });
+    }
+
+    /** Spec 419b: the level right below $parent's level in the company's list; null when there is none. */
+    private static function levelBelow(OrgChart $c, ?string $parent): ?string
+    {
+        if ($parent === null || !$c->hasOrg()) return null;
+        $i = $c->levelIndex($c->meta($parent)['level']);
+
+        return $i === null ? null : ($c->org()['levels'][$i + 1]['id'] ?? null);
+    }
+
+    public const LAYOUT_SHAPE = 'Send positions as {"<box id>": {"x": number, "y": number} or null}, or reset: true.';
+
+    /**
+     * Spec 419b PUT layout: {positions: {box id: {x, y} | null}} saves where boxes were dragged (null: back to the
+     * automatic layout), or {reset: true} ("Tidy up") clears every saved place the actor may change. Owner, CEO, Admin:
+     * any box; a branch editor: only boxes strictly below their own box (any other: 403, nothing saved). Not logged;
+     * a Tidy up that clears something writes one history row (`layout_reset`).
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    public static function layout(string $co, array $body, ChartEditor $editor): array
+    {
+        $reset = ($body['reset'] ?? false) === true;
+        $clean = [];
+        if (!$reset) {
+            $positions = $body['positions'] ?? null;
+            if (!is_array($positions) || $positions === [] || array_is_list($positions)) throw IdentityError::invalid(self::LAYOUT_SHAPE);
+            $coord = fn (mixed $n) => is_int($n) || (is_float($n) && is_finite($n));
+            $clamp = fn (int|float $n) => (int) max(-OrgChart::MAX_POSITION, min(OrgChart::MAX_POSITION, round($n)));
+            foreach ($positions as $id => $p) {
+                if ($p !== null && (!is_array($p) || array_keys($p) !== ['x', 'y'] && array_keys($p) !== ['y', 'x'] || !$coord($p['x']) || !$coord($p['y']))) {
+                    throw IdentityError::invalid(self::LAYOUT_SHAPE);
+                }
+                $clean[(string) $id] = $p === null ? null : ['x' => $clamp($p['x']), 'y' => $clamp($p['y'])];
+            }
+        }
+
+        return self::change($co, $body, function (OrgChart $c) use ($co, $reset, $clean, $editor) {
+            $mine = $editor->managesBoxes() ? null : $editor->branchBox($c);
+            if (!$editor->managesBoxes() && $mine === null) throw new IdentityError('forbidden');
+            $layout = $c->layout();
+            if ($reset) {
+                $keep = $mine === null ? [] : array_filter($layout, fn ($p, $id) => !in_array($mine, $c->above((string) $id), true), ARRAY_FILTER_USE_BOTH);
+                if ($keep === $layout) return $c;
+                ChartLog::write($co, ChartLog::KIND_CHART, 'layout_reset', null, null, null, null, null, $mine === null ? [] : [$mine]);
+
+                return $c->setLayout($keep);
+            }
+            foreach ($clean as $id => $p) {
+                if ($c->box($id) === null) throw new ChartRefused(OrgChart::LAYOUT_BOX);
+                $editor->box($c, $id);
+                if ($p === null) unset($layout[$id]);
+                else $layout[$id] = $p;
+            }
+
+            return $c->setLayout($layout);
         });
     }
 

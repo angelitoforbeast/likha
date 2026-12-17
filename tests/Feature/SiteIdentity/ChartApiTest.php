@@ -191,7 +191,7 @@ class ChartApiTest extends SiteIdentityTestCase
         $this->api('DELETE', "chart/boxes/{$top}", ['version' => $this->version($ceo)], $ceo)->assertOk();
         $this->assertNull(collect($this->api('GET', 'chart', null, $ceo)->json('chart.boxes'))->firstWhere('id', $under)['parent_id']);
         $this->api('PATCH', "chart/boxes/{$under}", ['user_id' => $ceo->id, 'version' => $this->version($ceo)], $ceo)->assertOk();
-        $this->assertSame('Take Rosa Cruz out of this box first.', $this->assertError($this->api('DELETE', "chart/boxes/{$under}", ['version' => $this->version($ceo)], $ceo), 422, 'chart_refused')['message']);
+        // Spec 419b: a filled box can be removed too; here it stays, to show a person sits in one box only.
         $this->add($ceo, 'Other')->assertOk();
         $j = $this->assertError($this->api('PATCH', 'chart/boxes/' . $this->boxId($ceo, 'Other'), ['user_id' => $ceo->id, 'version' => $this->version($ceo)], $ceo), 422, 'chart_refused');
         $this->assertSame('Rosa Cruz is already in "Under". Use Move instead.', $j['message']);

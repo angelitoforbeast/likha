@@ -122,6 +122,8 @@ final class ChartLog
         }
         foreach ($a->boxes() as $box) {
             if ($b->box($box['id']) !== null) continue;
+            // Spec 419b: a box removed with a person in it: the person is out (back in "People not on the chart"), then the box.
+            if ($box['user_id'] !== null) $row('person_removed', $box['id'], $person($box['user_id']), null, $box['user_id']);
             $row('box_removed', $box['id'], $under($box['parent_id']) . ($box['user_id'] === null ? '' : ', ' . $person($box['user_id'])), null);
         }
 
@@ -218,6 +220,8 @@ final class ChartLog
         'levels_changed' => 'Levels changed', 'role_levels_changed' => 'Roles and levels changed',
         'page_access_on' => 'Page access follows the org chart: on', 'page_access_off' => 'Page access follows the org chart: off',
         'sees_all_changed' => 'Sees all pages changed', 'role_changed' => 'Role changed',
+        // Spec 419b: "Tidy up" (a box dragged to a place of its own is never logged).
+        'layout_reset' => 'Tidied up the layout',
     ];
 
     /** @return array<int, string> id => name */

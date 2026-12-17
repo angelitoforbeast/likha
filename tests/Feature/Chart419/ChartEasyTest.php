@@ -122,8 +122,10 @@ final class ChartEasyTest extends Org389TestCase
         // Remove the top box's child chain root: the manager's boxes go up to the CEO box; a box with no boss: not connected.
         $this->w($ceo, 'DELETE', "chart/boxes/{$mgr}", [])->assertOk();
         $this->assertSame($top, $this->boxOf($s1)['parent_id']);
-        // A filled box is still refused.
-        $this->assertSame('Take Cora CEO out of this box first.', $this->refusal($this->w($ceo, 'DELETE', "chart/boxes/{$top}", []), 422, 'chart_refused')['message']);
+        // Spec 419b: a filled box can be removed too (its person goes back to not on the chart; S1 becomes not connected).
+        $this->w($ceo, 'DELETE', "chart/boxes/{$top}", [])->assertOk();
+        $this->assertNull($this->boxOf($top));
+        $this->assertNull($this->boxOf($s1)['parent_id']);
     }
 
     public function test_S_419_4_page_access_by_role_and_an_unconnected_box_sees_none(): void

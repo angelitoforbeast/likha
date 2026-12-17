@@ -19,8 +19,10 @@ namespace App\Support\OrgChart;
  *
  *     "org": {"levels":[{"id","name"}], "team_level":"<level id>", "roles":{"<role>":"<level id>"},
  *             "boxes":{"<box id>":{"level":"<level id>"|null, "team":{"name","pages":"all"|[page names]}|null}},
- *             "held":{"<page key>":"<box id>"}}
+ *             "held":{"<page key>":"<box id>"}, "layout":{"<box id>":{"x":int,"y":int}}}
  *
+ * - Spec 419b: `layout` (only when a box has one) is where a box was dragged on the canvas; boxes without an entry are
+ *   laid out automatically.
  * - Levels are ordered, highest first. The first level sees every page; a level between it and the team level is a
  *   manager level; the team level's boxes hold teams; the team level and those below see their team.
  * - A team sits only on a box of the team level; teams don't nest; a page (by Company::pageKey) is in one team at most;
@@ -159,8 +161,14 @@ final class OrgChart
         if ($box['parent_id'] === $parentId) return $this;
         $boxes = $this->boxes;
         $boxes[$id]['parent_id'] = $parentId;
+        // Spec 419b: a box put under another box goes into the automatic layout under its new boss (its saved place goes).
+        $org = $this->org;
+        if (isset($org['layout'][$id])) {
+            unset($org['layout'][$id]);
+            if ($org['layout'] === []) unset($org['layout']);
+        }
 
-        return (new self($boxes, $this->adds, null, $this->org))->checked();
+        return (new self($boxes, $this->adds, null, $org))->checked();
     }
 
     /** Puts a person in a vacant box. The same person in the same box again changes nothing. */
@@ -204,7 +212,8 @@ final class OrgChart
     }
 
     /**
-     * Removes a box with no one in it. A box already gone changes nothing.
+     * Removes a box. A box already gone changes nothing. Spec 419b: a box with a person in it can go too; the person is
+     * then in no box ("People not on the chart"), their account and role unchanged. Its saved place goes with it.
      *
      * Spec 419: a box with boxes under it can go too: the boxes directly under it move up to its boss (or become not
      * connected when it had none). A team on it goes first (setTeam null: a team shared with a second Team Leader box goes
@@ -215,7 +224,6 @@ final class OrgChart
     public function remove(string $id, ?string $occupantName = null, array $companyPages = []): self
     {
         if (!isset($this->boxes[$id])) return $this;
-        if ($this->boxes[$id]['user_id'] !== null) throw new ChartRefused('Take ' . ($occupantName ?? 'the person') . ' out of this box first.');
         $chart = $this;
         if (($this->org['boxes'][$id]['team'] ?? null) !== null) $chart = $this->setTeam($id, null, $companyPages);
         $parent = $chart->boxes[$id]['parent_id'];
@@ -625,6 +633,40 @@ final class OrgChart
         return $out;
     }
 
+    // ---- Spec 419b: free placement. A box's saved place on the canvas (its top-left, canvas units) ----
+
+    /** A saved place is within this many canvas units of 0 (clamped when saved). */
+    public const MAX_POSITION = 100000;
+    public const LAYOUT_BOX = 'This box is no longer in the chart. Reload.';
+
+    /** @return array<string, array{x: int, y: int}> box id => its saved place (boxes with none are laid out automatically) */
+    public function layout(): array
+    {
+        $out = [];
+        foreach ($this->org['layout'] ?? [] as $id => $p) $out[(string) $id] = $p;
+
+        return $out;
+    }
+
+    /**
+     * The saved places replaced by $layout (box id => {x, y}, integers). Every box must be in the chart; none: no layout
+     * key at all (a chart that never had one stays exactly as it was).
+     *
+     * @param  array<string, array{x: int, y: int}>  $layout
+     */
+    public function setLayout(array $layout): self
+    {
+        foreach (array_keys($layout) as $id) {
+            if (!isset($this->boxes[(string) $id])) throw new ChartRefused(self::LAYOUT_BOX);
+        }
+        if ($this->org === null && $layout === []) return $this;
+        $org = $this->org();
+        if ($layout === []) unset($org['layout']);
+        else $org['layout'] = $layout;
+
+        return $this->withOrgPart($org);
+    }
+
     /** The whole org part replaced: the stored org, validated with the boxes. */
     private function withOrgPart(array $org): self
     {
@@ -1008,6 +1050,17 @@ final class OrgChart
             $outHeld[(string) $key] = $box;
         }
 
-        return ['levels' => $outLevels, 'team_level' => $teamLevel, 'roles' => $outRoles, 'boxes' => $outBoxes, 'held' => $outHeld];
+        $out = ['levels' => $outLevels, 'team_level' => $teamLevel, 'roles' => $outRoles, 'boxes' => $outBoxes, 'held' => $outHeld];
+        // Spec 419b: the saved places {box id: {x, y}} (integers within MAX_POSITION). A place of a box no longer in the
+        // chart goes with the box; an empty layout is not kept.
+        $layout = $raw['layout'] ?? [];
+        if (!is_array($layout) || ($layout !== [] && array_is_list($layout))) throw $broken;
+        foreach ($layout as $id => $p) {
+            if (!is_array($p) || array_keys($p) !== ['x', 'y'] || !is_int($p['x']) || !is_int($p['y'])
+                || abs($p['x']) > self::MAX_POSITION || abs($p['y']) > self::MAX_POSITION) throw $broken;
+            if (isset($boxes[(string) $id])) $out['layout'][(string) $id] = ['x' => $p['x'], 'y' => $p['y']];
+        }
+
+        return $out;
     }
 }
