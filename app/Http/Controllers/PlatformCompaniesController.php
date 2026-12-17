@@ -41,18 +41,35 @@ class PlatformCompaniesController extends Controller
         ]);
     }
 
-    public function approve(int $id)
+    /** Amendment 414-2: "New company" without a request; the Owner's first password is typed here, kept hashed only. */
+    public function store(Request $request)
     {
         $admin = $this->admin();
         try {
-            $out = CompanySignup::approve($id, $admin);
+            $made = CompanySignup::createDirect($request->only(['name', 'business_type', 'email']), $admin,
+                $request->input('password'), $request->input('password_confirmation'));
+        } catch (SignupRefused $e) {
+            return back()->withErrors($e->errors ?: ['new' => $e->getMessage()], 'new')->withInput($request->only(['name', 'business_type', 'email']));
+        }
+
+        return redirect('/platform/companies')->with('success', 'Company made: ' . $made['name'] . '. Its Owner signs in at /login with the email and the password you typed.');
+    }
+
+    public function approve(Request $request, int $id)
+    {
+        $admin = $this->admin();
+        [$password, $error] = CompanySignup::checkPassword($request->input('password'), $request->input('password_confirmation'), false);
+        if ($error !== null) return back()->withErrors(['request' => $error]);
+        try {
+            $out = CompanySignup::approve($id, $admin, $password);
         } catch (SignupRefused $e) {
             if ($e->errorCode === 'not_found') abort(404);
 
             return back()->withErrors(['request' => $e->getMessage()]);
         }
 
-        return redirect('/platform/companies')->with('success', 'Approved: ' . $out['request']['name'] . '.');
+        return redirect('/platform/companies')->with('success', 'Approved: ' . $out['request']['name'] . '.'
+            . ($password !== null ? ' Its Owner can also sign in at /login with the Gmail and the password you typed.' : ''));
     }
 
     public function reject(Request $request, int $id)

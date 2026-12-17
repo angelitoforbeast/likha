@@ -139,6 +139,7 @@ Route::prefix('signup')->name('signup.')->middleware(\App\Http\Middleware\Google
 Route::middleware(['auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/companies')->name('platform.companies.')
     ->controller(\App\Http\Controllers\PlatformCompaniesController::class)->group(function () {
         Route::get('/', 'index')->name('index');
+        Route::post('/new', 'store')->middleware('throttle:30,1')->name('store'); // amendment 414-2: New company
         Route::post('/{id}/approve', 'approve')->whereNumber('id')->middleware('throttle:60,1')->name('approve');
         Route::post('/{id}/reject', 'reject')->whereNumber('id')->middleware('throttle:60,1')->name('reject');
         Route::get('/{id}/logo', 'logo')->whereNumber('id')->name('logo');

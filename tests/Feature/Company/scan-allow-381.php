@@ -596,6 +596,8 @@ return [
     'app/Http/Controllers/SiteIdentity/SiteIdentityController.php::signupCompany@setting' => 'NO-READ: the request field business_type of a sign-up request from the bot (no company yet)',
     'app/Services/CompanySignup/CompanySignup.php::companies@setting' => 'NO-READ: the answer field business_type from CompanyProfile::businessType(), per company',
     'app/Services/CompanySignup/CompanySignup.php::shape@setting' => 'NO-READ: the answer field business_type of a sign-up request row',
+    'app/Http/Controllers/PlatformCompaniesController.php::store@setting' => 'NO-READ: the form field business_type of New company (amendment 414-2; no company yet)',
+    'app/Services/CompanySignup/CompanySignup.php::createDirect@setting' => 'NO-READ: the typed business_type of New company, checked and passed to NewCompany::create (amendment 414-2)',
     'app/Services/CompanySignup/NewCompany.php::create@setting' => 'NO-READ: the business_type of the approved request, written for the new company by CompanyProfile (CompanySetting::writeKey)',
     'app/Services/Bookings/Reminders.php::run@Appointment' => 'SAFE-ROW: the due list is Company::scopeHost(Appointment::query(), \'host_scope\', $co); the claim and the result update by the id of a listed row',
     'app/Services/PageSettingsGrid.php::build@appointments' => 'NO-READ: $appointments is the business type flag (BusinessType::appointments), not the table',

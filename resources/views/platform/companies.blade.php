@@ -37,6 +37,16 @@
     .p-msg-ok { background:#dcfce7; color:#166534; } .p-msg-err { background:#fee2e2; color:#991b1b; }
     .p-add { display:flex; gap:8px; padding:12px 16px; flex-wrap:wrap; } .p-add input { max-width:320px; }
     .p-note { font-size:11px; color:#94a3b8; margin-top:3px; white-space:pre-line; }
+    .p-new { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px 16px; padding:14px 16px; }
+    .p-field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:#334155; font-weight:600; }
+    .p-field input, .p-field select, .p-first input { border:1px solid #d1d5db; border-radius:6px; padding:7px 9px; font-size:13px; font-family:inherit; font-weight:400; background:#fff; }
+    .p-field .p-help { font-size:11px; font-weight:400; color:#64748b; }
+    .p-field-err input, .p-field-err select { border-color:#f87171; }
+    .p-err { font-size:11.5px; font-weight:500; color:#b91c1c; }
+    .p-new-foot { grid-column:1 / -1; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+    .p-first summary { font-size:12px; color:#334155; cursor:pointer; }
+    .p-first input { width:100%; margin-top:4px; font-size:12px; }
+    @media (max-width: 640px) { .p-new { grid-template-columns:minmax(0,1fr); } .p-spacer { display:none; } }
   </style>
 
   @php
@@ -47,6 +57,40 @@
   <div class="p-wrap">
     @if (session('success'))<div class="p-msg p-msg-ok">{{ session('success') }}</div>@endif
     @if ($errors->any())<div class="p-msg p-msg-err">@foreach ($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
+
+    @php $ne = $errors->getBag('new'); @endphp
+    <section class="p-card" id="new-company">
+      <div class="p-head"><div class="p-title">New company</div><div class="p-sub">Makes the company and its Owner account at once, without a request. Type the Owner's first password and give it to them yourself; it is kept hashed only and never shown again. The Owner signs in at /login with this email and password.</div></div>
+      @if ($ne->has('new'))<div class="p-msg p-msg-err" style="margin:12px 16px 0">{{ $ne->first('new') }}</div>@endif
+      <form class="p-new" method="POST" action="{{ url('/platform/companies/new') }}" autocomplete="off" onsubmit="return confirm('Make this company and its Owner account?');">@csrf
+        <label class="p-field {{ $ne->has('name') ? 'p-field-err' : '' }}">Company name
+          <input type="text" name="name" maxlength="{{ \App\Support\CompanyProfile::NAME_MAX }}" value="{{ old('name') }}" required>
+          @if ($ne->has('name'))<span class="p-err">{{ $ne->first('name') }}</span>@endif
+        </label>
+        <label class="p-field {{ $ne->has('business_type') ? 'p-field-err' : '' }}">Business type
+          <select name="business_type" required>
+            @foreach ($types as $value => $label)<option value="{{ $value }}" @selected(old('business_type', 'orders') === $value)>{{ $label }}</option>@endforeach
+          </select>
+          <span class="p-help">Appointments turns on Bookings for this company.</span>
+          @if ($ne->has('business_type'))<span class="p-err">{{ $ne->first('business_type') }}</span>@endif
+        </label>
+        <label class="p-field {{ $ne->has('email') ? 'p-field-err' : '' }}">Owner email
+          <input type="email" name="email" maxlength="255" value="{{ old('email') }}" autocomplete="off" required>
+          <span class="p-help">Must not be used by any account yet.</span>
+          @if ($ne->has('email'))<span class="p-err">{{ $ne->first('email') }}</span>@endif
+        </label>
+        <div class="p-spacer"></div>
+        <label class="p-field {{ $ne->has('password') ? 'p-field-err' : '' }}">Owner password
+          <input type="password" name="password" minlength="12" maxlength="200" autocomplete="new-password" required>
+          <span class="p-help">At least 12 characters.</span>
+          @if ($ne->has('password'))<span class="p-err">{{ $ne->first('password') }}</span>@endif
+        </label>
+        <label class="p-field {{ $ne->has('password') ? 'p-field-err' : '' }}">Confirm password
+          <input type="password" name="password_confirmation" minlength="12" maxlength="200" autocomplete="new-password" required>
+        </label>
+        <div class="p-new-foot"><button class="p-btn p-ok" type="submit">Make company</button><span class="p-note" style="margin:0">Refused when the name is already a company of this site or the email is already an account.</span></div>
+      </form>
+    </section>
 
     <section class="p-card">
       <div class="p-head"><div class="p-title">Pending requests</div><div class="p-sub">Companies asked for with a Gmail. Approve makes the company and its Owner account; Reject keeps the request with your reason, which the person sees.</div></div>
@@ -66,7 +110,14 @@
               <td data-label="Sent">{{ $when($r['created_at'] ?? null) }}</td>
               <td data-label="">
                 <div class="p-actions">
-                  <form method="POST" action="{{ url('/platform/companies/' . $r['id'] . '/approve') }}" onsubmit="return confirm('Approve this company?');">@csrf<button class="p-btn p-ok" type="submit">Approve</button></form>
+                  <form method="POST" action="{{ url('/platform/companies/' . $r['id'] . '/approve') }}" autocomplete="off" onsubmit="return confirm('Approve this company?');">@csrf
+                    <details class="p-first"><summary>Set a first password (optional)</summary>
+                      <input type="password" name="password" minlength="12" maxlength="200" autocomplete="new-password" placeholder="Password, at least 12 characters">
+                      <input type="password" name="password_confirmation" minlength="12" maxlength="200" autocomplete="new-password" placeholder="Confirm password">
+                      <div class="p-note">Empty: the Owner signs in with Google only.</div>
+                    </details>
+                    <button class="p-btn p-ok" type="submit" style="margin-top:4px">Approve</button>
+                  </form>
                   <form method="POST" action="{{ url('/platform/companies/' . $r['id'] . '/reject') }}">@csrf
                     <textarea name="reason" rows="2" maxlength="500" placeholder="Reason (the person sees it)" required></textarea>
                     <button class="p-btn p-no" type="submit" style="margin-top:4px">Reject</button>

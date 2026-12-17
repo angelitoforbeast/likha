@@ -19,7 +19,12 @@ use Illuminate\Support\Str;
  * it): `company.<slug>.name`, `.url` (the server's own address, so the company's key is its slug, spec 378), `.ref_prefix`,
  * `.settings.own_only` (spec 372 Q2: it never reads the server company's plain settings), its profile (CompanyProfile),
  * then `.active` = 1. Then its Owner: the Gmail as email, the Google account linked, a random password nobody knows (they
- * sign in with Google), role Owner, the company row. One transaction.
+ * sign in with Google), role Owner, the company row. One transaction (the caller's).
+ *
+ * Amendment 414-2: the platform admin may type the Owner's first password (Approve, or "New company" without a request):
+ * it is stored hashed only, never logged or returned. "New company" refuses a name another company of the site already has
+ * (nameTaken; Approve keeps spec 414's rule: same name allowed, own key such as likha-2). The Bookings menu link follows
+ * the new company's business type (BusinessType::syncNav).
  *
  * Refused (SignupRefused cannot_approve) on a server where the company could not be served apart:
  * - APP_COMPANY_ROWS off: only the server's own company is ever active there;
@@ -36,7 +41,7 @@ final class NewCompany
     public const ONE_ACTIVE = 'This server serves one company. Activate a second company with company:activate first (it checks every page, user and order), then approve.';
 
     /** @return array{slug: string, user_id: int} */
-    public static function create(array $req, int $by): array
+    public static function create(array $req, int $by, #[\SensitiveParameter] ?string $password = null): array
     {
         if (!config('company.rows')) throw new SignupRefused('cannot_approve', self::ROWS_OFF);
         if (!Company::hidesUnowned()) throw new SignupRefused('cannot_approve', self::ONE_ACTIVE);
@@ -47,8 +52,9 @@ final class NewCompany
             'name' => (string) $req['name'],
             'url' => Company::url(Company::default()),
             'ref_prefix' => mb_substr(strtoupper(str_replace(['-', '_'], '', $slug)), 0, 10),
-            'signup_request' => (string) $req['id'],
+            'signup_request' => (string) ($req['id'] ?? ''),
         ];
+        if ($rows['signup_request'] === '') unset($rows['signup_request']); // made by a platform admin, no request
         foreach ($rows as $field => $value) self::put("company.{$slug}.{$field}", $value);
         self::put(CompanySetting::ownOnlyKey($slug), '1');
         CompanyProfile::save($slug, ['industry' => $req['industry'] ?? null, 'industry_other' => $req['industry_other'] ?? null,
@@ -59,13 +65,14 @@ final class NewCompany
 
         $gmail = (string) $req['gmail'];
         $name = mb_substr(Str::before($gmail, '@'), 0, 80);
-        $user = User::create(['name' => $name, 'email' => $gmail, 'password' => Hash::make(Str::random(64))]);
+        $user = User::create(['name' => $name, 'email' => $gmail, 'password' => Hash::make($password ?? Str::random(64))]);
         $profile = ['role' => AccountRoles::OWNER, 'name' => $name, 'status' => 'Active', 'updated_at' => now()];
         DB::table('employee_profiles')->where('user_id', $user->id)->update($profile);
         if (Schema::hasColumn('users', 'created_by')) DB::table('users')->where('id', $user->id)->update(['created_by' => $by]);
         AppSetting::set(Company::USER_PREFIX . $user->id, $slug);
         Company::flush();
         if (!empty($req['subject'])) GmailLinks::link((int) $user->id, (string) $req['subject'], $gmail, $by, 'signup_approved');
+        \App\Support\BusinessType::syncNav();
 
         return ['slug' => $slug, 'user_id' => (int) $user->id];
     }
@@ -82,6 +89,15 @@ final class NewCompany
         }
 
         throw new SignupRefused('cannot_approve', 'No free company key for this name.');
+    }
+
+    /** Another company of the site has this name (case and spaces ignored). */
+    public static function nameTaken(string $name): bool
+    {
+        $want = mb_strtolower(preg_replace('/\s+/u', ' ', trim($name)));
+        foreach (Company::companies() as $co => $n) if (mb_strtolower(preg_replace('/\s+/u', ' ', trim(Company::name((string) $co)))) === $want) return true;
+
+        return false;
     }
 
     private static function taken(string $slug): bool

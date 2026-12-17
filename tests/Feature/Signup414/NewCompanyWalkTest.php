@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Signup414;
 
+use App\Services\CompanySignup\CompanySignup;
 use App\Services\CompanySignup\NewCompany;
 use App\Services\CompanySignup\SignupRequests;
 use App\Support\Company;
@@ -48,11 +49,32 @@ class NewCompanyWalkTest extends JntCompanyTestCase
         $made = NewCompany::create($req, 0);
         $slug = $made['slug'];
         $this->assertSame(['likha', 'incepxion', $slug], Company::active());
-        $owner = \App\Models\User::find($made['user_id']);
+        $this->actingAs(\App\Models\User::find($made['user_id']));
+        $this->walk($slug);
+    }
 
+    /**
+     * Amendment 414-2: a company made with "New company" (no request; the Owner's first password typed by the platform
+     * admin). Its Owner signs in at /login with that email and password, then opens every GET route the same way.
+     */
+    public function test_the_owner_of_a_company_made_by_the_admin_signs_in_with_the_password_and_sees_nothing_of_the_others(): void
+    {
+        $password = 'Walk-first-pass-4142';
+        $made = CompanySignup::createDirect(['name' => 'Walk Direct Clinic', 'business_type' => 'appointments', 'email' => 'direct.owner@walk.test'],
+            0, $password, $password);
+        $slug = $made['slug'];
+        $this->assertSame(['likha', 'incepxion', $slug], Company::active());
+        $this->post('/login', ['email' => 'direct.owner@walk.test', 'password' => $password])->assertRedirect();
+        $this->assertSame($made['user_id'], (int) \Illuminate\Support\Facades\Auth::id());
+        $this->assertSame($slug, Company::current());
+        $this->walk($slug);
+    }
+
+    /** The signed-in Owner of $slug opens every GET route; nothing of Likha's or Incepxion's rows may show. */
+    private function walk(string $slug): void
+    {
         ['routes' => $allow] = require __DIR__ . '/../Company/381/route-allow-381.php';
         $foreignIds = [$this->params('likha'), $this->params('incepxion')];
-        $this->actingAs($owner);
         $seen = $errors = [];
         $calls = 0;
         foreach ($this->routes() as $uri) {

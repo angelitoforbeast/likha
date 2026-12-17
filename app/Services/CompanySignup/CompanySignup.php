@@ -114,12 +114,12 @@ final class CompanySignup
     }
 
     /** @return array{request: array, slug: string} */
-    public static function approve(int $id, int $adminId): array
+    public static function approve(int $id, int $adminId, #[\SensitiveParameter] ?string $password = null): array
     {
-        $out = DB::transaction(function () use ($id, $adminId) {
+        $out = DB::transaction(function () use ($id, $adminId, $password) {
             $made = null;
-            $req = SignupRequests::change($id, [SignupRequests::PENDING], function (array $req) use ($adminId, &$made) {
-                $made = NewCompany::create($req, $adminId);
+            $req = SignupRequests::change($id, [SignupRequests::PENDING], function (array $req) use ($adminId, $password, &$made) {
+                $made = NewCompany::create($req, $adminId, $password);
 
                 return ['status' => SignupRequests::APPROVED, 'decided_at' => now()->toIso8601String(), 'decided_by' => $adminId,
                     'company' => $made['slug'], 'user_id' => $made['user_id']];
@@ -131,6 +131,58 @@ final class CompanySignup
         Log::notice('COMPANY_SIGNUP_APPROVED', ['request' => $id, 'company' => $out['slug'], 'by' => $adminId]);
 
         return $out;
+    }
+
+    public const PASSWORD_MIN = 12;
+    public const PASSWORD_MAX = 200;
+
+    /**
+     * Amendment 414-2: the Owner's first password typed by a platform admin, and its confirmation. Returns [password or
+     * null when both are empty and $required is false, error or null]. The value itself is never put in a message.
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    public static function checkPassword(#[\SensitiveParameter] mixed $password, #[\SensitiveParameter] mixed $confirm, bool $required): array
+    {
+        $password = is_string($password) ? $password : '';
+        $confirm = is_string($confirm) ? $confirm : '';
+        if ($password === '' && $confirm === '') return [null, $required ? 'Type the Owner\'s first password.' : null];
+        if (mb_strlen($password) < self::PASSWORD_MIN) return [null, 'The password needs at least ' . self::PASSWORD_MIN . ' characters.'];
+        if (mb_strlen($password) > self::PASSWORD_MAX) return [null, 'The password can have up to ' . self::PASSWORD_MAX . ' characters.'];
+        if (!hash_equals($password, $confirm)) return [null, 'The two passwords are not the same.'];
+
+        return [$password, null];
+    }
+
+    /**
+     * Amendment 414-2: a platform admin makes a company without a request: the same code as Approve (NewCompany::create),
+     * in one transaction, with the Owner's first password typed by the admin. Refused like Approve (server serves one
+     * company, email already an account), when the name is already a company of the site (Approve allows that, spec 414)
+     * and when a field is wrong (invalid, errors by field).
+     *
+     * @return array{slug: string, user_id: int, name: string}
+     */
+    public static function createDirect(array $in, int $adminId, #[\SensitiveParameter] mixed $password, #[\SensitiveParameter] mixed $confirm): array
+    {
+        $errors = [];
+        [$name, $nameError] = CompanyProfile::checkName($in['name'] ?? null);
+        if ($nameError !== null) $errors['name'] = $nameError;
+        $type = mb_strtolower(trim((string) ($in['business_type'] ?? '')));
+        if (!isset(CompanyProfile::TYPES[$type])) $errors['business_type'] = 'Business type: Orders or Appointments.';
+        $email = mb_strtolower(trim(is_string($in['email'] ?? null) ? $in['email'] : ''));
+        if ($email === '' || mb_strlen($email) > 255 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) $errors['email'] = 'Type the Owner\'s email address.';
+        [$password, $passwordError] = self::checkPassword($password, $confirm, true);
+        if ($passwordError !== null) $errors['password'] = $passwordError;
+        if ($nameError === null && NewCompany::nameTaken($name)) $errors['name'] = 'A company named "' . $name . '" already exists. Pick another name.';
+        if ($errors !== []) throw new SignupRefused('invalid', reset($errors), $errors);
+        if (self::known('', $email)) throw new SignupRefused('account_exists', 'This email is already used by an account.', ['email' => 'This email is already used by an account.']);
+
+        $made = DB::transaction(fn () => NewCompany::create(['name' => $name, 'gmail' => $email, 'subject' => '', 'business_type' => $type,
+            'industry' => null, 'industry_other' => null, 'profile' => null, 'logo' => null], $adminId, $password));
+        Company::flush();
+        Log::notice('COMPANY_CREATED_BY_ADMIN', ['company' => $made['slug'], 'user' => $made['user_id'], 'by' => $adminId]);
+
+        return $made + ['name' => $name];
     }
 
     public static function reject(int $id, int $adminId, mixed $reason): array
