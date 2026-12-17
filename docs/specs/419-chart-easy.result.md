@@ -212,3 +212,11 @@ page on the site and a Users tab on the bot; date format comma ("Dec 17, 2026 7:
 - Site full suite on the merged head: 435 units. Failing: ExampleTest, Item, OwnerPrivate, NightRun/AstraReplay (as
   before), and Chatblast ChatbotDataSpeedTest (61 queries, limit 60), CopyValuesServerTest, CopyValuesScreenTest, which
   fail the same at 421's live c37e8ce1 (not from the merge; 421's to fix). SequencePoolThroughput passes alone (18/18).
+
+## Amendment 419-7 (merge with 422, live 0afdf335)
+
+Merged 0afdf335 (4ab46ae8, no conflicts; 0afdf335 is an ancestor). 422's folders pass (Telesms/Waybills 24, CompanyMove
+147). Full suite, 435 units: failing ExampleTest, Item, OwnerPrivate, the three 421 tests (CopyValuesServer S_343_3,
+CopyValuesScreen S_343_4, ChatbotDataSpeed S_207_9), and timing tests: BigBroadcast and AstraReplay pass alone;
+SequencePoolThroughput BP_2_H fails alone too (7.92-7.96 against 8.0 sends/s) and fails the same at 421's live c37e8ce1
+on this machine tonight (it passed alone earlier): machine speed, not 419. The bot is not touched by 422.
