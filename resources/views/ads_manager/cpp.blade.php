@@ -115,6 +115,9 @@
 
   {{-- Filter Controls --}}
   <div class="mt-4 mb-6 flex flex-wrap items-end gap-4">
+    {{-- Spec 419 amendment 2: the Team filter (only for a person whose pages span two or more teams). --}}
+    <x-team-filter screen="cpp" scope="signed-in" stacked />
+
     <div class="page-dd" id="pageDd">
       <label class="block font-semibold mb-1">Select Pages:</label>
 
@@ -653,6 +656,7 @@
       if (sel.length > 0) {
         url.searchParams.set('pages', sel.join(','));
       }
+      if (window.TeamFilter) window.TeamFilter.addTo(url); // spec 419: keep the picked teams
       window.location.assign(url.toString());
     }
 

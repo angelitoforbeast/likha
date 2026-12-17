@@ -83,6 +83,8 @@
     <a href="{{ route('owner.private') }}?start_date={{ $startDate }}&end_date={{ $endDate }}"
        class="text-slate-400 hover:text-white text-sm">← Back to Daily Summary</a>
     <span class="text-sm font-bold ml-3">Breakdown Matrix</span>
+    {{-- Spec 419 amendment 2: the Marketing Summary's Team filter (the same remembered choice). --}}
+    <x-team-filter screen="marketing-summary" scope="signed-in" dark />
 
     <form method="GET" action="{{ route('owner.private.breakdown') }}" id="matrixFilterForm"
           class="flex items-center gap-2 ml-4 flex-wrap">
