@@ -1125,10 +1125,12 @@
         const t = bookingSteps.types[type];
         if (!t) return '';
         const ins = c.inputs || {}, outs = c.outputs || {};
-        const head = type === 'booking_change' ? (bookingSteps.actions[c.action] || c.action || '').split(' (')[0] + ' · ' + (c.find === 'id' ? 'by booking number' : 'next booking') + '\n' : '';
-        const lines = t.inputs.filter(i => (ins[i.key] || '').trim() !== '').map(i => i.label + ': ' + ins[i.key]);
-        const saved = t.outputs.filter(o => (outs[o.key] || '') !== '').map(o => o.key + ' → ' + outs[o.key].toUpperCase());
-        return head + lines.join('\n') + (saved.length ? '\nsaves ' + saved.join(', ') : '');
+        // Three lines fit a card: the first two, then how many more inputs and how many outputs are saved (the form shows all).
+        const parts = t.inputs.filter(i => (ins[i.key] || '').trim() !== '').map(i => i.label + ': ' + ins[i.key]);
+        if (type === 'booking_change') parts.unshift((bookingSteps.actions[c.action] || c.action || '').split(' (')[0] + ' · ' + (c.find === 'id' ? 'by booking number' : 'next booking'));
+        const saved = t.outputs.filter(o => (outs[o.key] || '') !== '').length, shown = parts.slice(0, 2), more = parts.length - shown.length;
+        shown.push((more ? '+' + more + ' more input' + (more === 1 ? '' : 's') + ' · ' : '') + 'saves ' + saved + ' field' + (saved === 1 ? '' : 's'));
+        return shown.join('\n');
     }
     function bookingForm(n, c, body) {
         const t = bookingSteps.types[n.type];
