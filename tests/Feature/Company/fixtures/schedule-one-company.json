@@ -38,6 +38,7 @@
         "  */15    *      * * *    php artisan order-encode:compare-final ........................................................................................................................... Next Due: 15 minutes from now",
         "  */5     *      * * *    php artisan order-encode:forbeast-resume .......................................................................................................................... Next Due: 5 minutes from now",
         "  */5     *      * * *    php artisan telesms:orders-resume ................................................................................................................................. Next Due: 5 minutes from now",
+        "  */5     *      * * *    php artisan telesms:send-waybills ................................................................................................................................. Next Due: 5 minutes from now",
         "  30      5      * * *    php artisan order-encode:notes-build --days=3 ...................................................................................................................... Next Due: 20 hours from now",
         "  *       *      * * *    php artisan meta-ads:sync --scheduled .............................................................................................................................. Next Due: 1 minute from now",
         "  10      *      * * *    php artisan meta-ads:hourly --scheduled .......................................................................................................................... Next Due: 10 minutes from now",
@@ -430,6 +431,16 @@
             "overlap": true,
             "expires": 10,
             "background": false,
+            "one_server": false
+        },
+        {
+            "command": "telesms:send-waybills",
+            "expression": "*/5 * * * *",
+            "timezone": "Asia/Manila",
+            "mutex": "framework\\schedule-5de20474318df7d7cacb9a33a36dc2010372dfaf",
+            "overlap": true,
+            "expires": 10,
+            "background": true,
             "one_server": false
         },
         {

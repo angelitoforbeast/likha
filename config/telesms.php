@@ -26,4 +26,23 @@ return [
         // Segundo ng isang tawag (ang kontrata: 10).
         'timeout' => 10,
     ],
+
+    // Spec 422: the J&T waybills (from_jnts) copied to the company's TeleSMS (POST /api/v1/jnt-waybills) by
+    // telesms:send-waybills every 5 minutes. On/off is a per-company setting on /order-encode/telesms (default off);
+    // these are the limits.
+    'waybill_feed' => [
+        // Turning the feed on the first time starts the copy this many days back (by the rows' updated_at).
+        'start_days' => (int) env('TELESMS_WAYBILL_FEED_START_DAYS', 60),
+        // Rows per POST (the contract: at most 500) and POSTs per run (a backlog drains over a few runs).
+        'batch' => 500,
+        'batches_per_run' => 20,
+        // A body never reaches the contract's 2 MB: a batch over this many bytes is sent as smaller batches.
+        'max_bytes' => 1_900_000,
+        // Rows written in the last this-many seconds wait for the next run (an import may still be committing rows
+        // with an earlier updated_at beside them).
+        'settle_seconds' => (int) env('TELESMS_WAYBILL_FEED_SETTLE_SECONDS', 120),
+        // Seconds of one POST; no new batch is started after max_run_seconds (the next run is 5 minutes later).
+        'timeout' => 30,
+        'max_run_seconds' => 240,
+    ],
 ];
