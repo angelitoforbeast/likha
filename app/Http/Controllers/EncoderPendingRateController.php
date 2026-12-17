@@ -38,8 +38,9 @@ class EncoderPendingRateController extends Controller
             [$startDateObj, $endDateObj] = [$endDateObj, $startDateObj];
         }
 
-        // Spec 393: one query with the bot's page read (PendingRateRead).
-        $data = \App\Services\SiteReads\Pages\Reports\PendingRateReport::rows($startDateObj->toDateString(), $endDateObj->toDateString());
+        // Spec 393: one query with the bot's page read (PendingRateRead); spec 419: the team's pages while the company's
+        // "Page access follows the org chart" switch is on (null: every page, as before).
+        $data = \App\Services\SiteReads\Pages\Reports\PendingRateReport::rows($startDateObj->toDateString(), $endDateObj->toDateString(), \App\Support\OrgChart\TeamScope::byChart());
 
         return view('macro_output.pending-rate', [
             'data' => $data,

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\MacroOutput;
 use App\Services\AiCheckerRowRunner;
 use App\Support\Company;
+use App\Support\OrgChart\TeamScope;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -91,6 +92,7 @@ class MacroCheckerController extends Controller
         if ($request->filled('PAGE')) {
             $q->where('PAGE', $request->PAGE);
         }
+        TeamScope::narrow($q, 'PAGE', TeamScope::byChart()); // spec 419: the team's pages (switch on)
 
         // Skip criteria (per user): process row kung
         //   1. may chat (all_user_input non-empty)
@@ -151,6 +153,9 @@ class MacroCheckerController extends Controller
             $ids = array_values(array_unique(array_filter(array_map('intval', $explicitIds), fn ($v) => $v > 0)));
             // Spec 368b: another company's ids are left out (no query added with one company on the server).
             if (!Company::single() && $ids) $ids = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->orderBy('id')->pluck('id')->map(fn ($v) => (int) $v)->all();
+            // Spec 419: nor the ids of pages outside the team (switch on; no query while it is off).
+            $team = TeamScope::byChart();
+            if ($team !== null && $ids) $ids = TeamScope::narrow(MacroOutput::whereIn('id', $ids), 'PAGE', $team)->orderBy('id')->pluck('id')->map(fn ($v) => (int) $v)->all();
         } else {
             $ids = $this->blankRowsQuery($request)
                 ->limit(500) // safety cap per run
@@ -186,6 +191,11 @@ class MacroCheckerController extends Controller
         @set_time_limit(300);   // Astra engine na may tools ay pwedeng umabot ng 1–2 minuto kada row
         // Spec 368b: another company's row is not found (no query added with one company on the server).
         if (!Company::single() && !\App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereKey((int) $id), 'PAGE')->exists()) {
+            return response()->json(['ok' => false, 'error' => 'Row not found'], 404);
+        }
+        // Spec 419: nor a row of a page outside the team (switch on; no query while it is off).
+        $team = TeamScope::byChart();
+        if ($team !== null && !TeamScope::narrow(MacroOutput::whereKey((int) $id), 'PAGE', $team)->exists()) {
             return response()->json(['ok' => false, 'error' => 'Row not found'], 404);
         }
 
@@ -277,6 +287,7 @@ class MacroCheckerController extends Controller
         $row = MacroOutput::find((int) $id);
         // Spec 368b: another company's row is not found.
         if (!$row || \App\Services\OrderEncode\OrderPages::companyOf((int) $row->id, $row->PAGE) !== Company::current()) return response()->json(['ok' => false, 'error' => 'Row not found'], 404); // 368d: its stamped company
+        if (!TeamScope::has(TeamScope::byChart(), $row->PAGE)) return response()->json(['ok' => false, 'error' => 'Row not found'], 404); // spec 419: a page outside the team
         $fields = ['FULL NAME', 'PHONE NUMBER', 'ADDRESS', 'PROVINCE', 'CITY', 'BARANGAY'];
         $out = [];
         foreach (array_merge($fields, ['APP SCRIPT CHECKER', 'STATUS']) as $f) $out[$f] = $row->{$f};
@@ -319,6 +330,14 @@ class MacroCheckerController extends Controller
             \App\Services\Checker1\AiCheckerLogs::attachPages($batches, $pagesQuery ? $pagesQuery->get() : []);
 
             $singles = \App\Services\Checker1\AiCheckerLogs::singlesQuery()->get();
+
+            // Spec 419: with the team switch on, the single fixes of the team's pages, and the batches whose pages are all
+            // the team's (a batch's counts cover each of its pages); switch off, CEO/Owner: every row, as before.
+            $team = TeamScope::byChart();
+            if ($team !== null) {
+                $singles = collect(TeamScope::rows($team, $singles, 'page'));
+                $batches = $batches->filter(fn ($b) => ($b->pages ?? []) !== [] && count(TeamScope::names($team, $b->pages)) === count($b->pages))->values();
+            }
         }
 
         return view('encoder.ai_checker_logs', [

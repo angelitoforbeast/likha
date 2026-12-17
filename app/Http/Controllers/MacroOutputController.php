@@ -17,9 +17,34 @@ use App\Support\NightStepFilter;
 use App\Support\StaffEvents;
 use App\Services\PancakeChat;
 use App\Support\Company;
+use App\Support\OrgChart\TeamScope;
 
 class MacroOutputController extends Controller
 {
+
+    /**
+     * Spec 419: while the company's "Page access follows the org chart" switch is on, a marketing person sees and edits
+     * only the orders of their team's pages (TeamScope::byChart; null = every page: switch off, CEO/Owner, as before).
+     */
+    private function teamQuery($query, string $column = 'PAGE')
+    {
+        return TeamScope::narrow($query, $column, TeamScope::byChart());
+    }
+
+    /** Spec 419: $ids without the orders of pages outside the team (switch off: as given, no query). */
+    private function teamIds(array $ids): array
+    {
+        $team = TeamScope::byChart();
+        if ($team === null || $ids === []) return $ids;
+
+        return TeamScope::narrow(MacroOutput::whereIn('id', $ids), 'PAGE', $team)->pluck('id')->map(fn ($v) => (int) $v)->all();
+    }
+
+    /** Spec 419: 404 for an order, or a page name, outside the team (switch off: nothing). */
+    private function ensureTeamPage(mixed $page): void
+    {
+        if (!TeamScope::has(TeamScope::byChart(), $page)) abort(404);
+    }
 
     /**
      * May binagong order field → i-recompute ang main item ng mga petsang iyon (luma at bagong
@@ -42,10 +67,14 @@ class MacroOutputController extends Controller
         $pageName = null;
         $fbName   = trim((string) $request->input('fb_name'));
         $psid     = null;
+        $team     = TeamScope::byChart();
+        // Spec 419: with the team switch on, a lookup by name alone (no order) is not answered: it is not tied to a page.
+        if ($team !== null && !$request->filled('id')) return response()->json(['status' => 'success', 'found' => false, 'text' => '']);
         if ($request->filled('id')) {
             $order = MacroOutput::query()->find((int) $request->input('id'));
-            // Spec 368b: another company's order is "not found" here.
-            if (!$order || \App\Services\OrderEncode\OrderPages::companyOf((int) $order->id, $order->PAGE) !== Company::current()) { // 368d: its stamped company
+            // Spec 368b: another company's order is "not found" here; spec 419: nor an order of a page outside the team.
+            if (!$order || \App\Services\OrderEncode\OrderPages::companyOf((int) $order->id, $order->PAGE) !== Company::current() // 368d: its stamped company
+                || !TeamScope::has($team, $order->PAGE)) {
                 return response()->json(['status' => 'success', 'found' => false, 'text' => '']);
             }
             $pageName = (string) $order->PAGE;
@@ -106,6 +135,7 @@ class MacroOutputController extends Controller
         ]);
 
         $query = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE'); // spec 368b: the user's company's pages
+        $this->teamQuery($query); // spec 419: the team's pages (switch on)
 
         // Step 1: Apply filters
         if ($request->has('date') && $request->date) {
@@ -246,6 +276,7 @@ class MacroOutputController extends Controller
     {
         $record = MacroOutput::findOrFail($id);
         \App\Services\OrderEncode\OrderPages::ensure((int) $record->id, $record->PAGE); // 368d: its stamped company, else its page's
+        $this->ensureTeamPage($record->PAGE); // spec 419
         return view('macro_output.edit', compact('record'));
     }
 
@@ -255,7 +286,8 @@ class MacroOutputController extends Controller
     if (!is_array($ids)) $ids = [];
 
     // Spec 368b: another company's ids are left out (not validated, not written).
-    $records = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->get([
+    // Spec 419: nor the ids of pages outside the team (switch on).
+    $records = $this->teamQuery(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE'))->get([
         'id', 'ITEM_NAME', 'COD', 'all_user_input'
     ]);
 
@@ -369,6 +401,7 @@ class MacroOutputController extends Controller
 
         // sanitize ids
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), fn($v) => $v > 0)));
+        $ids = $this->teamIds($ids); // spec 419: the team's orders only (switch on); others left out, as another company's
 
         if (empty($ids)) {
             return response()->json([]); // nothing to validate
@@ -424,6 +457,7 @@ class MacroOutputController extends Controller
     if ($page !== '') {
         $base->where('PAGE', $page);
     }
+    $this->teamQuery($base); // spec 419: the team's pages (switch on)
 
     // optional: respect status_filter pills (same meaning as index)
     if ($request->filled('status_filter')) {
@@ -752,7 +786,7 @@ class MacroOutputController extends Controller
 
         // Spec 393: the numbers come from OrderSummaryReport, the one query the bot's page read uses too.
         ['summary' => $summary, 'totalCounts' => $totalCounts] = \App\Services\SiteReads\Pages\Reports\OrderSummaryReport::build(
-            $startDate, $endDate, $request->filled('PAGE') ? (string) $request->PAGE : null);
+            $startDate, $endDate, $request->filled('PAGE') ? (string) $request->PAGE : null, TeamScope::byChart()); // spec 419: the team's pages (switch on)
 
         return view('macro_output.summary', compact('summary', 'totalCounts', 'start', 'end'));
     }
@@ -772,6 +806,7 @@ class MacroOutputController extends Controller
 
         $record = MacroOutput::findOrFail($id);
         \App\Services\OrderEncode\OrderPages::ensure((int) $record->id, $record->PAGE); // 368d: its stamped company, else its page's
+        $this->ensureTeamPage($record->PAGE); // spec 419
         $record->update($validated);
 
         return redirect()->back()->with('success', 'Record updated successfully.');
@@ -803,6 +838,8 @@ class MacroOutputController extends Controller
 
         // ✅ Build base query: the day's rows of the user's company (spec 394: Checker1Grid, shared with the signed page read)
         $baseQuery = \App\Services\Checker1\Checker1Grid::dayQuery($date);
+        // Spec 419: the team's pages (switch on): the records, chip counts and Page list all narrow with it.
+        $this->teamQuery($baseQuery);
 
         // 🌙 Isa pang AND sa base query: sabay na lumiliit ang records, chip counts, Page list at pagination.
         // Ang ipinapasa sa view ay integers, petsa at booleans lang — walang laman ng kahit anong row.
@@ -963,6 +1000,7 @@ class MacroOutputController extends Controller
         if ($page !== '') {
             $q->where('PAGE', $page);
         }
+        $this->teamQuery($q); // spec 419: the team's pages (switch on)
 
         $STATUS = $wrap('STATUS');
         $V1     = $wrap('validate_1');
@@ -1090,10 +1128,12 @@ class MacroOutputController extends Controller
 
         $record = MacroOutput::findOrFail($request->id);
         \App\Services\OrderEncode\OrderPages::ensure((int) $record->id, $record->PAGE); // spec 368b/368d: another company's row is not found
+        $this->ensureTeamPage($record->PAGE); // spec 419: nor a row of a page outside the team (switch on)
 
         $field = $request->field;
         $newValue = (string)($request->value ?? '');
         if ($field === 'PAGE') \App\Services\OrderEncode\OrderPages::ensurePageName($newValue); // nor can a row move to another company's page (368d: a channel of its own is allowed)
+        if ($field === 'PAGE') $this->ensureTeamPage($newValue); // spec 419: nor to a page outside the team
         // Spec 394: Checker1Edits, the same edit the signed write gateway runs (value, log, flags, event, recount).
         $changed = \App\Services\Checker1\Checker1Edits::updateField($record, (string) $field, $newValue);
 
@@ -1151,8 +1191,18 @@ class MacroOutputController extends Controller
 
     public function bulkUpdate(Request $request)
     {
+        $records = (array) $request->input('records', []);
+        // Spec 419: with the team switch on, every id must be an order of the team's pages and no row may move to a page
+        // outside the team (404, as another company's row); switch off: no query added.
+        if (TeamScope::byChart() !== null) {
+            $ids = array_values(array_unique(array_map('intval', array_keys($records))));
+            if (array_diff($ids, $this->teamIds($ids)) !== []) abort(404);
+            foreach ($records as $fields) {
+                if (is_array($fields) && array_key_exists('PAGE', $fields)) $this->ensureTeamPage((string) $fields['PAGE']);
+            }
+        }
         // Spec 394: Checker1Edits, the same bulk save the signed write gateway runs.
-        \App\Services\Checker1\Checker1Edits::bulkUpdate((array) $request->input('records', []));
+        \App\Services\Checker1\Checker1Edits::bulkUpdate($records);
 
         return redirect()->back()->with('success', 'All updates saved!');
     }

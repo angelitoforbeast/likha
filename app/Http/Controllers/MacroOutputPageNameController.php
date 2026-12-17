@@ -58,7 +58,8 @@ class MacroOutputPageNameController extends Controller
             ->orderBy('fb_name')
             ->orderByDesc('id');
 
-        $rows = $query->get();
+        // Spec 419: the team's pages while the company's "Page access follows the org chart" switch is on.
+        $rows = \App\Support\OrgChart\TeamScope::narrow($query, 'PAGE', \App\Support\OrgChart\TeamScope::byChart())->get();
 
         return view('macro_output.page-fullname', compact('rows', 'date'));
     }
