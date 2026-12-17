@@ -698,6 +698,9 @@
     // ---- Spec 419b (the bot's 108b): the networking look, free placement, the people panel ----
 
     /** "Team 1 · 4 of 6 staff": a team area's footer. */
+    /** Spec 419b amendment 1: the room above the leader cards when a team area holds its 2 leaders (the bot's LEADERS_TOP). */
+    const LEADERS_TOP = 16;
+
     const teamLabel = (name, count) => name + ' · ' + count + ' of ' + MAX_STAFF + ' staff';
 
     /**
@@ -714,12 +717,15 @@
             for (const leader of team.leaders) for (const below of descendantsOf(boxes, leader)) if (!team.leaders.includes(below)) members.add(below);
             const shown = [...members].filter((id) => places[id]);
             if (members.size > 0 && shown.length === 0) continue;
+            // Spec 419b amendment 1 (as the bot): a team with 2 leaders shown has both leader cards at the top of its area.
+            const heads = leaders.map((id) => places[id]), multi = heads.length > 1, cards = shown.map((id) => places[id]);
             let x0, y0, x1, y1;
-            if (shown.length > 0) {
-                x0 = Math.min(...shown.map((id) => places[id].x)) - TEAM_PAD;
-                y0 = Math.min(...shown.map((id) => places[id].y)) - TEAM_PAD_TOP;
-                x1 = Math.max(...shown.map((id) => places[id].x + places[id].w)) + TEAM_PAD;
-                y1 = Math.max(...shown.map((id) => places[id].y + places[id].h)) + TEAM_FOOT;
+            if (cards.length > 0 || multi) {
+                const span = [...cards, ...(multi ? heads : [])];
+                x0 = Math.min(...span.map((p) => p.x)) - TEAM_PAD;
+                x1 = Math.max(...span.map((p) => p.x + p.w)) + TEAM_PAD;
+                y0 = multi ? Math.min(...heads.map((p) => p.y)) - LEADERS_TOP : Math.min(...cards.map((p) => p.y)) - TEAM_PAD_TOP;
+                y1 = Math.max(...(cards.length > 0 ? cards : heads).map((p) => p.y + p.h)) + TEAM_FOOT;
             } else {
                 const ls = leaders.map((id) => places[id]);
                 const mid = (Math.min(...ls.map((p) => p.x)) + Math.max(...ls.map((p) => p.x + p.w))) / 2;
@@ -892,7 +898,7 @@
     }
 
     const lib = {
-        NODE_H_HEAD: NODE_H + HEAD_H, HEAD_H, GAP_X, GAP_Y, TEAM_GAP, TEAM_PAD, TEAM_PAD_TOP, TEAM_FOOT, BUS_DROP, MAX_POSITION,
+        NODE_H_HEAD: NODE_H + HEAD_H, HEAD_H, GAP_X, GAP_Y, TEAM_GAP, TEAM_PAD, TEAM_PAD_TOP, TEAM_FOOT, BUS_DROP, MAX_POSITION, LEADERS_TOP,
         hiddenBoxes, hasHeader, chartPlaces, busPath, teamLabel, teamAreas, underCount, levelBadge, initials, AVATAR_COLORS, avatarColor,
         zoomLabel, positionBody, TIDY_QUESTION, collapsedKey, readCollapsed, boxDropLabel, personDrop, peopleRows,
         onTeamLevel, boxDrop, MAX_LEADERS, leadersFull, firstName, coLeaderQuestion, onLineEnd, unlinkBody,

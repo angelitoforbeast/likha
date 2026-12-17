@@ -662,3 +662,24 @@ test('419b amendment 1: the team colours start with the mockup teal, the same li
     for (const c of L.TEAM_COLORS) assert.deepEqual(Object.keys(c), ['band', 'line', 'tint', 'border', 'text']);
     assert.equal(new Set(L.TEAM_COLORS.map((c) => c.band)).size, 8);
 });
+test('419b amendment 1: a team with 2 leaders has both leader cards at the top of its area (as the bot); with 1, the leader stays above it', () => {
+    const inside = (p, a) => p.x >= a.x && p.y >= a.y && p.x + p.w <= a.x + a.w && p.y + p.h <= a.y + a.h;
+    const one = L.chartPlaces(org419b, chart419b);
+    const [single] = L.teamAreas(org419b, chart419b, one);
+    assert.ok(single.y > one.tl.y + one.tl.h, 'one leader: above the area');
+    const two = {...org419b, boxes: {...org419b.boxes, tl0: {level: 'team-leader', team: {with: 'tl'}}},
+        teams: [{box_id: 'tl', name: 'Team 1', leaders: ['tl', 'tl0'], commission: null}]};
+    const chart = chart419b.map((box) => (box.id === 'tl0' ? {...box, parent_id: 'm1'} : box));
+    const at = L.chartPlaces(two, chart);
+    const [area] = L.teamAreas(two, chart, at);
+    assert.equal(at.tl.y, at.tl0.y, 'side by side');
+    assert.equal(area.y, at.tl.y - L.LEADERS_TOP, 'the area starts just above the leader cards');
+    for (const id of ['tl', 'tl0', 's1', 's2', 's3', 's4']) assert.ok(inside(at[id], area), id + ' inside the area');
+    assert.equal(area.y + area.h, Math.max(...['s1', 's2', 's3', 's4'].map((id) => at[id].y + at[id].h)) + L.TEAM_FOOT, 'the footer under the members');
+    // 2 leaders and no members yet: the area holds the two leader cards, the footer under them.
+    const bare = chart.filter((box) => !/^s\d$/.test(box.id));
+    const atBare = L.chartPlaces(two, bare);
+    const [empty] = L.teamAreas(two, bare, atBare);
+    for (const id of ['tl', 'tl0']) assert.ok(inside(atBare[id], empty), id + ' inside');
+    assert.equal(empty.count, 0);
+});
