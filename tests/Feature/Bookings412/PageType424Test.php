@@ -106,6 +106,50 @@ class PageType424Test extends BookingTestCase
         $this->assertNull(Company::as('likha', fn () => \App\Services\Bookings\BookingPages::ofCompanyPage('likha', self::PAGE)), 'the flow API takes no Orders page');
     }
 
+    public function test_424_2_reminders_follow_the_page_an_appointments_page_of_an_orders_company_gets_them(): void
+    {
+        $this->spa();
+        Company::as('incepxion', function () {
+            $setup = app(\App\Services\Bookings\BookingSetup::class);
+            $setup->saveServices('incepxion', 'Glow Spa', [['name' => 'Facial', 'duration_min' => 60, 'price' => 1200, 'color' => 'green']], null);
+            $setup->saveStaff('incepxion', 'Glow Spa', [['name' => 'Mia Cruz', 'title' => '']], null);
+            $week = [];
+            foreach ([1, 2, 3, 4, 5] as $d) $week[$d] = [['start' => '09:00', 'end' => '18:00']];
+            $setup->saveHours('incepxion', $setup->staff('incepxion', 'Glow Spa')[0], ['weekly' => $week], false);
+            app(\App\Services\Bookings\BookingSettings::class)->save('Glow Spa', ['reminder_text' => 'Hi {name}! {service} at {time}.'], null);
+        });
+        $this->assertSame('orders', BusinessType::of('incepxion'));
+        $in = ['customer_name' => 'Ana', 'psid' => '8001', 'service' => 'Facial'];
+        // A late booking (sooner than the reminder lead): its reminder goes at the next run (412-3).
+        $late = $this->book(['date' => '2026-12-15', 'time' => '3:00 PM'] + $in, 'messenger', 'incepxion', 'Glow Spa');
+        $this->assertSame(0, \Illuminate\Support\Facades\Artisan::call('bookings:remind'));
+        $this->assertSame([['page' => 'Glow Spa', 'page_id' => '6002', 'psid' => '8001', 'text' => 'Hi Ana! Facial at 3:00 PM.']], $this->sent);
+        $this->assertSame('sent', $late->fresh()->reminder_status);
+
+        // A booking of a page switched back to Orders still gets its reminder while it is booked; a cancelled one none.
+        $kept = $this->book(['date' => '2026-12-17', 'time' => '2:00 PM', 'psid' => '8002'] + $in, 'messenger', 'incepxion', 'Glow Spa');
+        $gone = $this->book(['date' => '2026-12-17', 'time' => '4:00 PM', 'psid' => '8003'] + $in, 'messenger', 'incepxion', 'Glow Spa');
+        Company::as('incepxion', fn () => app(\App\Services\Bookings\Bookings::class)->setStatus($gone, 'cancel', 'Moved away', null));
+        Company::as('incepxion', fn () => $this->assertNull(PageType::set('Glow Spa', 'orders', null)));
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-16 16:30:00', 'Asia/Manila'));
+        $this->assertSame(0, \Illuminate\Support\Facades\Artisan::call('bookings:remind'));
+        $this->assertSame(['8001', '8002'], array_column($this->sent, 'psid'));
+        $this->assertSame('sent', $kept->fresh()->reminder_status);
+        $this->assertNotSame('sent', $gone->fresh()->reminder_status);
+    }
+
+    public function test_424_2_the_reminder_run_reads_only_the_companys_rows_with_a_reminder_to_send(): void
+    {
+        // Kape Shop is an Orders page with no bookings: the run sends nothing and reads only the reminder index range.
+        $queries = [];
+        \Illuminate\Support\Facades\DB::listen(function ($q) use (&$queries) { if (str_contains($q->sql, 'appointments')) $queries[] = $q->sql; });
+        $this->assertSame(['sent' => 0, 'failed' => 0, 'skipped' => false], app(\App\Services\Bookings\Reminders::class)->run('incepxion'));
+        $this->assertCount(1, $queries, 'one check when nothing is due');
+        $this->assertMatchesRegularExpression('/"reminder_status" in \(\?, \?\)/', $queries[0]);
+        $this->assertStringContainsString('host_scope', $queries[0], 'company-scoped');
+        $this->assertSame([], $this->sent);
+    }
+
     public function test_424_the_editor_of_an_appointments_page_brings_its_booking_services_for_generate(): void
     {
         $ceo = $this->person('likha', 'CEO');

@@ -74,14 +74,14 @@ final class PageType
 
     /**
      * The company takes bookings: an Appointments company, or one with at least one Appointments page. Amendment 424-1:
-     * or one with bookings already (a page switched back to Orders keeps its bookings to see, change and cancel);
-     * $bookings false: not that (the reminders).
+     * or one with bookings already (a page switched back to Orders keeps its bookings to see, change and cancel). The
+     * reminders do not ask this (amendment 424-2: Reminders follows the bookings themselves).
      */
-    public static function companyHasAppointments(?string $co = null, bool $bookings = true): bool
+    public static function companyHasAppointments(?string $co = null): bool
     {
         $co ??= Company::current();
         if (BusinessType::appointments($co)) return true;
-        if ($bookings && self::companyHasBookings($co)) return true;
+        if (self::companyHasBookings($co)) return true;
         try {
             $q = DB::table('page_settings')->where('provider', ChatbotFields::PROVIDER)->where('key', self::KEY)->where('active', true)->where('value', BusinessType::APPOINTMENTS);
 

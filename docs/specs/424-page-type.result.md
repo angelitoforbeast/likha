@@ -65,7 +65,14 @@ instead of trying up to 5 pages. Merge 111 after 112, then simplify `first()`.
 - The type has the flow's conflict check (`page_type_was`, 409 with "Take theirs" / "Save mine anyway").
 - A page switched back to Orders keeps its bookings: calendar, day, change, cancel and moving (open times with
   `booking`) work for a page with bookings; a new booking, its open times and the setup take Appointments pages only. A
-  company with bookings keeps its Bookings link. Reminders keep the 412 rule (an Orders company sends none), so a
-  booking of a page switched back to Orders gets no reminder unless its company is an Appointments company.
+  company with bookings keeps its Bookings link.
 - scan-allow: the three entries stay, guarded by `tests/Feature/Company/ScanAllow424Test.php` (each method reads only
   its own tables).
+## Amendment 424-2
+
+- Reminders follow the bookings, not the company's type: an Appointments page of an Orders company gets them as 412
+  defines (the late-booking rule too), and a booking of a page switched back to Orders is still reminded while it is
+  booked. The run reads first one company-scoped exists on the reminder index (status scheduled or sending) and stops
+  when there is nothing to send or finish; then the 412 queries (company-scoped, BATCH 200). The 412 test "an Orders
+  company gets no reminders" now says the booking is still reminded.
+- Used for stays with canSetUp (the roles that do Setup today).
