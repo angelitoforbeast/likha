@@ -882,6 +882,8 @@ Route::middleware(['web', 'auth'])->get('/order-encode/forbeast', [\App\Http\Con
 Route::middleware(['web', 'auth'])->post('/order-encode/forbeast/{orderEncode}/resend', [\App\Http\Controllers\OrderEncodeForbeastController::class, 'resend'])->whereNumber('orderEncode')->name('order-encode.forbeast.resend');
 // Spec 314: ang mga confirmation call ng TeleSMS (bilang kada araw, failed / gave up, Resend). CEO lang.
 Route::middleware(['web', 'auth'])->get('/order-encode/telesms', [\App\Http\Controllers\OrderEncodeTelesmsController::class, 'index'])->name('order-encode.telesms');
+// Spec 422: the company's switch "Send J&T waybills to TeleSMS" (CEO or Owner).
+Route::middleware(['web', 'auth'])->post('/order-encode/telesms/waybills', [\App\Http\Controllers\OrderEncodeTelesmsController::class, 'waybills'])->middleware('throttle:30,1')->name('order-encode.telesms.waybills');
 Route::middleware(['web', 'auth'])->post('/order-encode/telesms/{row}/resend', [\App\Http\Controllers\OrderEncodeTelesmsController::class, 'resend'])->whereNumber('row')->middleware('throttle:60,1')->name('order-encode.telesms.resend');
 // Ang natutunang address ng encoder (address_notes): CEO lang. Hanapin, aprubahan, tanggihan, palitan ang sagot, bulk approve.
 Route::middleware(['web', 'auth'])->get('/order-encode/notes', [\App\Http\Controllers\OrderEncodeNotesController::class, 'index'])->name('order-encode.notes');

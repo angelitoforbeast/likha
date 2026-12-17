@@ -44,6 +44,8 @@ final class CompanySetting
         'business_type',
         // Spec 421: the company's Image Host (botcake.pro) API key, encrypted (Chatbot\ImageHost).
         'image_host.api_key',
+        // Spec 422: the J&T waybill feed to TeleSMS: each company its own switch and its own cursor and last results.
+        'telesms_waybills.enabled', 'telesms_waybills.state',
     ];
 
     /** Keys made of a prefix and a name or id (each such key is per company). */

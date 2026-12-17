@@ -52,6 +52,7 @@ class OrderEncodeTelesmsController extends Controller
             'days' => $days, 'byDay' => $byDay, 'rows' => $rows,
             'configured' => TelesmsOrders::configured(), 'live' => TelesmsOrders::since() !== null,
             'since' => TelesmsOrders::since()?->setTimezone('Asia/Manila')->format('Y-m-d H:i'),
+            'waybills' => \App\Services\Telesms\WaybillFeed::view(), // spec 422
         ]);
     }
 
@@ -78,6 +79,22 @@ class OrderEncodeTelesmsController extends Controller
         return redirect()->route('order-encode.telesms')->with($ok ? 'status' : 'error', $ok
             ? 'Order ' . $ref . ' was queued to send again.'
             : 'Not queued: TeleSMS is not set up on this site (URL or key), or the order changed meanwhile.');
+    }
+
+    /**
+     * Spec 422: the company's switch "Send J&T waybills to TeleSMS" (default off). The first time on, the copy starts
+     * telesms.waybill_feed.start_days back; on again later goes on from where it stopped. CEO or Owner, as the page.
+     */
+    public function waybills(Request $request)
+    {
+        $this->checkAccess();
+        $on = $request->boolean('on');
+        app(\App\Services\Telesms\WaybillFeed::class)->setEnabled($on);
+        \Illuminate\Support\Facades\Log::notice('TELESMS_WAYBILLS_SWITCH', ['company' => \App\Support\Company::current(), 'on' => $on, 'by' => Auth::id()]);
+
+        return redirect()->route('order-encode.telesms')->with('status', $on
+            ? 'J&T waybills will be sent to TeleSMS from the next run (every 5 minutes).'
+            : 'J&T waybills are no longer sent to TeleSMS.');
     }
 
     /** "skipped:invalid_phone" → "skipped: invalid phone"; "failed:422:customer_phone" → "failed: 422 (customer_phone)". */

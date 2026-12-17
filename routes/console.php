@@ -343,6 +343,13 @@ Schedule::command('telesms:orders-resume')
     ->everyFiveMinutes()
     ->withoutOverlapping(10);
 
+// Spec 422: the new and changed J&T waybills (from_jnts) to the company's TeleSMS, when its switch is on (default off).
+// Its own background process (no queue job): the order feed's queue and this schedule never wait on it.
+Schedule::command('telesms:send-waybills')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10)
+    ->runInBackground();
+
 // Order encode: ang natutunang address (address_notes) mula sa mga itinamang at na-deliver na order ng nakaraang 3 araw, 05:30 Manila.
 // Ligtas ulitin: bawat order ay isang beses lang nabibilang. Ang buong 60 araw ay manu-mano: order-encode:notes-build --days=60.
 Schedule::command('order-encode:notes-build --days=3')
@@ -441,6 +448,7 @@ Schedule::command('checker1:idle-warm')
 //   #13 (slice 3): order-encode:compare, order-encode:compare-final, order-encode:forbeast-resume,
 //                  order-encode:notes-build (address notes per company, D4/#17)
 //   368c-5 (slice 3): telesms:orders-resume (its pause and probe are per company)
+//   spec 422: telesms:send-waybills (each company's switch, cursor and TeleSMS)
 //   #13 (slice 4): jnt:track-sync-auto
 //   night:astra-tick: also scheduled while the company has a waiting or running Astra step (as the base entry)
 // ============================================================================================================
@@ -503,6 +511,7 @@ Schedule::command('checker1:idle-warm')
     $each('order-encode:forbeast-resume', fn ($e) => $e->everyFiveMinutes()->withoutOverlapping(10));
     $each('order-encode:notes-build --days=3', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('05:30')->withoutOverlapping(60));
     $each('telesms:orders-resume', fn ($e) => $e->everyFiveMinutes()->withoutOverlapping(10));
+    $each('telesms:send-waybills', fn ($e) => $e->everyFiveMinutes()->withoutOverlapping(10)->runInBackground()); // spec 422
     // ---- end of the per-company commands ----
 });
 
