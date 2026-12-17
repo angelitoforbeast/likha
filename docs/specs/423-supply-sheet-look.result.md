@@ -256,7 +256,8 @@ Row notes:
   - Mark delivered now also logs `delivered_at`.
   - Other pages and other reads are untouched.
 - **Revert:**
-  - Revert the three feature commits on main:
+  - Revert the four code commits on main:
+    - `fix(supply-finance) wider supplier column`
     - `feat(site-reads) ...`
     - `feat(supply-finance) ...`
     - `test(supply-finance) ...`
