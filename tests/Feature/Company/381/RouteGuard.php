@@ -181,7 +181,8 @@ final class RouteGuard
         $default = Company::isDefault($co);
         $other = array_values(array_diff(array_keys(Company::companies()), [$co]));
         $within = fn (array $set, array $of) => $set !== [] && array_diff($set, $of) === [];
-        if ($col === 'host_scope') {
+        // Spec 419: org_change_logs names its company in `company` (the slug), as host_scope does.
+        if ($col === 'host_scope' || ($col === 'company' && in_array('org_change_logs', $tables, true))) {
             $set = array_map(fn ($v) => strtolower(trim((string) $v)), $values);
             if ($neg) return $default && $within($set, $other) ? 'viewer' : null;
             // '*': a row every company shares on purpose (the fee settings' fallback), next to the viewer's own.
