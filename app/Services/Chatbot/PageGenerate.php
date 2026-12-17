@@ -205,9 +205,43 @@ class PageGenerate
         $images = ['picture'];
         for ($i = 1; $i <= $steps; $i++) { $texts[] = 'seq_' . $i; $images[] = 'seq_img_' . $i; }
         for ($i = 1; $i <= 4; $i++) { $texts[] = 'after_order_' . $i; $images[] = 'after_order_img_' . $i; }
+        // Spec 421b (amendment 1 C): the company's own fields too, in the same AI call.
+        $own = $this->ownFields($values);
+        $texts = [...$texts, ...$own['texts']];
+        $images = [...$images, ...$own['images']];
         $in = fn (array $list) => array_values(array_filter($list, fn ($k) => in_array($k, $keys, true) && ($only === null || in_array($k, $only, true))));
 
-        return ['texts' => $in($texts), 'images' => $in($images), 'steps' => $steps];
+        return ['texts' => $in($texts), 'images' => $in($images), 'steps' => $steps, 'own' => $own['labels']];
+    }
+
+    /**
+     * Spec 421b: the company's own fields Generate writes: every editable column that is not a built-in one (defaults,
+     * SHOP DETAILS), not a Generate input and not a key the system writes. A field is a picture when its kind is image,
+     * its name says so (img, image, photo, picture, pic) or its value is a picture link.
+     * @return array{texts: array<int, string>, images: array<int, string>, labels: array<string, string>}
+     */
+    private function ownFields(array $values): array
+    {
+        $builtIn = ChatbotFields::defaults();
+        $out = ['texts' => [], 'images' => [], 'labels' => []];
+        foreach ($this->screen->fields() as $f) {
+            $k = (string) $f['key'];
+            if (isset($builtIn[$k]) || $k === ShopDetails::KEY || in_array($k, ChatbotFields::INPUT_KEYS, true) || in_array($k, ChatbotFields::RESERVED, true)
+                || !ChatbotFields::isCopyable($k) || PageSettings::isSystemKey(ChatbotFields::PROVIDER . '.' . $k) || !($f['editable'] ?? false)) continue;
+            $label = (string) ($f['label'] ?? $k);
+            $words = preg_split('/[^a-z0-9]+/', strtolower($k . ' ' . $label)) ?: [];
+            $image = ChatbotFields::kind($k) === 'image' || array_intersect($words, ['img', 'imgs', 'image', 'images', 'photo', 'photos', 'picture', 'pictures', 'pic', 'pics'])
+                || self::pictureLink(trim((string) ($values[$k] ?? '')));
+            $out[$image ? 'images' : 'texts'][] = $k;
+            $out['labels'][$k] = $label;
+        }
+
+        return $out;
+    }
+
+    private static function pictureLink(string $v): bool
+    {
+        return $v !== '' && filter_var($v, FILTER_VALIDATE_URL) && (bool) preg_match('/\.(png|jpe?g|gif|webp)$/i', (string) parse_url($v, PHP_URL_PATH));
     }
 
     /** @return array{0: string, 1: string} the system and user parts of the question */
@@ -216,12 +250,14 @@ class PageGenerate
         $lang = self::str($form, 'language', 20) ?: 'Taglish';
         $about = [];
         foreach ($plan['texts'] as $k) {
+            if (isset($plan['own'][$k])) { $about[$k] = 'the page\'s own field "' . $plan['own'][$k] . '": write what its name asks for, from the product facts; one short text'; continue; }
             $about[$k] = self::ABOUT[$k] ?? (preg_match('/^seq_(\d+)$/', $k, $m)
                 ? 'follow-up ' . $m[1] . ' of ' . $plan['steps'] . ', sent when the customer stopped replying (earlier ones gentle, later ones with urgency: promo, limited stocks); one short message'
                 : (preg_match('/^after_order_(\d+)$/', $k, $m) ? ['', 'thanks for the order and what happens next', 'the order is being prepared and packed', 'the order was shipped; how to track it', 'asks if the order arrived and invites a review'][(int) $m[1]] ?? 'a message after the order' : $k));
         }
         $imgs = [];
         foreach ($plan['images'] as $k) {
+            if (isset($plan['own'][$k])) { $imgs[$k] = 'the picture of the page\'s own field "' . $plan['own'][$k] . '"'; continue; }
             $imgs[$k] = $k === 'picture' ? 'the main product picture' : (str_starts_with($k, 'seq_img_') ? 'the picture sent with follow-up ' . substr($k, 8) : 'the picture sent with after-order message ' . substr($k, 16));
         }
         $system = "You write the Messenger bot texts of an online shop in the Philippines that sells by cash on delivery.\n"

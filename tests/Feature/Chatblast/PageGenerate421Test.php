@@ -253,4 +253,43 @@ class PageGenerate421Test extends ChatblastTestCase
         \Illuminate\Support\Facades\Cache::put($key, ['state' => 'running', 'page' => 'Page Uno', 'user' => $ceo->id, 'at' => now()->subSeconds(30)->toIso8601String()], 600);
         $this->assertSame('running', $gen->status(str_repeat('d', 32))['state']);
     }
+    /** Spec 421b amendment 1 C: the company's own fields are written by the same AI call; picture-like ones get a picture. */
+    public function test_421b_c_generate_fills_the_companys_own_fields_too(): void
+    {
+        $this->actingAs($this->user());
+        $fields = app(\App\Services\ChatbotFields::class);
+        $fields->add('Supplier Note');
+        $fields->add('Bundle Offer Text');
+        $fields->add('Promo Pic');
+        $s = app(PageSettings::class);
+        // A system key in use is never written.
+        $s->set('Page Uno', 'chatbot', 'restricted_until', '2026-12-31', false, null, true);
+
+        $this->asked = [];
+        $r = $this->generated(['form' => $this->form()]);
+        $this->assertSame('done', $r['state']);
+        $f = $this->byKey($r);
+        $this->assertCount(1, $this->asked, 'one AI call for everything');
+        // The AI is told each custom field by its name.
+        $this->assertStringContainsString('- supplier_note: the page\'s own field "Supplier Note"', $this->asked[0]['user']);
+        $this->assertStringContainsString('- bundle_offer_text: the page\'s own field "Bundle Offer Text"', $this->asked[0]['user']);
+        foreach (['supplier_note', 'bundle_offer_text'] as $k) {
+            $this->assertSame('New ' . $k . ' for {name}', $f[$k]['new'], $k);
+            $this->assertSame('text', $f[$k]['kind']);
+            $this->assertArrayHasKey('was', $f[$k]);
+        }
+        // "Promo Pic" is a picture: a template picture uploaded like the built-in ones.
+        $this->assertSame('image', $f['promo_pic']['kind']);
+        $this->assertMatchesRegularExpression('#^https://botcake.pro/i/gen-\d+\.png$#', $f['promo_pic']['new']);
+        $this->assertArrayNotHasKey('restricted_until', $f);
+        // (The Generate inputs come back from the form as before; system keys never.)
+        foreach (['flow_id', 'active', 'restricted_by'] as $never) $this->assertArrayNotHasKey($never, $f, $never);
+        // A custom field whose value is a picture link is a picture too, whatever its name.
+        $fields->add('Banner');
+        $s->set('Page Uno', 'chatbot', 'banner', 'https://botcake.pro/i/banner.jpg');
+        $f = $this->byKey($this->generated(['form' => $this->form(), 'only' => ['banner', 'supplier_note']]));
+        $this->assertEqualsCanonicalizing(['banner', 'supplier_note'], array_keys($f));
+        $this->assertSame('image', $f['banner']['kind']);
+        $this->assertSame('text', $f['supplier_note']['kind']);
+    }
 }
