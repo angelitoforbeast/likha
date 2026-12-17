@@ -64,6 +64,17 @@ class AllowedIpsCompanyTest extends SliceE2TestCase
         $this->assertSame(['203.0.113.7'], AllowedIp::pluck('ip_address')->all());
     }
 
+    /** Spec 419-6: adding an allowed IP stays with the roles that had it before 419; no new role gets it. */
+    public function test_419_6_no_new_role_adds_an_allowed_ip(): void
+    {
+        foreach (['Marketing Manager', 'Marketing Assistant - OIC', 'Senior Marketing', 'QA - OIC', 'marketing - oic'] as $i => $role) {
+            $this->signIn('likha', $role);
+            $this->post('/allowed-ips', ['ip_address' => '203.0.113.' . (40 + $i)])->assertForbidden();
+            $this->get('/allowed-ips')->assertOk()->assertDontSee('Add IP');
+        }
+        $this->assertSame(0, AllowedIp::count());
+    }
+
     public function test_368e_a1_an_oic_of_the_second_company_manages_its_own_list(): void
     {
         $l = $this->signIn('likha', 'Data Encoder - OIC');

@@ -266,8 +266,8 @@ Route::get('/allowed-ips', function () {
 
 Route::post('/allowed-ips', function () {
     $role = auth()->user()->employeeProfile?->role;
-    // Spec 419-5: the OIC roles of the encoding and marketing departments (App\Support\Roles), as the two OICs before.
-    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !\App\Support\Roles::isEncodingOic($role) && !\App\Support\Roles::isMarketingOic($role))) abort(403);
+    // Spec 419-6: only the roles that had it before 419; no new role.
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Data Encoder - OIC', 'Marketing - OIC']))) abort(403);
 
     return app(AllowedIpController::class)->store(request());
 })->name('allowed_ips.store');

@@ -22,7 +22,7 @@
         @endif
 
         {{-- Add form (only for allowed creators) --}}
-        @php $role = auth()->user()->employeeProfile?->role; $createAllowed = \App\Support\AccountRoles::isCeoOrOwner($role) || \App\Support\Roles::isEncodingOic($role) || \App\Support\Roles::isMarketingOic($role); /* spec 419-5: as the POST route */ @endphp
+        @php $role = auth()->user()->employeeProfile?->role; $createAllowed = \App\Support\AccountRoles::isCeoOrOwner($role) || in_array($role, ['Data Encoder - OIC','Marketing - OIC']); @endphp
         @if($createAllowed)
         <div class="bg-white rounded-xl shadow p-4 border">
             <div class="font-semibold mb-3">Add IP</div>
