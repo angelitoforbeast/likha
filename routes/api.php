@@ -110,6 +110,8 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::patch('/chart/boxes/{box}', 'patchBox')->name('chart.boxes.update');
         Route::delete('/chart/boxes/{box}', 'removeBox')->name('chart.boxes.destroy');
         Route::post('/chart/moves', 'move')->name('chart.moves');
+        // Spec 419b: where boxes were dragged on the canvas, and "Tidy up".
+        Route::put('/chart/layout', 'chartLayout')->name('chart.layout');
         // Spec 392: the site's menu for one person and the one-time sign-on (also behind bot_sign_on.enabled).
         Route::get('/menu', 'menu')->name('menu');
         Route::post('/sign-on', 'signOn')->name('sign-on');
