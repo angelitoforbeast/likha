@@ -11,7 +11,9 @@ Branch `feat/421-page-settings` on base `ae487ce9`. Not pushed, deployed or merg
 | 1 | `ae3fdecf` | list, one-page editor, one save model, Copy/Paste values, page access, system keys hidden, identity route for the bot, Replace upload to the Image Host |
 | 2 | `ce32dd57` | Generate (texts with the company's AI keys, pictures from templates, Was/New review, Regenerate per field, bulk Generate) |
 | fix | `2f533438` | list shows the product name; Add step stays on one line on a phone |
-| docs | this file | |
+| docs | `49214112`, `8543155a` | this file |
+| 421-4 | `f9e376d5` | reviewer's rulings 1-10 and note 421-5 (below) |
+| docs | this file | amendment 421-4 |
 
 Migrations: **none**. New values are `page_settings` rows (`chatbot.product_name`, `selling_points`, `who_buys`,
 `product_photos`, `promo`). New app setting key `image_host.api_key` (per company, encrypted; marked `company` in
@@ -106,6 +108,25 @@ Full suite, parallel runner (`likha-prun.sh`, 12 jobs), base `ae487ce9` vs head 
 - Still failing as at base: ChatbotDataSpeedTest::S_207_9, CopyValuesScreenTest::S_343_4, CopyValuesServerTest::S_343_3,
   SequencePoolThroughputTest::BP_2_H, ExampleTest, ItemTableFitScriptTest, AstraAddressRulesTest::S_26_18.
 
+After amendment 421-4 (head `f9e376d5`):
+
+| | units | tests counted | failing tests |
+|---|---|---|---|
+| head `f9e376d5` | 429 | 11,347 (13 new tests: 6 in `PageSettings4214Test`, 5 in `PageSettings4214ScriptTest`, 1 each in `PageGenerate421Test` and `PageSettingsIdentity421Test`) | 12 |
+
+- Every failure is on the earlier lists: still failing as at base (ChatbotDataSpeedTest::S_207_9,
+  CopyValuesScreenTest::S_343_4, CopyValuesServerTest::S_343_3, SequencePoolThroughputTest::BP_2_H, ExampleTest,
+  ItemTableFitScriptTest) or the parallel run's load/order ones (AstraReplayCommandTest::S_31_3, MarketingSummaryPerfTest
+  x2, Read395PinTest x2), plus ChatbotTestTabTest::S_091_1 (a timing test; passes alone, as does AstraReplay).
+- A first run caught three of mine, fixed before the commit: the company guards (CompanyScan, EveryGetRoute,
+  OwnerRouteWalk) on the page-ID read (now `Company::scope`d; `lastEdits` and `pageIds` read the listed pages'
+  spellings and have reviewed reasons in `scan-allow-381.php`); old test S_081 adds a "Promo" column with "+ Column"
+  (allowed again); old test S_152_9 checks the old grid's guesses line (updated to the Auto line).
+- Old tests changed by the rulings: `PageSettings421Test` copy test (the row is the old grid's row now),
+  `ChatbotPasteMapTest::S_152_9` (the guesses line).
+- `npm run build` OK. JS tests run in node through PHPUnit (`tests/js/call-global.cjs`); each failed on the scripts
+  before the fix.
+
 Speed: list of 124 pages with long prompts and messages (7 long fields of ~11 KB each per page): **47.9 KB, 20
 queries, 50 ms** on sqlite in one request (`test_the_list_of_124_pages_with_long_prompts_is_one_small_request`, limit
 300 KB). The editor reads one page.
@@ -126,10 +147,54 @@ Local made-up data only. Site shots are the viewport (the chatblast layout scrol
 The site rig swaps the layout's Tailwind CDN for a local build of the same classes (no outside host reachable). The
 bot rig replaces only the signed identity hop with a local forward to the site's own `/chatbot/pages-api`.
 
+## Amendment 421-4 (reviewer's rulings)
+
+Each item had a failing test first (run against the code before the fix), then the fix.
+
+| # | Ruling | Done | Test |
+|---|---|---|---|
+| 1 | Save 409 on stored CRLF | Stored and sent values compared as the editor shows them (CRLF/CR as LF, the same trim); written with LF | `PageSettings4214Test::test_421_4_1_*` |
+| 2 | Copy/Paste compatible with the old grid and Sheets | `row()` = `copyColumns()` = the old grid's columns without FLOW, in its order, cells as `/chatbot/data` gives them (no page name/ID/Bot/FLOW in front). "Starting at field" has **Auto** first and by default in the editor's Paste a row, the list's Paste into selected and the Table view's Edit paste: a first cell equal to the page's name starts at the page columns (Page name, Page ID, Bot, FLOW), equal to its page ID at Page ID; anything else starts at the first bot field (PRICE). Bulk rows are matched to pages by name or page ID in their first cells | `test_421_4_2_copy_values_is_exactly_the_old_grid_row`; `PageSettings4214ScriptTest::test_421_4_2_*` (old Copy row, Sheets row with page name first, with page ID first, row at PRICE, Table view cut) |
+| 3 | Generate inputs never grid/Sheets columns | `ChatbotFields::INPUT_KEYS` (product name, selling points, who buys, product photos, promo) never become columns by being in use; in-use keys ordered by key, never by the database's order. Still editor fields (Product tab). A column a company adds itself with "+ Column" (e.g. Promo, old test S_081) stays its column, as before | `test_421_4_3_*` |
+| 4 | Body limits for Replace and Save | Site `SiteIdentityGuard::maxBody`: POST `page-settings/upload` 16 MB, `page-settings/save` 2 MB, everything else 256 KB as before; signature, time, nonce and rate checks unchanged. Bot: refuses past the same limits with 413 before sending | Site `PageSettingsIdentity421Test::test_421_4_*` (real guard, signed: 1 MB save and 3 MB picture pass; 2.2 MB save, 17 MB upload, 300 KB cells/generate get 413); bot `PageSettingsTest::test_421_4_*` |
+| 5 | Speed | `find()` by page ID: one read of that ID's rows (`provider, key, active` index) then the list check; the editor's page switcher: one read of the listed pages' page_id rows (`pageIds`), no per-page settings load; `lastEdits()` filtered on the listed pages' stored spellings (`page_name IN`, index `page_name, provider, key, active`), no `LOWER(TRIM())` on the filtered column. Bulk Copy values and Paste into selected read through `CbUi.pool`: 2 at a time, at most 100 starts a minute (under the bot's 120/min), with progress | `test_421_4_5_*` (no other page's values read by page, page by name, row, editor); `PageSettings4214ScriptTest::test_421_4_5_*` |
+| 6 | `.then(redo)` before `redo` | `redo` is a function declaration; the preview shows "Reading the values: n of N" and is drawn again when all are in; Save is off until then (and if a page could not be read) | `PageSettings4214ScriptTest::test_421_4_6_*` |
+| 7 | Insert at 20/20 dropped step 20 | `CbUi.insertStep`: refused with "All 20 steps are used, so nothing was inserted. Delete a step first, then insert." | `test_421_4_7_*` |
+| 8 | `?generate=<token>` on another page | The status carries `page_id`; `CbGenerate.samePage` checks it (or the name when there is no ID): another page's result shows an error and nothing is put in | `test_421_4_8_*` |
+| 9 | Huge product photos / stuck "running" | `PageImages::decodable`: at most 10 MB and 24 million pixels, read from the header before decoding; the download stops past 10 MB. A run that dies is written as failed at shutdown, and a "running" older than 620 s reads as failed | `PageGenerate421Test::test_421_4_9_*` |
+| 10 | Flow change in save() | The flow link is inside the fields' transaction; the editor sends `flow_was` and a changed flow is a 409 conflict like a field (unless forced); a failing link takes the fields back | `test_421_4_10_*` |
+
+Note 421-5 (spec 419 renames "Marketing" to "Marketing Staff 1"): the set-up rights of `/chatbot/pages`, the Table view
+(`ChatbotController::SETUP_ROLES`, now also used by `ChatbotPagesController` and `PageSettingsScreen`) and the Owners
+screen (`ChatbotOwnersController::MARKETING`) take "Marketing Staff 1" exactly as "Marketing" (both kept). No other new
+role added. Test: `PageSettings4214Test::test_421_5_*` (Marketing and Marketing Staff 1 set up pages and open Owners,
+Marketing Staff 2 does not; failed before the change). Seeing the screens at all still follows the `/chatblast` nav
+rule (nav_link_role_visibility rows by role name): spec 419's rename must carry those rows to "Marketing Staff 1".
+
+Queries per action, 124 pages (sqlite, the test's counts; "rows" = settings rows with a value of another page than the
+one opened, page_id rows of the switcher aside):
+
+| action | before: cold queries / rows | after: cold queries / rows | after: warm queries / rows |
+|---|---|---|---|
+| list | 20 / all pages (the list needs them) | 22 / 0 | 18 / 0 |
+| page (by page ID) | 154 / 868 (every page's settings) | 36 / 0 | 30 / 0 |
+| page (by name) | 33 / 868 | 35 / 0 | 29 / 0 |
+| row (Copy values) | 17 / every page's page_id lookups | 14 / 0 | 11 / 0 |
+| values (another page) | 15 / same | 14 / 0 | 11 / 0 |
+| editor screen (HTML) | not measured | 16 / 0 | 6 / 0 |
+
+(Before = the same test on the code before the fix; the "rows" column was then counted as all settings rows read.)
+
+Index use (sqlite `EXPLAIN QUERY PLAN`): `lastEdits` inner query `SEARCH page_settings USING COVERING INDEX
+(page_name=? AND provider=?)`, outer `SEARCH USING INTEGER PRIMARY KEY`; `find` by page ID and `pageIds`: `SEARCH USING
+INDEX (provider=? AND key=? AND active=?)`. Expected on MySQL: the inner query a range read of
+`page_settings(page_name, provider, key, active)` for the listed names ("Using where; Using index"), joined `eq_ref` on
+PRIMARY.
+
 ## Open decisions / notes
 
-1. Bot menu: `/chatbot/pages` works on the bot but is not in the bot's menu (amendment 104-3 hides the site chatbot
-   section). Add it?
+1. Bot menu: done on the bot by amendment 109-1 (Page settings shown where the site's Chatbot link is, to whoever the
+   site gives `/chatblast`).
 2. Image Host key has no settings screen: set `IMAGE_HOST_KEY` in env or the encrypted app setting
    `image_host.api_key` per company. Without it Replace says "Not uploaded: Image Host key missing" and Generate
    gives texts only.
@@ -138,8 +203,9 @@ bot rig replaces only the signed identity hop with a local forward to the site's
 4. Generate runs after the answer in the PHP-FPM worker: the pool's `request_terminate_timeout` must allow ~2 minutes.
 5. Follow-up timing shows only when the page's flow subscribes a sequence; otherwise the steps show order only (no
    timing setting invented). "Preview as Messenger" toggle on the timeline left out.
-6. Bot uploads (Replace) go as base64 in the identity body (up to ~13 MB for a 10 MB photo): the site's
-   nginx/PHP body limits must allow it.
+6. Bot uploads (Replace) go as base64 in the identity body (up to ~13 MB for a 10 MB photo). The site's guard now
+   takes it (amendment 421-4), but the servers' nginx `client_max_body_size` and PHP `post_max_size` must also allow
+   16 MB on both sites before the release, or a large Replace from the bot is refused by the server.
 7. Production uses the Tailwind v3 CDN on this layout; all classes used work in v3.
 8. The bot carries copies of the five site scripts (`resources/js/site-screens/page-settings`): any change to the
    site's scripts must be copied there.
