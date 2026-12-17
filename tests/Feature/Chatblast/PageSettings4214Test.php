@@ -241,8 +241,9 @@ class PageSettings4214Test extends ChatblastTestCase
             $this->assertSame($setUp, $this->api('list')->assertOk()->json('can_set_up'), $role);
             $this->assertSame($setUp, $this->api('page', ['page' => '1001'])->assertOk()->json('page.can_set_up'), $role);
             $this->getJson('/chatbot/data')->assertOk();
-            // The Owners screen (/chatbot/owners) takes the same names.
-            $this->assertSame($setUp ? 200 : 403, $this->getJson('/chatbot/owners')->status(), $role.' owners');
+            // The Owners screen (/chatbot/owners): since spec 419-5 every marketing role opens it (App\Support\Roles), so
+            // Marketing Staff 2 too; the set-up rights above stay with the listed names.
+            $this->assertSame(200, $this->getJson('/chatbot/owners')->status(), $role.' owners');
         }
     }
 }
