@@ -54,6 +54,8 @@ return [
     'chatblast.paused' => 'company',
     'order_encode_import_shadow' => 'company',
     'business_type' => 'company', // spec 412 (amendment 412-1): Orders or Appointments
+    'telesms_waybills.enabled' => 'company', // spec 422: the J&T waybill feed switch
+    'telesms_waybills.state' => 'company', // spec 422: the feed's cursor and last results
     'order_encode_import_daily_cap' => 'company',
     'order_encode_import_skip_pages' => 'company',
     'order_encode_import_skipped' => 'company',

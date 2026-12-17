@@ -34,6 +34,47 @@
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      {{-- Spec 422: the company's J&T waybills (from_jnts) copied to its TeleSMS every 5 minutes, new and changed rows. --}}
+      <section id="telesms-waybills" class="mb-4 mt-2 rounded border border-gray-200 p-3 text-sm">
+        <div class="flex flex-wrap items-center gap-3">
+          <h3 class="font-semibold text-gray-700">Send J&amp;T waybills to TeleSMS</h3>
+          @if ($waybills['enabled'])
+            <span class="rounded bg-green-100 px-2 py-0.5 text-green-800">On</span>
+          @else
+            <span class="rounded bg-gray-100 px-2 py-0.5 text-gray-700">Off</span>
+          @endif
+          <form method="POST" action="{{ route('order-encode.telesms.waybills') }}">
+            @csrf
+            <input type="hidden" name="on" value="{{ $waybills['enabled'] ? '0' : '1' }}">
+            <button type="submit" class="rounded border px-2 py-0.5 text-blue-700">{{ $waybills['enabled'] ? 'Turn off' : 'Turn on' }}</button>
+          </form>
+        </div>
+        <p class="mt-1 text-gray-600">
+          New and changed J&amp;T waybills are sent to this company's TeleSMS every 5 minutes (500 rows a batch), for its telemarketers.
+          The first time it is turned on, it starts {{ (int) config('telesms.waybill_feed.start_days', 60) }} days back.
+          @unless ($waybills['configured']) <b>Nothing is sent until the TeleSMS URL and key are set.</b> @endunless
+        </p>
+        <table class="mt-2 text-left text-sm"><tbody>
+          <tr><th class="pr-4 font-normal text-gray-500">Last successful send</th><td>{{ $waybills['last_ok_at'] ?? 'never' }}</td></tr>
+          <tr><th class="pr-4 font-normal text-gray-500">Rows sent today</th><td>{{ $waybills['sent_today'] }}</td></tr>
+          <tr><th class="pr-4 font-normal text-gray-500">Copied up to</th><td>{{ $waybills['cursor_at'] ?? '-' }}</td></tr>
+          <tr><th class="pr-4 align-top font-normal text-gray-500">Last error</th>
+          <td class="break-words">
+            @if ($waybills['last_error'])
+              {{ $waybills['last_error']['at'] }}: @if ($waybills['last_error']['status'] !== null)HTTP {{ $waybills['last_error']['status'] }}, @endif{{ $waybills['last_error']['reason'] }}
+            @else
+              none
+            @endif
+          </td></tr>
+          @if ($waybills['rejected'])
+            <tr><th class="pr-4 align-top font-normal text-gray-500">Last rejected rows</th>
+            <td class="break-words">
+              {{ $waybills['rejected']['at'] }}: {{ $waybills['rejected']['count'] }} row(s)@foreach ($waybills['rejected']['first'] as $r); {{ $r['waybill_number'] }}: {{ $r['reason'] }}@endforeach
+            </td></tr>
+          @endif
+        </tbody></table>
+      </section>
+
       <table class="w-full table-fixed text-left text-sm" id="telesms-days">
         <thead class="sticky top-0 z-10 border-b border-gray-200 bg-white text-gray-500">
           <tr>
