@@ -88,4 +88,23 @@ class PageSettings421bScriptTest extends TestCase
         $this->assertSame(array_filter($f, fn ($v) => $v !== ''), $this->call('CbUi', ['chatbot-pages-ui.js'], 'filterRead', '?' . $query));
         $this->assertSame([], $this->call('CbUi', ['chatbot-pages-ui.js'], 'filterRead', '?generate=x&f_unknown=1'));
     }
+    public function test_421b_3_follow_ups_have_no_add_step_and_every_editor_text_box_fits_its_text(): void
+    {
+        $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-editor.js');
+        // The owner: "alisin yung add step". Delete, Regenerate and drag stay; the "n of 20 used" text stays.
+        foreach (['data-step-add="', 'data-step-insert="', 'Add step', 'Insert step here'] as $gone) $this->assertStringNotContainsString($gone, $src);
+        foreach (['data-step-delete="', 'data-drag="', ' used</span>'] as $kept) $this->assertStringContainsString($kept, $src);
+        // Every text box of the editor grows with its text: data-fit, no inner scroll bar, no drag handle.
+        preg_match_all('/<textarea (?:id="[^"]*" )?data-key=[^>]*>/', str_replace("' + ", '', $src), $boxes);
+        $this->assertGreaterThanOrEqual(3, count($boxes[0]));
+        foreach ($boxes[0] as $box) {
+            $this->assertStringContainsString('data-fit', $box);
+            $this->assertStringContainsString('overflow-hidden', $box);
+            $this->assertStringNotContainsString('resize-y', $box);
+        }
+        // Fitted after every paint, on typing and when the window changes size (a phone turned, a window made smaller).
+        $this->assertStringContainsString('U.fit(root)', $src);
+        $this->assertStringContainsString('U.fit(e.target)', $src);
+        $this->assertMatchesRegularExpression("/on\\(window, 'resize'/", $src);
+    }
 }

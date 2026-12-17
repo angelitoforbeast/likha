@@ -62,6 +62,7 @@
     var focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
     var caret = focus ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     root.innerHTML = top() + '<div data-body>' + body() + '</div>' + phoneBar();
+    U.fit(root);
     (root.closest('main') || document.scrollingElement).scrollTop = keepScroll;
     if (focus) {
       var el = root.querySelector('[data-key="' + focus + '"]');
@@ -177,7 +178,7 @@
       + '<div class="flex items-start gap-2"><div class="min-w-0"><div class="flex items-center gap-2"><h3 class="text-[15px] font-semibold text-gray-900">' + esc(f.label) + '</h3>' + (e ? '<span class="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span>' : '') + '</div>'
       + (f.hint ? '<p class="mt-0.5 text-[12.5px] text-gray-500">' + esc(f.hint) + '</p>' : '') + '</div>'
       + '<div class="ml-auto flex items-center gap-0.5 -mr-1 -mt-0.5">' + tool('data-field-history="' + key + '"', D.hist, 'History') + regen(key) + '</div></div>'
-      + '<textarea data-key="' + key + '" rows="' + (f.group === 'ai' ? 14 : 8) + '" ' + (f.editable ? '' : 'readonly') + ' aria-label="' + esc(f.label) + '" class="mt-3 w-full rounded-xl border px-3.5 py-3 text-[14px] leading-[1.6] text-gray-800 resize-y focus:outline-none focus:ring-2 focus:ring-blue-500/30 ' + (e ? 'bg-white border-amber-300' : 'border-gray-200 bg-gray-50/50') + '">' + esc(v) + '</textarea>'
+      + '<textarea data-key="' + key + '" data-fit="3" rows="3" ' + (f.editable ? '' : 'readonly') + ' aria-label="' + esc(f.label) + '" class="mt-3 w-full rounded-xl border px-3.5 py-3 text-[14px] leading-[1.6] text-gray-800 resize-none overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500/30 ' + (e ? 'bg-white border-amber-300' : 'border-gray-200 bg-gray-50/50') + '">' + esc(v) + '</textarea>'
       + lockedNote(f)
       + '<div class="mt-2 flex items-center gap-2 text-xs text-gray-400">' + (e ? '<span class="font-medium text-amber-700">Changed from the saved version · <button type="button" data-undo="' + key + '" class="underline">Undo</button></span>' : '<span>Use {name} for the customer\'s first name</span>')
       + '<span data-count="' + key + '" class="ml-auto tabular-nums ' + ([...v].length > f.max ? 'text-red-600 font-medium' : '') + '">' + [...v].length.toLocaleString() + ' / ' + f.max.toLocaleString() + '</span></div></div>';
@@ -198,7 +199,7 @@
   }
   function area(key, rows) {
     var f = F(key);
-    return '<textarea id="f-' + key + '" data-key="' + key + '" rows="' + (rows || 4) + '" ' + (f.editable ? '' : 'readonly') + ' class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-blue-500/30">' + esc(val(key)) + '</textarea>';
+    return '<textarea id="f-' + key + '" data-key="' + key + '" data-fit="' + (rows || 3) + '" rows="' + (rows || 3) + '" ' + (f.editable ? '' : 'readonly') + ' class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm leading-relaxed resize-none overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500/30">' + esc(val(key)) + '</textarea>';
   }
 
   function product() {
@@ -266,23 +267,16 @@
     var s = SEQ[tab], n = used(tab);
     return '<div class="ml-auto flex items-center gap-3"><div class="hidden sm:flex items-center gap-2.5"><div class="w-24 h-1.5 rounded-full bg-gray-200 overflow-hidden"><div class="h-full bg-blue-600 rounded-full" style="width:' + Math.round(n / s.max * 100) + '%"></div></div>'
       + '<span class="text-[13px] text-gray-600"><b class="font-semibold text-gray-900">' + n + '</b> of ' + s.max + ' used</span></div>'
-      + '<button type="button" data-step-add="' + tab + '" class="' + U.btn.ghost + ' shrink-0 whitespace-nowrap" ' + (n >= s.max ? 'disabled' : '') + '>' + ic(D.plus) + 'Add step</button></div>';
+      + '</div>';
   }
   function timeline(tab) {
     var s = SEQ[tab], n = used(tab), timing = tab === 'followups' ? (st.data.followup_timing || {}) : {};
     var phoneUsage = '<div class="sm:hidden mb-3 text-[13px] text-gray-600"><b class="font-semibold text-gray-900">' + n + '</b> of ' + s.max + ' used</div>';
     var noTiming = tab === 'followups' && !Object.keys(timing).length ? '<p class="mb-4 text-[12.5px] text-gray-500">The send time of each step comes from the sequence of the page\'s flow; none is set for this page, so the steps show their order only.</p>' : '';
-    var insert = function (at) {
-      if (n >= s.max) return '<div class="h-4"></div>';
-      return '<div class="relative flex items-center h-9 lg:h-11 pl-[54px] lg:pl-[96px]"><span class="absolute left-[11px] lg:left-[26px] z-10 w-5 h-5 rounded-full bg-gray-50 ring-1 ring-gray-300 text-gray-400 grid place-items-center">' + ic(D.plus, 'w-3 h-3') + '</span>'
-        + '<span class="flex-1 border-t border-dashed border-gray-200"></span><button type="button" data-step-insert="' + tab + ':' + at + '" class="px-3 inline-flex items-center gap-1 text-[12.5px] font-medium text-gray-400 hover:text-blue-700">' + ic(D.plus, 'w-3.5 h-3.5') + 'Insert step here</button><span class="flex-1 border-t border-dashed border-gray-200"></span></div>';
-    };
     var rows = [];
     for (var i = 1; i <= n; i++) rows.push(stepRow(tab, i, timing[i]));
-    var end = n < s.max ? '<div class="relative flex gap-3 lg:gap-6 items-center"><div class="w-[42px] lg:w-[72px] shrink-0 flex justify-center"><span class="relative z-10 w-8 h-8 lg:w-9 lg:h-9 rounded-full border-2 border-dashed border-gray-300 bg-gray-50 text-gray-400 grid place-items-center">' + ic(D.plus) + '</span></div>'
-      + '<button type="button" data-step-add="' + tab + '" class="flex-1 min-h-16 rounded-2xl border-2 border-dashed border-gray-200 flex flex-wrap items-center gap-x-3 px-5 py-3 text-left text-sm text-gray-500 hover:border-gray-300"><span class="font-medium text-blue-700 inline-flex items-center gap-1.5">' + ic(D.plus) + 'Add step ' + (n + 1) + '</span><span>' + (s.max - n) + ' of ' + s.max + ' slots left.' + (tab === 'followups' ? ' Follow-ups stop when the customer replies or orders.' : '') + '</span></button></div>' : '';
     return phoneUsage + noTiming + '<div class="relative">' + (n ? '<span class="absolute left-[20px] lg:left-[35px] top-8 bottom-8 w-0.5 bg-gray-200"></span>' : '')
-      + rows.map(function (r, k) { return r + insert(k + 2); }).join('') + (n ? '' : '') + end + '</div>';
+      + rows.join('<div class="h-4"></div>') + '</div>';
   }
   function stepRow(tab, i, when) {
     var s = SEQ[tab], ik = s.img + i, tk = s.txt + i, img = val(ik), txt = val(tk), e = edited(ik) || edited(tk);
@@ -312,7 +306,7 @@
       + (when ? '<span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[12px] text-gray-600">' + ic(D.clock, 'w-3 h-3') + esc(when) + (tab === 'followups' && when !== 'Right away' ? ' of no reply' : '') + '</span>' : '')
       + (e ? '<span class="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span>' : '') + tools + '</div>'
       + '<div class="flex items-end gap-2.5">' + U.avatar(st.data.page.page, 'w-7 h-7 lg:w-8 lg:h-8 text-[9px] lg:text-[10px] rounded-full')
-      + '<textarea data-key="' + tk + '" rows="5" aria-label="Step ' + i + ' message" class="flex-1 min-h-[96px] lg:min-h-[132px] px-4 lg:px-5 py-3 lg:py-4 text-[15px] lg:text-[15.5px] rounded-[22px] rounded-bl-md leading-[1.6] text-gray-900 resize-y border-0 bg-[#f0f2f5] focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500 focus:shadow-[0_0_0_6px_rgba(59,130,246,.12)]" placeholder="Message of step ' + i + '">' + esc(txt) + '</textarea></div>'
+      + '<textarea data-key="' + tk + '" data-fit="3" rows="3" aria-label="Step ' + i + ' message" class="flex-1 min-h-[96px] lg:min-h-[132px] px-4 lg:px-5 py-3 lg:py-4 text-[15px] lg:text-[15.5px] rounded-[22px] rounded-bl-md leading-[1.6] text-gray-900 resize-none overflow-hidden border-0 bg-[#f0f2f5] focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500 focus:shadow-[0_0_0_6px_rgba(59,130,246,.12)]" placeholder="Message of step ' + i + '">' + esc(txt) + '</textarea></div>'
       + '<div class="mt-2 pl-9 lg:pl-[42px] flex items-center text-xs text-gray-400"><span>' + (tab === 'followups' ? 'Use {name} for the customer\'s first name · sent right after the image' : 'Use {name} for the customer\'s first name') + '</span>'
       + '<span data-count="' + tk + '" class="ml-auto tabular-nums ' + ([...txt].length > max ? 'text-red-600 font-medium' : '') + '">' + [...txt].length.toLocaleString() + ' / ' + max.toLocaleString() + '</span></div>'
       + '</div></div></div>';
@@ -666,6 +660,7 @@
     var k = e.target.dataset && e.target.dataset.key;
     if (!k) return;
     set(k, e.target.value);
+    if (e.target.tagName === 'TEXTAREA') U.fit(e.target);
     var f = F(k), n = [...e.target.value].length, c = root.querySelector('[data-count="' + k + '"]');
     if (c && f) { c.textContent = n.toLocaleString() + ' / ' + f.max.toLocaleString(); c.classList.toggle('text-red-600', n > f.max); c.classList.toggle('font-medium', n > f.max); }
     repaintStatus();
@@ -710,13 +705,6 @@
       var ph = val('product_photos').split('\n').filter(function (l) { return l.trim(); });
       ph.splice(+x.dataset.photoRemove, 1);
       set('product_photos', ph.join('\n')); render(); return;
-    }
-    if ((x = U.hit(root, t, '[data-step-add]'))) { var tb = x.dataset.stepAdd, l = steps(tb); if (l.length < SEQ[tb].max) { l.push(['', '']); writeSteps(tb, l); stepsLen[tb] = l.length; focusStep(tb, l.length); } return; }
-    if ((x = U.hit(root, t, '[data-step-insert]'))) {
-      // Amendment 421-4: with every step in use, Insert would drop the last one: refused with a message instead.
-      var a = x.dataset.stepInsert.split(':'), ins = U.insertStep(steps(a[0]), +a[1], SEQ[a[0]].max);
-      if (ins.error) { U.toast(ins.error, 'error'); return; }
-      writeSteps(a[0], ins.list); focusStep(a[0], +a[1]); return;
     }
     if ((x = U.hit(root, t, '[data-step-delete]'))) {
       var b = x.dataset.stepDelete.split(':'), l3 = steps(b[0]), it = l3[+b[1] - 1];
@@ -778,6 +766,7 @@
   }, true);
   var guard = function (e) { if (st.data && !st.leaving && dirtyCount()) { e.preventDefault(); e.returnValue = ''; } };
   on(window, 'beforeunload', guard);
+  on(window, 'resize', function () { U.fit(root); });
   on(window, 'hashchange', function () { var t = location.hash.slice(1); if (TABS.some(function (x) { return x[0] === t; }) && t !== st.tab) { st.tab = t; render(); } });
 
   // Generate (chatbot-page-generate.js) works on this editor's draft through ctx.
