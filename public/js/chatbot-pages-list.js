@@ -13,7 +13,8 @@
   var api = U.makeApi(cfg.api);
   var PER = 50;
   // Spec 421b: the whole window wide; Bot type after Bot; flow and product wrap to two lines instead of being cut.
-  var COLS = 'grid grid-cols-[40px_minmax(220px,1.5fr)_78px_minmax(110px,0.7fr)_minmax(160px,1.3fr)_minmax(140px,1fr)_minmax(170px,1.3fr)_96px_130px_128px] items-center gap-x-4';
+  // The minimums fit a 1440 window with the bot's sidebar (about 1100 px); Open / Copy / More show over the row's end.
+  var COLS = 'grid grid-cols-[32px_minmax(180px,1.5fr)_64px_minmax(88px,0.7fr)_minmax(120px,1.3fr)_minmax(124px,1fr)_minmax(130px,1.3fr)_minmax(72px,0.5fr)_minmax(104px,0.8fr)_24px] items-center gap-x-3';
 
   // st.f: the column filters (spec 421b amendment 1 B), applied by the site; in the address as f_<name>=….
   var st = {data: null, q: '', filter: 'all', level: '', sort: 'active', page: 1, selected: new Set(), error: '', f: U.filterRead(location.search)};
@@ -46,8 +47,12 @@
     load();
   }
 
+  // Amendment 421b-2: only the latest list call is shown; an older answer that comes back later is dropped.
+  var loads = 0;
   function load() {
+    var mine = ++loads;
     return api('list', 'GET', filterParams()).then(function (r) {
+      if (mine !== loads) return;
       if (!r.ok) { st.error = r.data.error || 'The pages could not be loaded (' + r.status + ').'; render(); return; }
       st.data = r.data; st.error = '';
       if (typeof r.data.generate === 'boolean') cfg.generate = r.data.generate && window.CbGenerate ? '1' : '0';
@@ -133,7 +138,7 @@
       + '<span role="columnheader">' + sortHead('name', 'Page') + '</span><span role="columnheader" class="flex items-center">' + sortHead('active', 'Bot') + colf('active', 'Bot') + '</span>'
       + '<span role="columnheader" class="flex items-center whitespace-nowrap">Bot type' + colf('type', 'Bot type') + '</span><span role="columnheader" class="flex items-center">Flow' + colf('flow', 'Flow') + '</span>'
       + '<span role="columnheader" class="flex items-center">' + sortHead('problems', 'Status') + colf('status', 'Status') + '</span><span role="columnheader" class="flex items-center">Product' + colf('product', 'Product') + '</span>'
-      + '<span role="columnheader" class="flex items-center justify-end whitespace-nowrap">' + sortHead('chats', 'Chats today') + colf('today', 'Chats today') + '</span><span role="columnheader" class="flex items-center whitespace-nowrap">' + sortHead('edited', 'Last edited') + colf('edited', 'Last edited') + '</span><span></span></div>'
+      + '<span role="columnheader" class="flex items-center justify-end text-right">' + sortHead('chats', 'Chats today') + colf('today', 'Chats today') + '</span><span role="columnheader" class="flex items-center">' + sortHead('edited', 'Last edited') + colf('edited', 'Last edited') + '</span><span></span></div>'
       + (rows.length ? rows.map(row).join('') : '<div class="px-6 py-10 text-center text-sm text-gray-500">No page matches the search and filters.</div>')
       + '</div>';
 
@@ -251,7 +256,7 @@
       + (sel ? '<span class="absolute left-0 inset-y-0 w-[3px] bg-blue-600"></span>' : '')
       + '<span class="pl-1" role="cell"><button type="button" data-select="' + esc(p.page) + '" aria-pressed="' + sel + '" aria-label="Select ' + esc(p.page) + '">' + U.cbx(sel) + '</button></span>'
       + '<div role="cell" class="flex items-center gap-3 min-w-0">' + U.avatar(p.page)
-      + '<div class="min-w-0"><div class="flex items-center gap-1.5"><a href="' + esc(editorUrl(p)) + '" class="truncate text-[14px] font-semibold text-gray-900 hover:underline decoration-gray-300 underline-offset-2">' + esc(p.page) + '</a>' + (p.page_id ? U.fb('w-3.5 h-3.5') : '') + '</div>'
+      + '<div class="min-w-0"><div class="flex items-start gap-1.5"><a href="' + esc(editorUrl(p)) + '" title="' + esc(p.page) + '" class="line-clamp-2 break-words text-[14px] font-semibold text-gray-900 hover:underline decoration-gray-300 underline-offset-2">' + esc(p.page) + '</a>' + (p.page_id ? U.fb('w-3.5 h-3.5') : '') + '</div>'
       + '<div class="text-[11.5px] text-gray-400 font-mono tracking-tight whitespace-nowrap">' + esc(p.page_id || 'No page ID') + '</div></div></div>'
       + '<span role="cell">' + U.botPill(p.active) + '</span>'
       + '<span role="cell" class="min-w-0 text-[13px] text-gray-700 break-words">' + esc(p.bot_type || p.replies_via || '-') + '</span>'
@@ -260,9 +265,9 @@
       + '<div role="cell" class="min-w-0">' + product(p) + '</div>'
       + '<div role="cell" class="text-right">' + (p.today ? '<div class="text-[14px] font-semibold tabular-nums text-gray-900">' + p.today + '</div><div class="ml-auto mt-1 h-1 w-14 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-emerald-400" style="width:' + pct + '%"></div></div>' : '<span class="text-[14px] text-gray-300">0</span>') + '</div>'
       + '<div role="cell" class="min-w-0 text-[13px] text-gray-700">' + (ed.at ? esc(U.ago(ed.at)) + '<div class="truncate text-xs text-gray-400">by ' + esc(ed.by) + '</div>' : '<span class="text-gray-400">-</span>') + '</div>'
-      + '<div role="cell" class="flex items-center justify-end gap-1.5">'
+      + '<div role="cell" class="flex items-center justify-end">'
       + '<span class="text-gray-300 group-hover:hidden group-focus-within:hidden">' + ic(D.right) + '</span>'
-      + '<span class="hidden group-hover:flex group-focus-within:flex items-center gap-1.5">'
+      + '<span class="absolute right-3 top-1/2 -translate-y-1/2 hidden group-hover:flex group-focus-within:flex items-center gap-1.5 rounded-xl bg-white/95 pl-2 py-1 shadow-sm ring-1 ring-gray-200">'
       + '<a href="' + esc(editorUrl(p)) + '" class="inline-flex items-center h-8 px-3 rounded-lg bg-gray-900 text-white text-[13px] font-medium hover:bg-gray-700">Open</a>'
       + '<button type="button" data-copy="' + esc(p.page) + '" title="Copy values" aria-label="Copy values of ' + esc(p.page) + '" class="w-8 h-8 grid place-items-center rounded-lg text-gray-500 border border-gray-200 bg-white hover:bg-gray-50">' + ic(D.copy) + '</button>'
       + '<button type="button" data-more="' + esc(p.page) + '" aria-haspopup="menu" title="More" aria-label="More for ' + esc(p.page) + '" class="w-8 h-8 grid place-items-center rounded-lg text-gray-500 border border-gray-200 bg-white hover:bg-gray-100">' + ic(D.dots) + '</button>'

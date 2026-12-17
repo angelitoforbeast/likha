@@ -207,7 +207,8 @@
         }
         // Amendment 421-4: a result opened by its link (?generate=) is for this page only; another page's is not put in.
         if (opts.token && !samePage(s, ctx.st.data && ctx.st.data.page)) { state = 'failed'; error = 'This Generate result is for another page, so nothing was put in. Open it from that page.'; result = null; paint(); return; }
-        if (s.state === 'done') { result = s; state = 'done'; } else { state = 'failed'; error = s.error || 'Generate did not finish.'; result = result || (s.fields ? s : null); }
+        // Amendment 421b-2: a field the site sends unticked (the company's own field that has a value) starts unticked.
+        if (s.state === 'done') { result = s; state = 'done'; (s.fields || []).forEach(function (f) { if (f.ticked === false) off[f.key] = true; }); } else { state = 'failed'; error = s.error || 'Generate did not finish.'; result = result || (s.fields ? s : null); }
         paint();
       });
       if (!only) stopPoll = stop;

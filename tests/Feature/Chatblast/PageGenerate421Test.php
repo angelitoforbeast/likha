@@ -20,6 +20,8 @@ class PageGenerate421Test extends ChatblastTestCase
     /** @var array<int, array{page: string, system: string, user: string}> */
     public array $asked = [];
     public bool $aiFails = false;
+    /** Amendment 421b-2: a call whose question has this text fails. */
+    public string $failWhen = '';
 
     protected function setUp(): void
     {
@@ -47,7 +49,7 @@ class PageGenerate421Test extends ChatblastTestCase
             {
                 $this->test->asked[] = compact('page', 'system', 'user');
                 $base = ['provider' => 'openai', 'model' => 'gpt-4.1-mini', 'tokens_in' => 3000, 'tokens_out' => 5000];
-                if ($this->test->aiFails) return $base + ['ok' => false, 'error' => 'OpenAI has no credit on this key.'];
+                if ($this->test->aiFails || ($this->test->failWhen !== '' && str_contains($user, $this->test->failWhen))) return $base + ['ok' => false, 'error' => 'OpenAI has no credit on this key.'];
                 [$texts, $pics] = array_pad(explode("Pictures to word:", $user), 2, '');
                 preg_match_all('/^- ([a-z0-9_]+):/m', $texts, $t);
                 preg_match_all('/^- ([a-z0-9_]+):/m', $pics, $p);
@@ -269,10 +271,14 @@ class PageGenerate421Test extends ChatblastTestCase
         $r = $this->generated(['form' => $this->form()]);
         $this->assertSame('done', $r['state']);
         $f = $this->byKey($r);
-        $this->assertCount(1, $this->asked, 'one AI call for everything');
+        // Amendment 421b-2: the built-in fields in call 1, the company's own in a call after it.
+        $this->assertCount(2, $this->asked);
+        $this->assertStringNotContainsString('own field', $this->asked[0]['user']);
+        $this->assertStringContainsString('- main_flow:', $this->asked[0]['user']);
+        $this->assertStringNotContainsString('- main_flow:', $this->asked[1]['user']);
         // The AI is told each custom field by its name.
-        $this->assertStringContainsString('- supplier_note: the page\'s own field "Supplier Note"', $this->asked[0]['user']);
-        $this->assertStringContainsString('- bundle_offer_text: the page\'s own field "Bundle Offer Text"', $this->asked[0]['user']);
+        $this->assertStringContainsString('- supplier_note: the page\'s own field "Supplier Note"', $this->asked[1]['user']);
+        $this->assertStringContainsString('- bundle_offer_text: the page\'s own field "Bundle Offer Text"', $this->asked[1]['user']);
         foreach (['supplier_note', 'bundle_offer_text'] as $k) {
             $this->assertSame('New ' . $k . ' for {name}', $f[$k]['new'], $k);
             $this->assertSame('text', $f[$k]['kind']);
@@ -291,5 +297,65 @@ class PageGenerate421Test extends ChatblastTestCase
         $this->assertEqualsCanonicalizing(['banner', 'supplier_note'], array_keys($f));
         $this->assertSame('image', $f['banner']['kind']);
         $this->assertSame('text', $f['supplier_note']['kind']);
+    }
+
+    /** Amendment 421b-2: the company's own fields go in calls of at most 15 after call 1; the cost is summed. */
+    public function test_421b_2_own_fields_go_in_calls_of_15_after_the_built_in_call_and_the_cost_is_summed(): void
+    {
+        $this->actingAs($this->user());
+        $fields = app(\App\Services\ChatbotFields::class);
+        foreach (range(1, 17) as $i) $fields->add('Own Note ' . $i);
+
+        $r = $this->generated(['form' => $this->form()]);
+        $this->assertSame('done', $r['state']);
+        $this->assertCount(3, $this->asked);
+        $count = fn (int $i) => preg_match_all('/^- own_note_\d+:/m', $this->asked[$i]['user']);
+        $this->assertSame([0, 15, 2], [$count(0), $count(1), $count(2)]);
+        $this->assertSame(9000, $r['cost']['tokens_in']);
+        $this->assertSame(15000, $r['cost']['tokens_out']);
+        $f = $this->byKey($r);
+        $this->assertSame('New own_note_17 for {name}', $f['own_note_17']['new']);
+        $this->assertSame('New main_flow for {name}', $f['main_flow']['new']);
+    }
+
+    /** Amendment 421b-2: a failed own-field call marks only its own fields; everything else still comes back. */
+    public function test_421b_2_a_failed_own_field_call_marks_only_its_fields(): void
+    {
+        $this->actingAs($this->user());
+        $fields = app(\App\Services\ChatbotFields::class);
+        foreach (range(1, 16) as $i) $fields->add('Own Note ' . $i);
+        $this->failWhen = '- own_note_16:';
+
+        $r = $this->generated(['form' => $this->form()]);
+        $this->assertSame('done', $r['state']);
+        $f = $this->byKey($r);
+        $this->assertSame('OpenAI has no credit on this key.', $f['own_note_16']['error']);
+        $this->assertSame('', $f['own_note_16']['new']);
+        $this->assertNull($f['own_note_15']['error']);
+        $this->assertSame('New own_note_15 for {name}', $f['own_note_15']['new']);
+        $this->assertSame('New seq_1 for {name}', $f['seq_1']['new']);
+    }
+
+    /** Amendment 421b-2: an own field that has a value comes unticked; an empty one ticked; the same for own pictures. */
+    public function test_421b_2_own_fields_with_a_value_come_unticked(): void
+    {
+        $this->actingAs($this->user());
+        $fields = app(\App\Services\ChatbotFields::class);
+        $fields->add('Supplier Note');
+        $fields->add('Bundle Offer Text');
+        $fields->add('Promo Pic');
+        $fields->add('Banner Photo');
+        $s = app(PageSettings::class);
+        $s->set('Page Uno', 'chatbot', 'supplier_note', 'Kept by the team');
+        $s->set('Page Uno', 'chatbot', 'promo_pic', 'https://botcake.pro/i/promo.png');
+
+        $f = $this->byKey($this->generated(['form' => $this->form()]));
+        $this->assertFalse($f['supplier_note']['ticked']);
+        $this->assertTrue($f['bundle_offer_text']['ticked']);
+        $this->assertFalse($f['promo_pic']['ticked']);
+        $this->assertTrue($f['banner_photo']['ticked']);
+        // The built-in fields stay ticked even with a value.
+        $this->assertTrue($f['seq_1']['ticked']);
+        $this->assertSame('Old follow-up one', $f['seq_1']['was']);
     }
 }

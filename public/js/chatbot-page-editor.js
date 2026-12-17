@@ -716,11 +716,6 @@
     }
     if ((x = U.hit(root, t, '[data-step-move]'))) { var m = x.dataset.stepMove.split(':'); move(m[0], +m[1], +m[1] + (+m[2])); return; }
   });
-  // Adding an empty step: it counts as used once it has text or an image; until then it is shown as the next one.
-  var stepsLen = {};
-  var origUsed = used;
-  used = function (tab) { return Math.max(origUsed(tab), Math.min(stepsLen[tab] || 0, SEQ[tab].max)); };
-  function focusStep(tab, i) { setTimeout(function () { var el = root.querySelector('[data-key="' + SEQ[tab].txt + i + '"]'); if (el) { el.focus(); el.scrollIntoView({block: 'center'}); } }, 0); }
   function move(tab, from, to) {
     var l = steps(tab);
     if (to < 1 || to > l.length || from === to) return;

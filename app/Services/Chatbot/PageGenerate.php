@@ -64,14 +64,20 @@ class PageGenerate
     {
         [$provider, $model] = app(PageGenerateAi::class)->choice($page);
         $plan = $this->plan($page, null);
-        [$system, $user] = $this->question($page, $form, $plan);
-        $in = (int) ceil((mb_strlen($system) + mb_strlen($user)) / 3.5);
-        $out = 260 * count($plan['texts']) + 40 * count($plan['images']);
+        // Amendment 421b-2: every call's question (the built-in call and the own-field calls).
+        $in = 0;
+        foreach (self::calls($plan) as $call) {
+            [$system, $user] = $this->question($page, $form, $call);
+            $in += (int) ceil((mb_strlen($system) + mb_strlen($user)) / 3.5);
+        }
+        $texts = count($plan['texts']) + count($plan['own_texts']);
+        $images = count($plan['images']) + count($plan['own_images']);
+        $out = 260 * $texts + 40 * $images;
         [$micros] = ChatbotAiCost::of($model, $in, $out);
 
         return ['provider' => $provider, 'model' => $model, 'usd' => $micros === null ? null : round($micros / 1e6, 4),
             'php' => $micros === null ? null : round($micros / 1e6 * (float) config('services.chatbot.usd_php', 58), 2),
-            'texts' => count($plan['texts']), 'images' => count($plan['images']), 'image_host' => $this->host->hasKey()];
+            'texts' => $texts, 'images' => $images, 'image_host' => $this->host->hasKey()];
     }
 
     /** Amendment 421-4: past this, a run still "running" has died (its time limit is 600 s): it is said as failed. */
@@ -142,9 +148,11 @@ class PageGenerate
         $was = $this->screen->values($page)['values'];
         $fields = [];
         $labels = array_column($this->screen->fields(), 'label', 'key');
-        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels) {
+        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $plan) {
+            $old = (string) ($was[$key] ?? '');
+            // Amendment 421b-2: the company's own field that already has a value comes unticked; it is ticked by hand.
             $fields[] = ['key' => $key, 'label' => $labels[$key] ?? $key, 'group' => PageSettingsScreen::group($key), 'kind' => $kind,
-                'was' => (string) ($was[$key] ?? ''), 'new' => $new, 'error' => $error];
+                'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !(isset($plan['own'][$key]) && trim($old) !== '')];
         };
 
         // The product itself: the form's values, as typed.
@@ -153,27 +161,42 @@ class PageGenerate
         }
 
         $cost = ['provider' => null, 'model' => null, 'tokens_in' => null, 'tokens_out' => null, 'usd' => null, 'php' => null];
+        $micros = null;
+        $texts = [];
         $imageText = [];
-        if ($plan['texts'] || $plan['images']) {
-            [$system, $user] = $this->question($page, $form, $plan);
+        $failed = [];
+        // Amendment 421b-2: call 1 writes the built-in fields; the company's own fields follow in calls of at most
+        // OWN_PER_CALL, each with the same time and token caps. The cost is the sum of every call.
+        foreach (self::calls($plan) as $n => $call) {
+            [$system, $user] = $this->question($page, $form, $call);
             $ai = app(PageGenerateAi::class)->ask($page, $system, $user);
-            [$micros] = ChatbotAiCost::of($ai['model'], $ai['tokens_in'], $ai['tokens_out']);
-            $cost = ['provider' => $ai['provider'], 'model' => $ai['model'], 'tokens_in' => $ai['tokens_in'], 'tokens_out' => $ai['tokens_out'],
+            [$m] = ChatbotAiCost::of($ai['model'], $ai['tokens_in'], $ai['tokens_out']);
+            if ($m !== null) $micros = ($micros ?? 0) + $m;
+            $cost = ['provider' => $ai['provider'], 'model' => $ai['model'],
+                'tokens_in' => $ai['tokens_in'] === null ? $cost['tokens_in'] : (int) ($cost['tokens_in'] ?? 0) + (int) $ai['tokens_in'],
+                'tokens_out' => $ai['tokens_out'] === null ? $cost['tokens_out'] : (int) ($cost['tokens_out'] ?? 0) + (int) $ai['tokens_out'],
                 'usd' => $micros === null ? null : round($micros / 1e6, 4), 'php' => $micros === null ? null : round($micros / 1e6 * (float) config('services.chatbot.usd_php', 58), 2)];
-            if (!$ai['ok']) return ['state' => 'failed', 'error' => $ai['error'] ?? 'The AI did not answer.', 'cost' => $cost, 'fields' => $fields];
-            $texts = is_array($ai['answer']['texts'] ?? null) ? $ai['answer']['texts'] : [];
-            $imageText = is_array($ai['answer']['images'] ?? null) ? $ai['answer']['images'] : [];
-            foreach ($plan['texts'] as $key) {
-                $v = trim(str_replace("\r\n", "\n", is_scalar($texts[$key] ?? null) ? (string) $texts[$key] : ''));
-                $row($key, 'text', mb_substr($v, 0, ChatbotFields::MAX_VALUE), $v === '' ? 'The AI wrote nothing for this field.' : null);
+            if (!$ai['ok']) {
+                // The built-in call failing fails the run, as before; an own-field call marks only its own fields.
+                if ($n === 0 && !$call['own_call']) return ['state' => 'failed', 'error' => $ai['error'] ?? 'The AI did not answer.', 'cost' => $cost, 'fields' => $fields];
+                foreach ([...$call['texts'], ...$call['images']] as $k) $failed[$k] = $ai['error'] ?? 'The AI did not answer.';
+                continue;
             }
+            $texts += is_array($ai['answer']['texts'] ?? null) ? $ai['answer']['texts'] : [];
+            $imageText += is_array($ai['answer']['images'] ?? null) ? $ai['answer']['images'] : [];
+        }
+        foreach ([...$plan['texts'], ...$plan['own_texts']] as $key) {
+            if (isset($failed[$key])) { $row($key, 'text', '', $failed[$key]); continue; }
+            $v = trim(str_replace("\r\n", "\n", is_scalar($texts[$key] ?? null) ? (string) $texts[$key] : ''));
+            $row($key, 'text', mb_substr($v, 0, ChatbotFields::MAX_VALUE), $v === '' ? 'The AI wrote nothing for this field.' : null);
         }
 
         // The pictures: a template each, with the product photos in turn, uploaded to the Image Host.
         $photos = self::photos($form) ?: self::photos(['product_photos' => (string) ($was['product_photos'] ?? '')]);
         $folder = ImageHost::folder($this->screen->pageId($page) ?: $page);
         $missing = !$this->host->hasKey();
-        foreach ($plan['images'] as $i => $key) {
+        foreach ([...$plan['images'], ...$plan['own_images']] as $i => $key) {
+            if (isset($failed[$key])) { $row($key, 'image', '', $failed[$key]); continue; }
             $t = is_array($imageText[$key] ?? null) ? $imageText[$key] : [];
             $title = self::clip((string) ($t['title'] ?? ''), 60) ?: self::str($form, 'product_name', 120);
             $sub = self::clip((string) ($t['sub'] ?? ''), 90);
@@ -205,13 +228,34 @@ class PageGenerate
         $images = ['picture'];
         for ($i = 1; $i <= $steps; $i++) { $texts[] = 'seq_' . $i; $images[] = 'seq_img_' . $i; }
         for ($i = 1; $i <= 4; $i++) { $texts[] = 'after_order_' . $i; $images[] = 'after_order_img_' . $i; }
-        // Spec 421b (amendment 1 C): the company's own fields too, in the same AI call.
+        // Spec 421b (amendment 1 C): the company's own fields too; amendment 421b-2: in calls of their own (calls()).
         $own = $this->ownFields($values);
-        $texts = [...$texts, ...$own['texts']];
-        $images = [...$images, ...$own['images']];
         $in = fn (array $list) => array_values(array_filter($list, fn ($k) => in_array($k, $keys, true) && ($only === null || in_array($k, $only, true))));
 
-        return ['texts' => $in($texts), 'images' => $in($images), 'steps' => $steps, 'own' => $own['labels']];
+        return ['texts' => $in($texts), 'images' => $in($images), 'own_texts' => $in($own['texts']), 'own_images' => $in($own['images']),
+            'steps' => $steps, 'own' => $own['labels']];
+    }
+
+    /** Amendment 421b-2: the most own fields in one AI call. */
+    public const OWN_PER_CALL = 15;
+
+    /**
+     * Amendment 421b-2: the AI calls of a plan: the built-in fields first (when any), then the company's own fields,
+     * OWN_PER_CALL at most each. Each is a plan of its own for question().
+     * @return array<int, array{texts: array<int, string>, images: array<int, string>, steps: int, own: array<string, string>, own_call: bool}>
+     */
+    private static function calls(array $plan): array
+    {
+        $calls = [];
+        if ($plan['texts'] || $plan['images']) $calls[] = ['texts' => $plan['texts'], 'images' => $plan['images'], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => false];
+        $own = [...array_map(fn ($k) => [$k, 'texts'], $plan['own_texts']), ...array_map(fn ($k) => [$k, 'images'], $plan['own_images'])];
+        foreach (array_chunk($own, self::OWN_PER_CALL) as $chunk) {
+            $call = ['texts' => [], 'images' => [], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => true];
+            foreach ($chunk as [$k, $kind]) $call[$kind][] = $k;
+            $calls[] = $call;
+        }
+
+        return $calls;
     }
 
     /**

@@ -107,4 +107,34 @@ class PageSettings421bScriptTest extends TestCase
         $this->assertStringContainsString('U.fit(e.target)', $src);
         $this->assertMatchesRegularExpression("/on\\(window, 'resize'/", $src);
     }
+
+    /** Amendment 421b-2 (4): a broken % code in the address drops that filter; the list still opens. */
+    public function test_421b_2_a_broken_percent_code_in_the_address_drops_only_that_filter(): void
+    {
+        $this->assertSame(['active' => 'on', 'team' => ['Team A']],
+            $this->call('CbUi', ['chatbot-pages-ui.js'], 'filterRead', '?f_type=Bot%ZZ,Ok&f_product=%E0%A4%A&f_active=on&f_team=Team%20A'));
+    }
+
+    /** Amendment 421b-2 (3, 5, 6, 2): measured in a hidden copy, stale list answers dropped, no Add step code, own fields unticked. */
+    public function test_421b_2_text_boxes_are_measured_without_shrinking_and_the_rest_of_the_review(): void
+    {
+        $root = dirname(__DIR__, 3) . '/public/js/';
+        $ui = (string) file_get_contents($root . 'chatbot-pages-ui.js');
+        preg_match('/function fit\(box\) \{.*?\n  \}/s', $ui, $fit);
+        $this->assertNotEmpty($fit);
+        $this->assertStringNotContainsString("style.height = 'auto'", $fit[0], 'the box is never shrunk to measure it');
+        $this->assertStringContainsString('measure(t, cs)', $fit[0]);
+        $this->assertStringContainsString('data-fit-mirror', $ui);
+        $this->assertStringNotContainsString('insertStep', $ui);
+
+        $list = (string) file_get_contents($root . 'chatbot-pages-list.js');
+        preg_match('/function load\(\) \{.*?\n  \}/s', $list, $load);
+        $this->assertStringContainsString('var mine = ++loads;', $load[0]);
+        $this->assertStringContainsString('if (mine !== loads) return;', $load[0]);
+
+        $editor = (string) file_get_contents($root . 'chatbot-page-editor.js');
+        foreach (['stepsLen', 'focusStep', 'origUsed'] as $dead) $this->assertStringNotContainsString($dead, $editor);
+
+        $this->assertStringContainsString('if (f.ticked === false) off[f.key] = true;', (string) file_get_contents($root . 'chatbot-page-generate.js'));
+    }
 }
