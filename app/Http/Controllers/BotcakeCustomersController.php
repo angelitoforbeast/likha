@@ -43,6 +43,9 @@ class BotcakeCustomersController extends Controller
 
         $page   = $this->settings->normPage($this->text($request->query('page')));
         if ($page !== '') \App\Support\Company::ensurePage($page); // spec 368b: another company's page is 404
+        // Spec 419: with the company's "Page access follows the org chart" switch on, a page outside the team is 404 too.
+        $team = \App\Support\OrgChart\TeamScope::byChart();
+        if ($page !== '' && !\App\Support\OrgChart\TeamScope::has($team, $page)) abort(404);
         $search = trim($this->text($request->query('q')));
         $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : 'all';
         // ad: all / with / without. Ang lumang ?has_ad=1 ay "with" pa rin, para gumana ang naka-save na link.
@@ -58,6 +61,8 @@ class BotcakeCustomersController extends Controller
         // Spec 381: no page chosen lists the rows with a blank page, which are the server's own company's (Company::scope:
         // '' = the default company); another company gets none. A chosen page was checked by ensurePage above.
         if ($page === '') $q = \App\Support\Company::scope($q, 'page');
+        // Spec 419: no page chosen lists only the team's pages (the blank-page rows are no team's); switch off: as before.
+        if ($page === '') \App\Support\OrgChart\TeamScope::narrow($q, 'page', $team);
         if ($status !== 'all') $q->where('status', $status);
         if ($ad === 'with') $q->whereNotNull('ad_id');
         if ($ad === 'without') $q->whereNull('ad_id');

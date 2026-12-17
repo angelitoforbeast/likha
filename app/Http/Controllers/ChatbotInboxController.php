@@ -15,6 +15,7 @@ use App\Services\Chatbot\InboxTooSlow;
 use App\Services\PageSettings;
 use App\Support\Company;
 use App\Support\NavAccess;
+use App\Support\OrgChart\TeamScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -27,6 +28,7 @@ use Illuminate\Support\Facades\Log;
  * Messenger. Ang pagpili ng mga role ay CEO lang. Walang token o key na ibinabalik.
  *
  * Spec 368b: only the pages of the user's company are listed; any call on another company's page answers 404 (target()).
+ * Spec 419: the same for a page outside the user's team while the company's "Page access follows the org chart" switch is on.
  */
 class ChatbotInboxController extends Controller
 {
@@ -84,6 +86,9 @@ class ChatbotInboxController extends Controller
         $page = $this->page($pageId);
         abort_if($page === null || ($needPsid && !ctype_digit($psid)), response()->json(['error' => 'Pick a page and a customer.'], 422));
         Company::ensurePage($page); // spec 368b: another company's page is not found
+        // Spec 419: with the company's "Page access follows the org chart" switch on, a page outside the team is not found
+        // either (reads, sends, pauses, sequences); switch off, CEO/Owner: every page, as before.
+        if (!TeamScope::has(TeamScope::byChart(), $page)) abort(404);
 
         return [$pageId, $page, $psid];
     }
@@ -92,7 +97,9 @@ class ChatbotInboxController extends Controller
     {
         $this->checkAccess();
         // Spec 368b: the pages of the user's company only (every page with one company).
-        $pages = array_filter(array_flip(BotcakeChat::pageMap()), fn ($id, $name) => Company::ofPage((string) $name) === Company::current(), ARRAY_FILTER_USE_BOTH);
+        // Spec 419: the team's pages only while the company's "Page access follows the org chart" switch is on.
+        $team = TeamScope::byChart();
+        $pages = array_filter(array_flip(BotcakeChat::pageMap()), fn ($id, $name) => Company::ofPage((string) $name) === Company::current() && TeamScope::has($team, (string) $name), ARRAY_FILTER_USE_BOTH);
         ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
         // Spec 381 L23: the roles of the viewer's company's people only. One company: no clause.
         $roles = \App\Support\AccountRoles::isCeoOrOwner($this->role()) ? \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')->whereNotNull('role')->distinct()->orderBy('role')->pluck('role')
