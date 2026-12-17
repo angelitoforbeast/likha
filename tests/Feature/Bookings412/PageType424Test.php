@@ -80,6 +80,32 @@ class PageType424Test extends BookingTestCase
         $this->actingAs($ceo)->getJson('/bookings/data/day?page=Luna%20Shop&date=2026-12-16')->assertNotFound();
     }
 
+    public function test_424_1_a_page_switched_back_to_orders_keeps_its_bookings_but_takes_no_new_ones(): void
+    {
+        $ceo = $this->person('likha', 'CEO');
+        $id = $this->actingAs($ceo)->postJson('/bookings/appointments', ['page' => self::PAGE, 'service' => 'Cleaning', 'date' => '2026-12-16', 'time' => '9:00 AM',
+            'customer_name' => 'Walk-in Ana'])->assertStatus(201)->json('booking.id');
+        // The page and the company both go back to Orders: the booking is still there to see, change and cancel.
+        Company::as('likha', fn () => $this->assertNull(PageType::set(self::PAGE, 'orders', null)));
+        BusinessType::set('likha', 'orders');
+        $this->assertTrue(PageType::companyHasAppointments('likha'), 'a company with bookings keeps its Bookings');
+        $this->assertContains('bookings', Company::as('likha', fn () => NavMenu::links('CEO', (int) $ceo->id)->pluck('key')->all()));
+        $cal = $this->actingAs($ceo)->getJson('/bookings/data/calendar?month=2026-12')->assertOk();
+        $this->assertSame(self::PAGE, $cal->json('page'), 'no page asked: the page with bookings');
+        $this->assertSame([self::PAGE], array_column($cal->json('pages'), 'name'));
+        $this->actingAs($ceo)->getJson('/bookings/data/day?page=' . rawurlencode(self::PAGE) . '&date=2026-12-16')->assertOk()->assertSee('Walk-in Ana');
+        $this->actingAs($ceo)->patchJson('/bookings/appointments/' . $id, ['action' => 'reschedule', 'date' => '2026-12-16', 'time' => '2:00 PM'])->assertOk();
+        $this->actingAs($ceo)->getJson('/bookings/data/open-times?page=' . rawurlencode(self::PAGE) . '&date=2026-12-17&service=Cleaning&booking=' . $id)->assertOk();
+        $this->actingAs($ceo)->patchJson('/bookings/appointments/' . $id, ['action' => 'cancel', 'reason' => 'Moved away'])->assertOk();
+        $this->assertSame('cancelled', \App\Models\Appointment::findOrFail($id)->status);
+        // No new booking, no open times for one, no setup.
+        $this->actingAs($ceo)->getJson('/bookings/data/open-times?page=' . rawurlencode(self::PAGE) . '&date=2026-12-17&service=Cleaning')->assertNotFound();
+        $this->actingAs($ceo)->postJson('/bookings/appointments', ['page' => self::PAGE, 'service' => 'Cleaning', 'date' => '2026-12-17', 'time' => '9:00 AM',
+            'customer_name' => 'B'])->assertNotFound();
+        $this->actingAs($ceo)->getJson('/bookings/data/setup?page=' . rawurlencode(self::PAGE))->assertNotFound();
+        $this->assertNull(Company::as('likha', fn () => \App\Services\Bookings\BookingPages::ofCompanyPage('likha', self::PAGE)), 'the flow API takes no Orders page');
+    }
+
     public function test_424_the_editor_of_an_appointments_page_brings_its_booking_services_for_generate(): void
     {
         $ceo = $this->person('likha', 'CEO');

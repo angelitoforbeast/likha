@@ -2,9 +2,11 @@
 
 namespace App\Support;
 
+use App\Models\Appointment;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /**
@@ -70,11 +72,16 @@ final class PageType
         return null;
     }
 
-    /** The company takes bookings: an Appointments company, or one with at least one Appointments page. */
-    public static function companyHasAppointments(?string $co = null): bool
+    /**
+     * The company takes bookings: an Appointments company, or one with at least one Appointments page. Amendment 424-1:
+     * or one with bookings already (a page switched back to Orders keeps its bookings to see, change and cancel);
+     * $bookings false: not that (the reminders).
+     */
+    public static function companyHasAppointments(?string $co = null, bool $bookings = true): bool
     {
         $co ??= Company::current();
         if (BusinessType::appointments($co)) return true;
+        if ($bookings && self::companyHasBookings($co)) return true;
         try {
             $q = DB::table('page_settings')->where('provider', ChatbotFields::PROVIDER)->where('key', self::KEY)->where('active', true)->where('value', BusinessType::APPOINTMENTS);
 
@@ -84,11 +91,29 @@ final class PageType
         }
     }
 
-    /** Some page of the server is an Appointments page (the server's switch for the Bookings link). */
+    /** Amendment 424-1: the company has bookings (any status, any page). */
+    public static function companyHasBookings(string $co): bool
+    {
+        try {
+            if (!Schema::hasTable('appointments')) return false;
+            $q = Appointment::query();
+            Company::scopeHost($q, 'host_scope', $co);
+
+            return $q->exists();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Some page of the server is an Appointments page, or has bookings (amendment 424-1): the server's switch for the
+     * Bookings link.
+     */
     public static function anyAppointmentsPage(): bool
     {
         try {
-            return DB::table('page_settings')->where('provider', ChatbotFields::PROVIDER)->where('key', self::KEY)->where('active', true)->where('value', BusinessType::APPOINTMENTS)->exists();
+            return DB::table('page_settings')->where('provider', ChatbotFields::PROVIDER)->where('key', self::KEY)->where('active', true)->where('value', BusinessType::APPOINTMENTS)->exists()
+                || Schema::hasTable('appointments') && Appointment::query()->exists();
         } catch (Throwable) {
             return false;
         }

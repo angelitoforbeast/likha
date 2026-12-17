@@ -151,9 +151,10 @@ class IdentityBookingsTest extends BookingTestCase
         $this->assertSame(['Sol Spa'], array_column($this->id('GET', '/calendar?page=Sol%20Spa', $theirCeo)->assertOk()->json('pages'), 'name'));
         $this->assertSame('pending', $a->fresh()->status);
 
-        // Likha switched back to Orders: the routes answer not_found.
+        // Likha switched back to Orders: amendment 424-1, its bookings stay to see and change; a new one is not_found.
         \App\Support\BusinessType::set('likha', 'orders');
-        $this->assertError($this->id('GET', '/day?page=Luna%20Dental&date=2026-12-16', $this->ceo), 404, 'not_found');
+        $this->id('GET', '/day?page=Luna%20Dental&date=2026-12-16', $this->ceo)->assertOk();
+        $this->assertError($this->id('POST', '', $this->ceo, ['page' => 'Luna Dental', 'service' => 'Cleaning', 'date' => '2026-12-17', 'time' => '9:00 AM', 'customer_name' => 'Walk-in']), 404, 'not_found');
     }
 
     public function test_an_hours_change_that_clashes_shows_the_bookings_first_then_marks_them(): void

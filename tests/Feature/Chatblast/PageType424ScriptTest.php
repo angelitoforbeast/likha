@@ -45,7 +45,7 @@ class PageType424ScriptTest extends TestCase
     public function test_424_generate_asks_an_appointments_page_for_its_business_with_the_booking_services(): void
     {
         $scripts = ['chatbot-pages-ui.js', 'chatbot-page-generate.js'];
-        $values = ['$fn' => 'function (k) { return {business_name: "Glow Spa", selling_points: "Licensed", product_name: "Kape"}[k] || ""; }'];
+        $values = ['$fn' => 'function (k) { return {gen_business_name: "Glow Spa", selling_points: "Licensed", product_name: "Kape"}[k] || ""; }'];
         $page = ['page_type' => 'appointments', 'booking_services' => [['name' => 'Facial', 'minutes' => 60, 'price' => '1200'], ['name' => 'Consult', 'minutes' => 15, 'price' => '']]];
         $form = $this->call('CbGenerate', $scripts, 'formFrom', $values, $page);
         $this->assertTrue($form['appointments']);
@@ -55,7 +55,7 @@ class PageType424ScriptTest extends TestCase
         $this->assertArrayNotHasKey('prices', $form);
 
         // The page's own services field wins over the booking setup.
-        $own = ['$fn' => 'function (k) { return {business_services: "Massage - 90 min - 1500"}[k] || ""; }'];
+        $own = ['$fn' => 'function (k) { return {gen_business_services: "Massage - 90 min - 1500"}[k] || ""; }'];
         $this->assertSame('Massage - 90 min - 1500', $this->call('CbGenerate', $scripts, 'formFrom', $own, $page)['services']);
 
         // An Orders page (and a page without a type): the product form, as before.

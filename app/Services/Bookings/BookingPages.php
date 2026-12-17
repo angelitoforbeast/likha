@@ -2,6 +2,7 @@
 
 namespace App\Services\Bookings;
 
+use App\Models\Appointment;
 use App\Models\BookingService;
 use App\Models\BookingStaff;
 use App\Services\MetaAds\AdPages;
@@ -54,10 +55,37 @@ class BookingPages
         return array_filter($all, fn ($name) => ($types[$name] ?? null) === \App\Support\BusinessType::APPOINTMENTS);
     }
 
-    /** @return array<string, string> the Appointments pages $userId may pick (their team's pages; every page for a CEO or Owner) */
-    public static function forUser(int $userId, string $co): array
+    /**
+     * Amendment 424-1: page key => name of the company's pages that have bookings (any type): a page switched back to
+     * Orders keeps its bookings to see, change and cancel.
+     * @return array<string, string>
+     */
+    public static function bookedOf(string $co): array
+    {
+        if (!Schema::hasTable('appointments')) return [];
+        $q = Appointment::query()->select('page_name')->distinct();
+        Company::scopeHost($q, 'host_scope', $co);
+        $out = [];
+        foreach ($q->limit(500)->pluck('page_name') as $name) {
+            $name = trim((string) $name);
+            $key = Company::pageKey($name);
+            if ($key !== '' && !isset($out[$key]) && Company::ofPage($name) === $co) $out[$key] = $name;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array<string, string> the Appointments pages $userId may pick (their team's pages; every page for a CEO or
+     * Owner). $booked (amendment 424-1, seeing and changing bookings): also the pages with bookings.
+     */
+    public static function forUser(int $userId, string $co, bool $booked = false): array
     {
         $all = self::appointmentsOf($co);
+        if ($booked) {
+            $all += self::bookedOf($co);
+            uasort($all, fn ($a, $b) => strnatcasecmp($a, $b));
+        }
         $visible = self::visibleTo($userId, $co);
         if ($visible === null) return $all;
         $keys = array_flip(array_map(fn ($n) => Company::pageKey($n), $visible));
@@ -71,13 +99,13 @@ class BookingPages
         return TeamPages::visibleTo($userId, $co);
     }
 
-    /** The name of page $page (any spelling) among the pages $userId may pick, or null. */
-    public static function pick(int $userId, string $co, mixed $page): ?string
+    /** The name of page $page (any spelling) among the pages $userId may pick, or null. $booked: as forUser(). */
+    public static function pick(int $userId, string $co, mixed $page, bool $booked = false): ?string
     {
         $key = Company::pageKey(is_string($page) ? $page : '');
         if ($key === '') return null;
 
-        return self::forUser($userId, $co)[$key] ?? null;
+        return self::forUser($userId, $co, $booked)[$key] ?? null;
     }
 
     /** The name of $page when it is a page of $co (the flow API: any page of the company), else null. */

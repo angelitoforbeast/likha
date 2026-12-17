@@ -46,7 +46,7 @@ class PageSettingsScreen
         'main_flow' => 'Main flow', 'main_flow_2' => 'Main flow 2', 'fill_up_form' => 'Fill-up form', 'loop_3_form' => 'Loop 3 form',
         'comment_pm' => 'Comment PM', 'selling_points' => 'Selling points', 'who_buys' => 'Who buys', 'product_photos' => 'Product photos',
         'promo' => 'Promo', 'shop_details' => 'Shop details', 'product_name' => 'Product name',
-        'business_name' => 'Business name', 'business_services' => 'Services', 'business_location' => 'Location', 'business_hours' => 'Hours',
+        'gen_business_name' => 'Business name', 'gen_business_services' => 'Services', 'gen_business_location' => 'Location', 'gen_business_hours' => 'Hours',
     ];
 
     /** Spec 424: the tabs of an Appointments page (the same groups, its own words). */
@@ -72,10 +72,10 @@ class PageSettingsScreen
         'selling_points' => 'One per line. Used by Generate and the AI replies.',
         'who_buys' => 'Who the product is for. Used by Generate.',
         'promo' => 'The promo running now. Used by Generate.',
-        'business_name' => 'The business as customers know it. Used by Generate.',
-        'business_services' => 'One per line: name - minutes - price. Used by Generate.',
-        'business_location' => 'The address or branch customers go to. Used by Generate.',
-        'business_hours' => 'The days and hours open. Used by Generate.',
+        'gen_business_name' => 'The business as customers know it. Used by Generate.',
+        'gen_business_services' => 'One per line: name - minutes - price. Used by Generate.',
+        'gen_business_location' => 'The address or branch customers go to. Used by Generate.',
+        'gen_business_hours' => 'The days and hours open. Used by Generate.',
         'main_flow' => 'First reply to a new message. Sent with the main image.',
         'main_flow_2' => 'Sent after the customer picks a quantity.',
         'fill_up_form' => 'Sent when the address is incomplete.',
@@ -705,7 +705,7 @@ class PageSettingsScreen
      * none. Every write is PageSettings::set or deactivate with the person's id, so History has every version.
      * @return array{0: int, 1: array<string, mixed>}
      */
-    public function save(string $page, mixed $changes, mixed $flow, bool $force, mixed $flowWas = null, mixed $pageType = null): array
+    public function save(string $page, mixed $changes, mixed $flow, bool $force, mixed $flowWas = null, mixed $pageType = null, mixed $pageTypeWas = null): array
     {
         if (!is_array($changes) || array_is_list($changes) && $changes !== []) return [422, ['error' => 'The changes could not be read. Reload the page.']];
         if (count($changes) > self::MAX_CHANGES) return [422, ['error' => 'At most ' . self::MAX_CHANGES . ' fields per save.']];
@@ -752,8 +752,14 @@ class PageSettingsScreen
         $typeTo = null;
         if ($pageType !== null) {
             $typeTo = is_string($pageType) ? mb_strtolower(trim($pageType)) : '';
+            $typeNow = PageType::of($page);
             if (!isset(PageType::TYPES[$typeTo])) $errors['page_type'] = 'Pick Orders or Appointments.';
-            elseif ($typeTo === PageType::of($page)) $typeTo = null;
+            elseif ($typeTo === $typeNow) $typeTo = null;
+            // Amendment 424-1: the same conflict check as the flow: the type the editor loaded (page_type_was) is still
+            // the page's type. An answer without page_type_was is not checked.
+            elseif (!$force && is_string($pageTypeWas) && mb_strtolower(trim($pageTypeWas)) !== $typeNow) {
+                $conflicts[] = ['key' => 'page_type', 'label' => 'Type', 'current' => PageType::TYPES[$typeNow] ?? $typeNow, 'value' => $typeNow];
+            }
         }
         if ($errors) {
             return [422, ['error' => count($errors) . (count($errors) === 1 ? ' field' : ' fields') . ' cannot be saved, so nothing was saved.',

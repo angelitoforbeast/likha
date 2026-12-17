@@ -357,8 +357,9 @@ return [
     'app/Services/AnalystRts.php::save' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
     'app/Services/RtsProjection.php::lastSetBy' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
     'app/Services/RtsProjection.php::setRts' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
-    // Spec 424.
-    'app/Services/ChatbotFields.php::usedFor' => 'no read: "appointments" is the page type word (a field used for Appointments pages), not the appointments table; reads only the app setting chatbot.columns_used_for',
-    'app/Services/ChatbotFields.php::usedForMap' => 'no read: "appointments" is the page type word, not the appointments table; reads only the app setting chatbot.columns_used_for',
-    'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page); an exists() check, no row is read or shown',
+    // Spec 424. Guarded by ScanAllow424Test (amendment 424-1): each of these three methods reads only its own tables
+    // (usedFor none, usedForMap app_settings, anyAppointmentsPage page_settings and appointments); a new read fails it.
+    'app/Services/ChatbotFields.php::usedFor' => 'no read: "appointments" is the page type word (a field used for Appointments pages), not the appointments table; reads only app settings: the company\'s own company.<co>.chatbot.columns_used_for and chatbot.columns',
+    'app/Services/ChatbotFields.php::usedForMap' => 'no read: "appointments" is the page type word, not the appointments table; reads only app settings: the company\'s own company.<co>.chatbot.columns_used_for and chatbot.columns',
+    'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page or a booking, amendment 424-1); exists() checks, no row is read or shown',
 ];

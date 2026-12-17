@@ -15,8 +15,8 @@
   function formFrom(val, page) {
     if (page && page.page_type === 'appointments') {
       var bs = (page.booking_services || []).map(function (s) { return s.name + ' - ' + s.minutes + ' min' + (s.price ? ' - ' + s.price : ''); }).join('\n');
-      return {appointments: true, business_name: val('business_name') || '', services: val('business_services') || bs, location: val('business_location') || '',
-        hours: val('business_hours') || '', selling_points: val('selling_points') || '', language: 'Taglish'};
+      return {appointments: true, business_name: val('gen_business_name') || '', services: val('gen_business_services') || bs, location: val('gen_business_location') || '',
+        hours: val('gen_business_hours') || '', selling_points: val('selling_points') || '', language: 'Taglish'};
     }
     var prices = String(val('price') || '').split(/\s*\/\s*/).map(function (p) {
       var m = p.match(/^(.*?)\s*[-=:]\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*$/i);

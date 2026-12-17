@@ -238,14 +238,14 @@
 
   // Spec 424: the Services tab of an Appointments page: the business, its services, location and hours.
   function services() {
-    var other = fieldsOf('product').filter(function (f) { return ['business_name', 'business_services', 'business_location', 'business_hours', 'picture', 'product_photos', 'selling_points'].indexOf(f.key) === -1; });
+    var other = fieldsOf('product').filter(function (f) { return ['gen_business_name', 'gen_business_services', 'gen_business_location', 'gen_business_hours', 'picture', 'product_photos', 'selling_points'].indexOf(f.key) === -1; });
     var bs = st.data.page.booking_services || [];
     return '<div class="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4 lg:gap-6 items-start">'
       + '<div class="rounded-xl border border-gray-200 bg-white p-4 lg:p-6 space-y-5">'
-      + field('business_name')
-      + field('business_services', area('business_services', 4))
+      + field('gen_business_name')
+      + field('gen_business_services', area('gen_business_services', 4))
       + (bs.length ? '<p class="-mt-3 text-xs text-gray-500">Booking setup: ' + esc(bs.map(function (s) { return s.name + ' (' + s.minutes + ' min' + (s.price ? ', ₱' + s.price : '') + ')'; }).join(', ')) + '</p>' : '')
-      + '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">' + field('business_location') + field('business_hours') + '</div>'
+      + '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">' + field('gen_business_location') + field('gen_business_hours') + '</div>'
       + field('product_photos', '<div class="flex flex-wrap gap-3">' + photoThumbs() + '</div><p class="mt-1.5 text-xs text-gray-500">Used by Generate and the AI replies. ' + photoList().length + ' of 5.</p>', {noHint: true})
       + field('selling_points', area('selling_points', 4))
       + other.map(function (f) { return field(f.key); }).join('')
@@ -658,7 +658,8 @@
     var body = {page: pg.page, changes: changes, force: !!force};
     // Amendment 421-4: the flow the editor loaded goes too, for the same conflict check as the fields.
     if (flowChanged) { body.flow = st.flow; body.flow_was = pg.flow || ''; }
-    if (typeChanged) body.page_type = st.ptype;
+    // Amendment 424-1: the type the editor loaded goes too, for the same conflict check.
+    if (typeChanged) { body.page_type = st.ptype; body.page_type_was = ptype(); }
     var after = [];
     var step1 = Object.keys(changes).length || flowChanged || typeChanged ? api('save', 'POST', body) : Promise.resolve({ok: true, status: 200, data: null});
     step1.then(function (r) {
@@ -687,17 +688,27 @@
     });
   }
 
+  // The draft's own value of a conflict: the type and the flow are no fields.
+  function mine(c) {
+    if (c.key === 'page_type') return (st.data.page_types || {})[st.ptype] || st.ptype || '';
+    if (c.key === 'flow') return st.flow !== null ? st.flow : '';
+    return val(c.key);
+  }
+
   function conflict(data) {
     var d = U.dialog(U.dialogHead(ic(D.alert, 'w-5 h-5'), 'Someone else changed this page', data.error || '', 'bg-amber-50 text-amber-700')
       + '<div class="flex-1 min-h-0 overflow-y-auto divide-y divide-gray-100">' + (data.conflicts || []).map(function (c) {
         return '<div class="px-6 py-3"><div class="text-[13px] font-medium text-gray-900">' + esc(c.label) + '</div><div class="mt-1 text-xs text-gray-500">Now saved:</div><div class="whitespace-pre-wrap text-[13px] text-gray-700 line-clamp-4">' + esc(c.current || '(empty)') + '</div>'
-          + '<div class="mt-1 text-xs text-gray-500">Yours:</div><div class="whitespace-pre-wrap text-[13px] text-gray-900 line-clamp-4">' + esc(val(c.key) || '(empty)') + '</div></div>';
+          + '<div class="mt-1 text-xs text-gray-500">Yours:</div><div class="whitespace-pre-wrap text-[13px] text-gray-900 line-clamp-4">' + esc(mine(c) || '(empty)') + '</div></div>';
       }).join('') + '</div>'
       + '<div class="flex flex-wrap items-center gap-3 px-6 py-3 border-t border-gray-200 shrink-0"><button type="button" data-reload class="' + U.btn.ghost + '">Take theirs for these fields</button>'
       + '<button type="button" data-close class="' + U.btn.ghost + ' ml-auto">Cancel</button><button type="button" data-force class="' + U.btn.primary + '">Save mine anyway</button></div>', {width: 'max-w-[700px]', height: 'max-h-[85vh]'});
     d.box.querySelector('[data-force]').addEventListener('click', function () { d.close(); save(true); });
     d.box.querySelector('[data-reload]').addEventListener('click', function () {
-      (data.conflicts || []).forEach(function (c) { st.saved[c.key] = c.current; delete st.draft[c.key]; });
+      (data.conflicts || []).forEach(function (c) {
+        if (c.key === 'page_type') { st.data.page.page_type = c.value || ptype(); st.ptype = null; return; }
+        st.saved[c.key] = c.current; delete st.draft[c.key];
+      });
       d.close(); render();
     });
   }

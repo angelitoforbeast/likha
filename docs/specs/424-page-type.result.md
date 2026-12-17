@@ -53,3 +53,19 @@ instead of trying up to 5 pages. Merge 111 after 112, then simplify `first()`.
   ItemTableFitScript, OwnerPrivate Read395Pin (base too); PaymentActivity, SequencePoolThroughput and NightRun pass alone.
 - Bot on `6ef895e7`: PHPUnit 6735 tests OK (32 skipped), test:builder 465/465, check:manifest, build and tsc pass;
   the five scripts are byte for byte the site's.
+## Amendment 424-1
+
+- Used for is each company's own: the row `company.<co>.chatbot.columns_used_for` (never a server-wide row). "+ Column"
+  sets it for a new column only; a name typed again is left as it is (the answer says `exists`). The set-up roles
+  (canSetUp: CEO, Owner and the chatbot set-up roles) change an existing column with the dialog's "Change Used for"
+  (`column` with `change: true`); others get 403.
+- The Appointments Generate inputs are `gen_business_name`, `gen_business_services`, `gen_business_location`,
+  `gen_business_hours`; "+ Column" refuses any `gen_` name. A company column is never hidden by a name match (a company's
+  own "Promo" or "Business Name" is Both unless the company says otherwise).
+- The type has the flow's conflict check (`page_type_was`, 409 with "Take theirs" / "Save mine anyway").
+- A page switched back to Orders keeps its bookings: calendar, day, change, cancel and moving (open times with
+  `booking`) work for a page with bookings; a new booking, its open times and the setup take Appointments pages only. A
+  company with bookings keeps its Bookings link. Reminders keep the 412 rule (an Orders company sends none), so a
+  booking of a page switched back to Orders gets no reminder unless its company is an Appointments company.
+- scan-allow: the three entries stay, guarded by `tests/Feature/Company/ScanAllow424Test.php` (each method reads only
+  its own tables).

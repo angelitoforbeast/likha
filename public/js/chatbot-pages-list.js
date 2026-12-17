@@ -374,26 +374,48 @@
   }
 
   // Spec 424: a new column has a Used for (Orders, Appointments or Both): the editor shows it on pages of that type.
+  // Amendment 424-1: a name that exists is left as it is; the CEO or Owner changes its Used for with the Change button
+  // (this company only).
   function addColumn() {
+    var USED = {both: 'Both', orders: 'Orders', appointments: 'Appointments'};
     var d = U.dialog(U.dialogHead(ic(D.plus, 'w-5 h-5'), 'Add a column', 'Added to every page, empty. Fill it in on each page (Overview tab).')
       + '<div class="p-5 space-y-4"><label class="block text-[13px] font-medium text-gray-700">Name<input data-cname maxlength="100" class="mt-1 w-full h-10 rounded-lg border border-gray-300 px-3 text-sm"></label>'
       + '<label class="block text-[13px] font-medium text-gray-700">Used for<select data-cused class="mt-1 w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm"><option value="both">Both</option><option value="orders">Orders pages</option><option value="appointments">Appointments pages</option></select></label>'
-      + '<p class="text-xs text-gray-500">The page editor shows the column on pages of that type. Adding a name that exists changes its Used for.</p></div>'
-      + '<div class="flex items-center gap-2 border-t border-gray-200 px-5 py-3"><button type="button" data-close class="' + U.btn.ghost + ' ml-auto">Cancel</button><button type="button" data-cadd class="' + U.btn.primary + '">' + ic(D.plus) + 'Add column</button></div>', {width: 'max-w-[440px]'});
-    var nameEl = d.box.querySelector('[data-cname]');
+      + '<p data-cnote class="text-xs text-gray-500">The page editor shows the column on pages of that type. Used for is your company\'s own choice.</p></div>'
+      + '<div class="flex items-center gap-2 border-t border-gray-200 px-5 py-3"><button type="button" data-close class="' + U.btn.ghost + ' ml-auto">Cancel</button>'
+      + '<button type="button" data-cchange hidden class="' + U.btn.ghost + '">Change Used for</button>'
+      + '<button type="button" data-cadd class="' + U.btn.primary + '">' + ic(D.plus) + 'Add column</button></div>', {width: 'max-w-[440px]'});
+    var nameEl = d.box.querySelector('[data-cname]'), note = d.box.querySelector('[data-cnote]'), change = d.box.querySelector('[data-cchange]');
     nameEl.focus();
+    nameEl.addEventListener('input', function () { change.hidden = true; });
     d.box.querySelector('[data-cadd]').addEventListener('click', function () {
       var name = nameEl.value.trim(), used = d.box.querySelector('[data-cused]').value;
       if (!name) { nameEl.focus(); return; }
       api('column', 'POST', {name: name, used_for: used}).then(function (r) {
         if (!r.ok) { U.toast(r.data.error || 'The column was not added.', 'error'); return; }
+        if (r.data.exists) {
+          // Already a column: nothing changed.
+          note.className = 'text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2';
+          note.textContent = '"' + (r.data.label || name) + '" is already a column, used for ' + USED[r.data.used_for || 'both'] + '. Nothing was changed.'
+            + (canSetUp() ? ' To make it ' + USED[used] + ', press Change Used for.' : ' Only the CEO or Owner can change what it is used for.');
+          change.hidden = !canSetUp() || r.data.used_for === used;
+          return;
+        }
         d.close();
-        U.toast('Column "' + (r.data.label || name) + '" (' + ({both: 'Both', orders: 'Orders', appointments: 'Appointments'})[r.data.used_for || used] + ') added. Fill it in on each page (Overview tab).');
+        U.toast('Column "' + (r.data.label || name) + '" (' + USED[r.data.used_for || used] + ') added. Fill it in on each page (Overview tab).');
+        load();
+      });
+    });
+    change.addEventListener('click', function () {
+      var name = nameEl.value.trim(), used = d.box.querySelector('[data-cused]').value;
+      api('column', 'POST', {name: name, used_for: used, change: true}).then(function (r) {
+        if (!r.ok) { U.toast(r.data.error || 'Nothing was changed.', 'error'); return; }
+        d.close();
+        U.toast('"' + (r.data.label || name) + '" is now used for ' + USED[r.data.used_for || used] + '.');
         load();
       });
     });
   }
-
   function help(anchor) {
     var d = U.dialog(U.dialogHead(ic(D.doc, 'w-5 h-5'), 'Page settings', 'What the bot of each page says and does') +
       '<div class="p-6 space-y-3 text-sm leading-relaxed text-gray-700">'

@@ -523,6 +523,14 @@ class ChatbotController extends Controller
         // Spec 424: what the column is used for (Orders, Appointments or Both); none = Both, as every column before.
         $usedFor = $this->str($request, 'used_for', 20);
         if ($usedFor !== '' && !isset(ChatbotFields::USED_FOR[$usedFor])) return response()->json(['error' => 'Used for: Orders, Appointments or Both.'], 422);
+        // Amendment 424-1: the explicit change of an existing column's Used for (this company only), by the set-up roles.
+        if ($request->boolean('change')) {
+            if (!$this->canSetUp()) return response()->json(['error' => 'Only the CEO or Owner can change what a column is used for.'], 403);
+            $col = $usedFor === '' ? null : $this->fields->changeUsedFor($this->str($request, 'name', 100), $usedFor);
+            if ($col === null) return response()->json(['error' => 'Only a column added with + Column can change what it is used for.'], 422);
+
+            return response()->json($col + ['kind' => ChatbotFields::kind($col['key']), 'changed' => true]);
+        }
         $col = $this->fields->add($this->str($request, 'name', 100), $usedFor === '' ? null : $usedFor);
         if ($col === null) return response()->json(['error' => 'Use letters or numbers (ACTIVE is taken); at most ' . ChatbotFields::MAX_ADDED . ' added columns.'], 422);
 

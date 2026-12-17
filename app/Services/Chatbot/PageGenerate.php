@@ -389,10 +389,10 @@ class PageGenerate
     {
         if ($type === BusinessType::APPOINTMENTS) {
             return array_filter([
-                'business_name' => self::str($form, 'business_name', 120),
-                'business_services' => self::str($form, 'services', 3000),
-                'business_location' => self::str($form, 'location', 300),
-                'business_hours' => self::str($form, 'hours', 300),
+                'gen_business_name' => self::str($form, 'business_name', 120),
+                'gen_business_services' => self::str($form, 'services', 3000),
+                'gen_business_location' => self::str($form, 'location', 300),
+                'gen_business_hours' => self::str($form, 'hours', 300),
                 'product_photos' => implode("\n", self::photos($form)),
                 'selling_points' => self::str($form, 'selling_points', 2000),
             ], fn ($v) => $v !== '');

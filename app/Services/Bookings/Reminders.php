@@ -33,7 +33,8 @@ class Reminders
     public function run(string $co): array
     {
         $out = ['sent' => 0, 'failed' => 0, 'skipped' => false];
-        if (!\App\Support\PageType::companyHasAppointments($co)) return $out;
+        // Amendment 424-1: bookings alone keep the screens open, not the reminders (412: an Orders company sends none).
+        if (!\App\Support\PageType::companyHasAppointments($co, false)) return $out;
         $scoped = fn () => Company::scopeHost(Appointment::query(), 'host_scope', $co);
         $scoped()->where('reminder_status', 'sending')->where('updated_at', '<', now()->subMinutes(self::STUCK_MINUTES)->format('Y-m-d H:i:s'))
             ->update(['reminder_status' => 'failed', 'reminder_error' => 'The send did not finish; not sent again (one reminder per booking).', 'updated_at' => now()]);
