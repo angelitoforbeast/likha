@@ -199,3 +199,16 @@ page on the site and a Users tab on the bot; date format comma ("Dec 17, 2026 7:
 5. A box removed while it holds a person is still refused (only boxes under it were asked for).
 6. Marketing Manager and Marketing Assistant - OIC now pass the OIC-only allowed-IPs route (419-5 item 2); revert if
    that is too wide. Marketing Manager has no account-management powers (creatableBy/mayActOn unchanged).
+
+## Amendment 419-6 (merge with 421, live c37e8ce1)
+
+- Allowed IPs reverted to the pre-419 roles exactly (CEO/Owner, Data Encoder - OIC, Marketing - OIC; no new role), test
+  in Company/368e/M/AllowedIpsCompanyTest (b3678be3).
+- Merged feat/421-page-settings (1fde4770). Conflicts: ChatbotController SETUP_ROLES (421's public list kept: Marketing -
+  OIC, Marketing, Marketing Staff 1); ChatbotOwnersController (419's App\Support\Roles check kept, 421's unused MARKETING
+  list dropped). 421's set-up checks on the Table view (ChatbotPagesController, PageSettingsScreen) keep SETUP_ROLES: the
+  helper would also give set-up to the new marketing roles and to case variants, so not identical.
+- PageSettings4214Test: Marketing Staff 2 now opens /chatbot/owners (ruling 419-5 item 2); set-up rights unchanged (e46f98f8).
+- Site full suite on the merged head: 435 units. Failing: ExampleTest, Item, OwnerPrivate, NightRun/AstraReplay (as
+  before), and Chatblast ChatbotDataSpeedTest (61 queries, limit 60), CopyValuesServerTest, CopyValuesScreenTest, which
+  fail the same at 421's live c37e8ce1 (not from the merge; 421's to fix). SequencePoolThroughput passes alone (18/18).
