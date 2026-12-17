@@ -13,6 +13,8 @@
 
 @section('content')
 <form method="GET" action="{{ route($chatsRoute) }}" class="cb-filters mb-4 flex flex-wrap items-end gap-3 text-sm">
+    {{-- Spec 419 amendment 2: the Team filter (by page id, as the list). --}}
+    <x-team-filter screen="chats" />
     <label class="flex flex-col text-xs">Page
         <select name="page_id" class="border px-2 py-1 text-sm text-gray-900 max-w-full">
             <option value="">All pages</option>

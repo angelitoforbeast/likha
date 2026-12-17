@@ -62,7 +62,8 @@ class ChatblastMessageController extends Controller
         $sent = [];
         // Spec 368b: the company's pages; spec 415: its team's pages when the "page access follows the org chart" switch is on.
         $team = TeamScope::byChart();
-        TeamScope::narrow(Company::scope(BotcakeMessage::where('sent_at', '>=', now()->subDays(self::SENT_DAYS)), 'page_name'), 'page_name', $team)->where('is_test', false)->where('status', 'sent')
+        // Spec 419 amendment 2: the sent counts keep to the teams picked in the Team filter; the page list stays the person's.
+        TeamScope::narrow(Company::scope(BotcakeMessage::where('sent_at', '>=', now()->subDays(self::SENT_DAYS)), 'page_name'), 'page_name', TeamScope::picked($team))->where('is_test', false)->where('status', 'sent')
             ->selectRaw('kind, day, version, COUNT(*) AS n')->groupBy('kind', 'day', 'version')->get()
             ->each(function ($r) use (&$sent) { $sent[$r->kind . '|' . $r->day][(string) $r->version] = (int) $r->n; });
 

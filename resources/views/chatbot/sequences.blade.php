@@ -15,6 +15,11 @@
 </style>
 @endpush
 
+@section('actions')
+    {{-- Spec 419 amendment 2: the Team filter (the subscriber counts of the picked teams' pages). --}}
+    <x-team-filter screen="sequences" />
+@endsection
+
 @section('content')
 @include('chatbot.partials.switch', ['repliesOn' => $repliesOn])
 

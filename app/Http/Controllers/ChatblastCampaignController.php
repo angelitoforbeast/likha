@@ -65,7 +65,10 @@ class ChatblastCampaignController extends Controller
         $start = Carbon::now('Asia/Manila')->startOfDay()->timezone(config('app.timezone'));
         // Spec 368b: the company's pages; spec 415: its team's pages when the "page access follows the org chart" switch is on.
         $team = TeamScope::byChart();
-        $real  = fn () => TeamScope::narrow(Company::scope(BotcakeMessage::where('is_test', false), 'page_name'), 'page_name', $team);
+        // Spec 419 amendment 2: the counts keep to the teams picked in the Team filter; the page list (what a sequence may
+        // name) stays the person's.
+        $counted = TeamScope::picked($team);
+        $real  = fn () => TeamScope::narrow(Company::scope(BotcakeMessage::where('is_test', false), 'page_name'), 'page_name', $counted);
         $built  = $real()->where('created_at', '>=', $start)->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind');
         $sent   = $real()->where('status', 'sent')->where('sent_at', '>=', $start)->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind');
         $ready  = $real()->where('status', 'ready')->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind'); // para sa kumpirmasyon ng auto

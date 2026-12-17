@@ -87,8 +87,9 @@ class ChatbotInboxController extends Controller
         abort_if($page === null || ($needPsid && !ctype_digit($psid)), response()->json(['error' => 'Pick a page and a customer.'], 422));
         Company::ensurePage($page); // spec 368b: another company's page is not found
         // Spec 419: with the company's "Page access follows the org chart" switch on, a page outside the team is not found
-        // either (reads, sends, pauses, sequences); switch off, CEO/Owner: every page, as before.
-        if (!TeamScope::has(TeamScope::byChart(), $page)) abort(404);
+        // either (reads, sends, pauses, sequences); switch off, CEO/Owner: every page, as before. Spec 419 amendment 2:
+        // and a page outside the teams picked in the Team filter (only narrows).
+        if (!TeamScope::has(TeamScope::picked(TeamScope::byChart()), $page)) abort(404);
 
         return [$pageId, $page, $psid];
     }
@@ -97,8 +98,9 @@ class ChatbotInboxController extends Controller
     {
         $this->checkAccess();
         // Spec 368b: the pages of the user's company only (every page with one company).
-        // Spec 419: the team's pages only while the company's "Page access follows the org chart" switch is on.
-        $team = TeamScope::byChart();
+        // Spec 419: the team's pages only while the company's "Page access follows the org chart" switch is on; amendment 2:
+        // the teams picked in the Team filter (only narrows).
+        $team = TeamScope::picked(TeamScope::byChart());
         $pages = array_filter(array_flip(BotcakeChat::pageMap()), fn ($id, $name) => Company::ofPage((string) $name) === Company::current() && TeamScope::has($team, (string) $name), ARRAY_FILTER_USE_BOTH);
         ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
         // Spec 381 L23: the roles of the viewer's company's people only. One company: no clause.

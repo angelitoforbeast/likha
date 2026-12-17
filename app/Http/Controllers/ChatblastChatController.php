@@ -64,8 +64,9 @@ class ChatblastChatController extends Controller
             // company's (as a page without a company row), so the default company keeps it.
             $co = Company::current();
             $foreign = Company::isDefault($co) ? Company::foreignPageIds($co) : null;
-            // Spec 419: the team's pages (by page id) while the company's "Page access follows the org chart" switch is on.
-            $team = TeamScope::byChartIds();
+            // Spec 419: the team's pages (by page id) while the company's "Page access follows the org chart" switch is on;
+            // amendment 2: the teams picked in the Team filter (only narrows).
+            $team = TeamScope::pickedIds(TeamScope::byChartIds());
             $chats = TeamScope::narrowIds($foreign === null ? Company::scope(BotcakeChat::active(), 'page_id', $co, 'id')
                 : BotcakeChat::active()->when($foreign !== [], fn ($w) => $w->where(fn ($x) => $x->whereNotIn('page_id', $foreign)->orWhereNull('page_id'))), 'page_id', $team)
                 ->when($page !== '', fn ($w) => $w->where('page_id', $page))

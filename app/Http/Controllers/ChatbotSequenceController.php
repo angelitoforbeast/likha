@@ -36,7 +36,7 @@ class ChatbotSequenceController extends Controller
         // Spec 415: the company's sequences (and the ones it shares from before 415); subscriber counts of its own pages, and
         // of its team's pages when the company's "page access follows the org chart" switch is on.
         $sequences = ChatbotSequence::ofCompany()->withCount('steps')->orderBy('name')->get();
-        $counts = TeamScope::narrowIds(Company::scope(DB::table('chatbot_sequence_subscriptions'), 'page_id', null, 'id'), 'page_id', TeamScope::byChartIds())
+        $counts = TeamScope::narrowIds(Company::scope(DB::table('chatbot_sequence_subscriptions'), 'page_id', null, 'id'), 'page_id', TeamScope::pickedIds(TeamScope::byChartIds())) // spec 419 amendment 2: and the Team filter's
             ->whereIn('sequence_id', $sequences->pluck('id'))->whereIn('status', ['active', 'completed'])
             ->selectRaw('sequence_id, status, COUNT(*) AS n')->groupBy('sequence_id', 'status')->get()
             ->groupBy('sequence_id')->map(fn ($rows) => $rows->pluck('n', 'status'));
@@ -101,7 +101,7 @@ class ChatbotSequenceController extends Controller
     {
         $this->checkAccess();
         $seq = ChatbotSequence::ofCompany()->findOrFail($id); // spec 415
-        $team = TeamScope::byChartIds();
+        $team = TeamScope::pickedIds(TeamScope::byChartIds()); // spec 419 amendment 2: and the Team filter's teams
         $status = in_array($request->query('status'), ChatbotSequenceSubscription::STATUSES, true) ? $request->query('status') : '';
         $pageId = ctype_digit((string) $request->query('page_id')) ? (string) $request->query('page_id') : '';
         $before = ctype_digit((string) $request->query('before')) ? (int) $request->query('before') : 0;
