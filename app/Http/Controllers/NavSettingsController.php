@@ -72,6 +72,17 @@ class NavSettingsController extends Controller
     ];
 
     /**
+     * The roles of the CEO's "View nav as" menu (the layout): the matrix roles below the CEO and Admin, read without the
+     * identity switch (as the menu's list before spec 419: Marketing - OIC, Marketing, Data Encoder - OIC, Data Encoder).
+     *
+     * @return list<string>
+     */
+    public static function viewAsRoles(): array
+    {
+        return array_values(array_filter(self::ROLES, fn (string $r) => !\App\Support\AccountRoles::isCeoOrOwner($r) && $r !== \App\Support\AccountRoles::ADMIN));
+    }
+
+    /**
      * The roles the page lists, saves, resets and previews: with the switch off, the list before spec 379, so the page and
      * its writes are as before and the Admin rows the migration added stay untouched.
      */
@@ -298,6 +309,8 @@ class NavSettingsController extends Controller
                         ['is_visible'  => in_array($role, $visible, true), 'updated_at' => $now]
                     );
                 }
+                // Spec 419: a row still under the old spelling "Marketing" is replaced by the "Marketing Staff 1" row above.
+                NavLinkRoleVisibility::where('nav_link_id', $link->id)->where('role', \App\Support\AccountRoles::MARKETING_BEFORE_419)->delete();
                 $sort++;
             }
         });
@@ -318,6 +331,8 @@ class NavSettingsController extends Controller
     {
         $this->checkAccess(false);
         $role = (string) $request->input('role', '');
+        // Spec 419: the old spelling "Marketing" previews as "Marketing Staff 1".
+        if (\App\Support\AccountRoles::isMarketingStaff1($role)) $role = \App\Support\AccountRoles::MARKETING;
         if ($role === '' || \App\Support\AccountRoles::isCeoOrOwner($role)) {
             // Clear → revert to actual role view.
             session()->forget('nav_view_as_role');

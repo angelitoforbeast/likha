@@ -302,7 +302,7 @@
               <select id="nav-view-as" name="role" onchange="this.form.submit()"
                       class="w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/30">
                 <option value="" {{ empty($viewAsRole) ? 'selected' : '' }}>{{ $actualRoleLabel }} (actual)</option>
-                @foreach(array_diff(\App\Http\Controllers\NavSettingsController::roles(), ['CEO', 'Admin']) as $r)
+                @foreach(\App\Http\Controllers\NavSettingsController::viewAsRoles() as $r)
                   <option value="{{ $r }}" {{ $viewAsRole === $r ? 'selected' : '' }}>{{ $r }}</option>
                 @endforeach
               </select>

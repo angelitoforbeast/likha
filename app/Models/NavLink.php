@@ -35,7 +35,8 @@ class NavLink extends Model
             ->where('is_active', true)
             ->whereHas('roleVisibility', function ($q) use ($role) {
                 // Spec 419: "Marketing Staff 1" reads rows of its old spelling "Marketing" too (AccountRoles::rowSpellings).
-                $q->whereIn('role', \App\Support\AccountRoles::rowSpellings($role))->where('is_visible', true);
+                $spellings = \App\Support\AccountRoles::rowSpellings($role);
+                (count($spellings) > 1 ? $q->whereIn('role', $spellings) : $q->where('role', $role))->where('is_visible', true);
             })
             ->orderBy('sort_order')
             ->orderBy('id')

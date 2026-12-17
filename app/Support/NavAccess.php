@@ -25,7 +25,9 @@ class NavAccess
             ->join('nav_link_role_visibility as v', 'v.nav_link_id', '=', 'l.id')
             ->where('l.is_active', true)
             ->whereIn('l.route_url', array_merge($urls, array_map(fn ($u) => ltrim($u, '/'), $urls)))
-            ->whereIn('v.role', \App\Support\AccountRoles::rowSpellings($role)) // spec 419: "Marketing Staff 1" reads "Marketing" rows too
+            // Spec 419: "Marketing Staff 1" reads "Marketing" rows too; any other role the one spelling, as before.
+            ->when(count($spellings = \App\Support\AccountRoles::rowSpellings($role)) > 1,
+                fn ($q) => $q->whereIn('v.role', $spellings), fn ($q) => $q->where('v.role', $role))
             ->where('v.is_visible', true)
             ->exists();
     }

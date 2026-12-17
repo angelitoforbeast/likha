@@ -773,7 +773,8 @@ class OwnerColumnSettingsController extends Controller
                 $visibleByRoleInput = (array) $request->input('visible_by_role', []);
                 $visibleByRole = [];
                 foreach (self::NON_CEO_ROLES as $r) {
-                    $list = $visibleByRoleInput[$r] ?? [];
+                    // Spec 419: a page opened before the rename posts "Marketing" for "Marketing Staff 1".
+                    $list = $visibleByRoleInput[$r] ?? ($r === \App\Support\AccountRoles::MARKETING ? ($visibleByRoleInput[\App\Support\AccountRoles::MARKETING_BEFORE_419] ?? []) : []);
                     if (!is_array($list)) $list = [];
                     $visibleByRole[$r] = $clean($list);
                 }
