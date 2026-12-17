@@ -40,6 +40,30 @@ class CompanySignIn425Test extends Signup425TestCase
         $chart->assertOk();
     }
 
+    public function test_the_sign_in_answer_of_a_new_company_carries_its_name_and_likha_s_and_incepxion_s_do_not(): void
+    {
+        $this->newCompany(name: 'Glow Salon PH');
+
+        $in = $this->googleApi(self::NEW_SUB);
+        $in->assertOk();
+        $this->assertSame('Glow Salon PH', $in->json('company_name'));
+
+        $this->person('likha', 'CEO', 'ceo.likha@example.test');
+        $this->person('incepxion', 'CEO', 'ceo.incep@example.test');
+        $this->assertSame(['user'], array_keys($this->signIn('ceo.likha@example.test')->assertOk()->json()));
+        $this->assertSame(['user'], array_keys($this->signIn('ceo.incep@example.test')->assertOk()->json()));
+    }
+
+    public function test_the_chart_log_actor_is_never_carried_to_the_next_call(): void
+    {
+        [, $owner] = $this->newCompany();
+        \App\Support\OrgChart\ChartLog::actAs(999999);
+
+        $this->api('GET', 'chart', null, $owner, ['co' => 'incepxion'])->assertOk();
+
+        $this->assertNull(\App\Support\OrgChart\ChartLog::actor());
+    }
+
     // ---- (b) Likha and Incepxion unchanged ----
 
     public function test_likha_and_incepxion_calls_keep_their_own_secret_and_never_cross(): void
