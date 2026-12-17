@@ -8,4 +8,7 @@
 return [
     'unsigned_per_minute' => (int) env('SITE_IDENTITY_UNSIGNED_PER_MINUTE', 300),
     'signed_per_minute' => (int) env('SITE_IDENTITY_SIGNED_PER_MINUTE', 6000),
+    // Spec 425: every identity call with an actor runs as the actor's company (Company::as). Not an env setting: the
+    // tests turn it off to prove it changes no answer of Likha's or Incepxion's.
+    'as_actor_company' => true,
 ];

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Services\SiteIdentity\IdentityResponse;
 use App\Services\SiteIdentity\IdentitySigning;
 use App\Services\SiteIdentity\IdentitySwitch;
+use App\Services\SiteIdentity\SignupCompanySigner;
 use App\Services\SiteRead\SiteReadSigning;
 use App\Support\Company;
 use Closure;
@@ -72,8 +73,12 @@ class SiteIdentityGuard
             $signed = $this->signed($request, $body);
             if ($signed === null) return $this->refused($addr, $route);
             [$gateway, $actor, $nonce, $signer] = $signed;
-            // Signer binding: one company's secret never acts as another company's person.
-            if ($actor !== '0' && $signer !== null && Company::ofUser((int) $actor) !== $signer) return $this->refused($addr, $route);
+            // Signer binding: one company's secret never acts as another company's person. Spec 425: except the server's
+            // own company's secret for a person of an approved company made by sign-up with no secret of its own.
+            if ($actor !== '0' && $signer !== null && ($co = Company::ofUser((int) $actor)) !== $signer
+                && !SignupCompanySigner::covers($signer, $co)) {
+                return $this->refused($addr, $route);
+            }
 
             if (!Cache::add('site-identity:nonce:v1:' . ($signer ?? Company::default()) . ':' . $gateway . ':' . $nonce, 1, self::NONCE_SECONDS)) {
                 return $this->refused($addr, $route);

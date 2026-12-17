@@ -118,9 +118,13 @@ class PlatformCompaniesTest extends Signup414TestCase
 
         // The identity API as its Owner: its own people only.
         $this->signOut();
+        // Spec 425: signed with the server company's secret (as the bot signs), an approved sign-up company's Owner is let
+        // in, and gets only their own company's people.
         $api = $this->api('GET', 'users', null, $owner, ['co' => 'incepxion']);
-        // Signed with another company's secret: the signer binding refuses it.
-        $this->assertError($api, 401, 'unauthorized');
+        $api->assertOk();
+        $this->assertSame([(int) $owner->id], array_column($api->json('users'), 'id'));
+        // Signed with another company's secret (Likha's): the signer binding refuses it.
+        $this->assertError($this->api('GET', 'users', null, $owner, ['co' => 'likha']), 401, 'unauthorized');
     }
 
     public function test_reject_keeps_the_request_with_the_reason(): void
