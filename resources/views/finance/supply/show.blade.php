@@ -75,6 +75,13 @@
           Orders not delivered yet ({{ $peso($bal['ordered'] - $bal['delivered']) }}) are not in the balance.
         @endif
       </p>
+      {{-- Spec 423: what the payments left on the opening balance, or the money paid beyond every order owed. --}}
+      @if (round($supplierState['opening_left'], 2) > 0)
+        <p class="mt-1 text-sm font-semibold text-amber-700" data-opening-left>Opening balance {{ $peso($supplierState['opening_left']) }} left</p>
+      @endif
+      @if (round($supplierState['credit'], 2) > 0)
+        <p class="mt-1 text-sm font-semibold text-emerald-700" data-credit>Credit {{ $peso($supplierState['credit']) }}</p>
+      @endif
     </div>
 
     {{-- Sub-tabs of the supplier --}}

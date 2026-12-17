@@ -53,7 +53,7 @@ class EnglishTextTest extends SupplyFinanceTestCase
             'items' => [['item_name' => 'Test Item Three', 'ordered_qty' => 2, 'unit_cost' => 10]]])->assertSessionHas('success', 'Order added (₱20.00).');
         $this->put("/finance/supply/orders/$oid", ['order_date' => '2026-11-02',
             'items' => [['id' => $item->id, 'item_name' => 'Test Item One', 'ordered_qty' => 10, 'unit_cost' => 50]]])->assertSessionHas('success', 'Order updated.');
-        $this->post("/finance/supply/orders/$oid/deliver")->assertSessionHas('success', 'Marked as delivered.');
+        $this->post("/finance/supply/orders/$oid/deliver")->assertSessionHas('success', 'Marked as delivered on ' . \Illuminate\Support\Carbon::now('Asia/Manila')->format('M j, Y') . '.');
         $this->post("/finance/supply/orders/$oid/count", ['received' => [$item->id => 10], 'reports' => [$this->image()]])
             ->assertSessionHas('success', 'Count saved (stock-in), checked against the order.');
         $this->post("/finance/supply/orders/$oid/files", ['reports' => [$this->image()]])->assertSessionHas('success', 'Delivery report added.');

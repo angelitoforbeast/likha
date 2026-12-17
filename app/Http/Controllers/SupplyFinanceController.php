@@ -19,6 +19,9 @@ use App\Models\User;
 use App\Support\Company;
 use App\Support\SupplyAccess;
 use App\Support\SupplyFinanceLog as Log;
+use App\Services\SupplyFinance\PaymentStates;
+use App\Services\SupplyFinance\SupplyLedger;
+use App\Support\ItemBaseKey;
 
 /**
  * SupplyFinanceController — tracks SUPPLY (from suppliers) and what is owed and paid for it. One flow:
@@ -88,43 +91,16 @@ class SupplyFinanceController extends Controller
         return $names;
     }
 
-    /** Per-supplier rollup: [supplier_id => ['ordered','delivered','paid','balance']]. Deleted rows are left out. */
+    /** Spec 423: the list, its states and balanceMap() live in SupplyLedger, shared with the bot's read. */
+    private function ledger(): SupplyLedger
+    {
+        return app(SupplyLedger::class);
+    }
+
+    /** Per-supplier rollup: [supplier_id => ['opening','ordered','delivered','paid','balance']]. Deleted rows are left out. */
     private function balanceMap(): array
     {
-        // ALL orders (informational — includes "ordered" ones that have not arrived).
-        $ordered = SupplyOrder::query()
-            ->groupBy('supplier_id')
-            ->selectRaw('supplier_id, COALESCE(SUM(total_cost),0) as t')
-            ->pluck('t', 'supplier_id');
-
-        // Only DELIVERED + COUNTED count toward the payable balance. An "ordered"
-        // order has not arrived yet, so it is not owed yet.
-        $delivered = SupplyOrder::query()
-            ->whereIn('status', ['delivered', 'counted'])
-            ->groupBy('supplier_id')
-            ->selectRaw('supplier_id, COALESCE(SUM(total_cost),0) as t')
-            ->pluck('t', 'supplier_id');
-
-        $paid = $this->ownPayments(SupplyPayment::query())
-            ->groupBy('supplier_id')
-            ->selectRaw('supplier_id, COALESCE(SUM(amount),0) as t')
-            ->pluck('t', 'supplier_id');
-
-        $map = [];
-        foreach (Supplier::query()->get(['id', 'opening_balance']) as $s) {
-            $open = (float) $s->opening_balance;
-            $ord  = (float) ($ordered[$s->id] ?? 0);
-            $del  = (float) ($delivered[$s->id] ?? 0);
-            $pay  = (float) ($paid[$s->id] ?? 0);
-            $map[$s->id] = [
-                'opening'   => $open,
-                'ordered'   => $ord,   // every order (pipeline)
-                'delivered' => $del,   // counts toward the balance
-                'paid'      => $pay,
-                'balance'   => $open + $del - $pay,   // balance = opening + delivered − paid
-            ];
-        }
-        return $map;
+        return $this->ledger()->balanceMap();
     }
 
     /**
@@ -139,10 +115,7 @@ class SupplyFinanceController extends Controller
     /** [user_id => name] for the given ids. */
     private function userNames(iterable $ids): array
     {
-        $ids = collect($ids)->filter()->map(fn ($v) => (int) $v)->unique()->values();
-        if ($ids->isEmpty()) return [];
-
-        return User::query()->whereIn('id', $ids)->pluck('name', 'id')->all();
+        return $this->ledger()->userNames($ids);
     }
 
     private function fileUrl(SupplyPaymentReceipt|string $f): string
@@ -265,96 +238,18 @@ class SupplyFinanceController extends Controller
     }
 
     /**
-     * The Transactions list: orders and payments in one list, newest first, 50 a page.
-     *
-     * The two tables are merged in SQL (UNION ALL over one column set, each side filtered first) and paginated there;
-     * only the page's ids are then loaded with what the rows show, so a page costs the same few queries at any size.
-     * Filters (all from the query string, junk ignored): type all|orders|payments|uncounted, supplier, from, to
-     * (order date / paid date), deleted (Full and CEO only).
+     * The Transactions list (spec 365; spec 423: one row per order item line, with each order's payment state), 50
+     * records a page; SupplyLedger builds it for the page and the bot's read alike. Filters (all from the query string,
+     * junk ignored): type all|orders|payments|uncounted, supplier, from, to (order date / paid date), deleted (Full and
+     * CEO only).
      */
     private function transactions(Request $request, array $can, ?int $supplierId = null): array
     {
-        $type = in_array($request->query('type'), ['orders', 'payments', 'uncounted'], true) ? $request->query('type') : 'all';
-        $filters = [
-            'type'     => $type,
-            'supplier' => $supplierId ?? $this->intParam($request, 'supplier'),
-            'from'     => $this->dateParam($request, 'from'),
-            'to'       => $this->dateParam($request, 'to'),
-            'deleted'  => $can['full'] && $request->boolean('deleted'),
-        ];
-        // "to" is a whole day: compare with the next day, so a date stored with a time still falls inside.
-        $before = $filters['to'] ? Carbon::parse($filters['to'])->addDay()->toDateString() : null;
+        $ledger = $this->ledger();
+        $tx = $ledger->page($ledger->filters($request->query(), $can, $supplierId), $can);
+        $tx['tx']->withQueryString();
 
-        $orders = \App\Support\Company::table('supply_orders')
-            ->selectRaw("'order' as kind, id, supplier_id, order_date as tx_date, created_at")
-            ->when(!$filters['deleted'], fn ($q) => $q->whereNull('deleted_at'))
-            ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
-            ->when($filters['from'], fn ($q, $v) => $q->where('order_date', '>=', $v))
-            ->when($before, fn ($q, $v) => $q->where('order_date', '<', $v))
-            ->when($type === 'uncounted', fn ($q) => $q->where('status', 'delivered'));
-        $payments = $this->ownPayments(DB::table('supply_payments'))
-            ->selectRaw("'payment' as kind, id, supplier_id, paid_date as tx_date, created_at")
-            ->when(!$filters['deleted'], fn ($q) => $q->whereNull('deleted_at'))
-            ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
-            ->when($filters['from'], fn ($q, $v) => $q->where('paid_date', '>=', $v))
-            ->when($before, fn ($q, $v) => $q->where('paid_date', '<', $v));
-
-        $source = match ($type) {
-            'orders', 'uncounted' => $orders,
-            'payments'            => $payments,
-            default               => $orders->unionAll($payments),
-        };
-        $page = DB::query()->fromSub($source, 'tx')
-            ->orderByDesc('tx_date')->orderByDesc('created_at')->orderByDesc('kind')->orderByDesc('id')
-            ->paginate(50)->withQueryString();
-
-        $keys = collect($page->items());
-        $orderIds = $keys->where('kind', 'order')->pluck('id')->map(fn ($v) => (int) $v)->values();
-        $paymentIds = $keys->where('kind', 'payment')->pluck('id')->map(fn ($v) => (int) $v)->values();
-
-        $orderModels = $orderIds->isEmpty() ? collect() : SupplyOrder::withTrashed()
-            ->with(['supplier:id,name', 'items', 'reports'])->whereIn('id', $orderIds)->get()->keyBy('id');
-        $paymentModels = $paymentIds->isEmpty() ? collect() : SupplyPayment::withTrashed()
-            ->with(['supplier:id,name', 'receipts'])->whereIn('id', $paymentIds)
-            ->whereIn('supplier_id', \App\Support\Company::table('suppliers')->select('id'))->get()->keyBy('id'); // spec 381 L3: the company's suppliers' payments
-
-        $page->setCollection($keys->map(function ($k) use ($orderModels, $paymentModels) {
-            $model = $k->kind === 'order' ? $orderModels->get((int) $k->id) : $paymentModels->get((int) $k->id);
-
-            return $model ? (object) ['kind' => $k->kind, 'model' => $model] : null;
-        })->filter()->values());
-
-        // Each record's history (Full, CEO), and the names files were added under (untrusted text, shown escaped).
-        $history = collect();
-        if ($can['full'] && ($orderIds->isNotEmpty() || $paymentIds->isNotEmpty())) {
-            $history = \App\Support\Company::table('supply_finance_logs')
-                ->where(function ($q) use ($orderIds, $paymentIds) {
-                    $q->where(fn ($w) => $w->where('entity', 'order')->whereIn('entity_id', $orderIds->all() ?: [0]))
-                      ->orWhere(fn ($w) => $w->where('entity', 'payment')->whereIn('entity_id', $paymentIds->all() ?: [0]));
-                })
-                ->orderByDesc('created_at')->orderByDesc('id')->limit(2000)->get()
-                ->groupBy(fn ($r) => $r->entity . ':' . $r->entity_id);
-        }
-        $fileIds = $orderModels->flatMap->reports->pluck('id')->merge($paymentModels->flatMap->receipts->pluck('id'));
-        $fileNames = $fileIds->isEmpty() ? [] : \App\Support\Company::table('supply_finance_logs')
-            ->where('action', 'file_added')->whereIn('field', $fileIds->map(fn ($id) => 'file:' . $id)->all())
-            ->orderBy('id')->pluck('new_value', 'field')->all();
-
-        $names = $this->userNames(
-            $orderModels->pluck('created_by')
-                ->merge($orderModels->pluck('deleted_by'))
-                ->merge($paymentModels->pluck('paid_by'))
-                ->merge($paymentModels->pluck('deleted_by'))
-                ->merge($history->flatten(1)->pluck('user_id'))
-        );
-
-        return [
-            'tx'        => $page,
-            'txFilters' => $filters,
-            'txHistory' => $history,
-            'fileNames' => $fileNames,
-            'names'     => $names,
-        ];
+        return $tx;
     }
 
     /** GET /finance/supply — Transactions: the summary strip and every order and payment in one list. */
@@ -364,36 +259,10 @@ class SupplyFinanceController extends Controller
         $shell = $this->shell('transactions');
 
         $bal = $this->balanceMap();
-        $totalPayable = array_sum(array_column($bal, 'balance'));
+        $summary = $this->ledger()->summary($bal);
 
-        // "Payable now" names the supplier when a single one holds the whole balance.
-        $holders = array_keys(array_filter($bal, fn ($b) => round($b['balance'], 2) != 0.0));
-        $payableHolder = count($holders) === 1 && round($totalPayable, 2) > 0
-            ? Supplier::query()->whereKey($holders[0])->value('name') : null;
-
-        // Delivered orders that nobody counted yet.
-        $notCounted = SupplyOrder::query()->where('status', 'delivered')
-            ->selectRaw('COUNT(*) as n, COALESCE(SUM(total_cost),0) as t')->first();
-
-        // Paid this month (Manila).
-        $monthStart = Carbon::now('Asia/Manila')->startOfMonth()->toDateString();
-        $monthEnd   = Carbon::now('Asia/Manila')->endOfMonth()->toDateString();
-        // Spec 368b: payments have no company of their own; they are the company's through its suppliers.
-        $paidThisMonth = (float) SupplyPayment::query()
-            ->whereBetween('paid_date', [$monthStart, $monthEnd])
-            ->when(!Company::single(), fn ($q) => $q->whereIn('supplier_id', Company::table('suppliers')->select('id')))
-            ->sum('amount');
-
-        return view('finance.supply.index', $shell + $this->transactions($request, $shell['can']) + [
-            'rows'             => $this->supplierRows($bal),
-            'totalPayable'     => $totalPayable,
-            'payableHolder'    => $payableHolder,
-            'notCountedCount'  => (int) ($notCounted->n ?? 0),
-            'notCountedAmount' => (float) ($notCounted->t ?? 0),
-            'totalOrdered'     => array_sum(array_column($bal, 'ordered')),
-            'totalDelivered'   => array_sum(array_column($bal, 'delivered')),
-            'totalOpening'     => array_sum(array_column($bal, 'opening')),
-            'paidThisMonth'    => $paidThisMonth,
+        return view('finance.supply.index', $shell + $this->transactions($request, $shell['can']) + $summary + [
+            'rows' => $this->supplierRows($bal),
         ]);
     }
 
@@ -475,6 +344,8 @@ class SupplyFinanceController extends Controller
             'stockIn'     => $stockIn,
             'history'     => $history,
             'showDeleted' => $tx['txFilters']['deleted'],
+            // Spec 423: the opening balance still owed, or the credit, after every live payment (whatever the filters).
+            'supplierState' => PaymentStates::forSuppliers([$s->id])->supplier((int) $s->id),
         ]);
     }
 
@@ -764,8 +635,12 @@ class SupplyFinanceController extends Controller
     {
         SupplyAccess::authorize('encode');
         $o = SupplyOrder::query()->with('items')->findOrFail($order);
+        // Spec 423: the delivered date of a delivered or counted order is Full's and the CEO's to change.
+        $setsDelivered = $request->has('delivered_on');
+        if ($setsDelivered) SupplyAccess::authorize('full');
 
         $data = $request->validate([
+            'delivered_on'       => $this->deliveredRules(),
             'order_date'         => ['required', 'date'],
             'order_no'           => ['nullable', 'string', 'max:191'],
             'expected_delivery'  => ['nullable', 'date'],
@@ -778,14 +653,22 @@ class SupplyFinanceController extends Controller
             'items.*.unit_cost'  => ['required', 'numeric'],
             'remove_ids'         => ['nullable', 'array'],
             'remove_ids.*'       => ['integer'],
-        ]);
+        ], $this->deliveredMessages());
+        $deliveredAt = null;
+        if ($setsDelivered && ($data['delivered_on'] ?? null) !== null) {
+            if (!in_array($o->status, ['delivered', 'counted'], true)) {
+                throw ValidationException::withMessages(['delivered_on' => 'Only a delivered or counted order has a delivered date.']);
+            }
+            $deliveredAt = $this->deliveredAt($data['delivered_on']);
+        }
 
-        DB::transaction(function () use ($o, $data) {
+        DB::transaction(function () use ($o, $data, $deliveredAt) {
             $existing  = $o->items->keyBy('id');
             $removeIds = array_map('intval', $data['remove_ids'] ?? []);
             $header = fn () => [
                 'order_date' => Log::date($o->order_date), 'order_no' => $o->order_no,
                 'expected_delivery' => Log::date($o->expected_delivery), 'notes' => $o->notes, 'total_cost' => Log::money($o->total_cost),
+                'delivered_at' => Log::date($o->delivered_at),
             ];
             $before = $header();
             $lines = [];
@@ -842,7 +725,7 @@ class SupplyFinanceController extends Controller
                 'expected_delivery' => $data['expected_delivery'] ?? null,
                 'notes'             => $data['notes'] ?? null,
                 'total_cost'        => round($total, 2),
-            ]);
+            ] + ($deliveredAt !== null && Log::date($deliveredAt) !== Log::date($o->delivered_at) ? ['delivered_at' => $deliveredAt] : []));
 
             Log::write('order_updated', 'order', $o->id, (int) $o->supplier_id, $this->pairs($before, $header()) + $lines);
         });
@@ -850,20 +733,96 @@ class SupplyFinanceController extends Controller
         return back()->with('success', 'Order updated.');
     }
 
-    /** Mark an order delivered (not counted yet). */
+    /**
+     * Mark an order delivered (not counted yet). Spec 423: on the date the user gives (`delivered_on`, Y-m-d, never
+     * after today in Manila; none = today).
+     */
     public function markDelivered(Request $request, int $order)
     {
         SupplyAccess::authorize('encode');
         $o = SupplyOrder::query()->findOrFail($order);
+        $data = $request->validate(['delivered_on' => $this->deliveredRules()], $this->deliveredMessages());
+        $at = $this->deliveredAt($data['delivered_on'] ?? null);
 
         if ($o->status === 'ordered') {
-            DB::transaction(function () use ($o) {
-                $o->update(['status' => 'delivered', 'delivered_at' => now()]);
-                Log::write('order_delivered', 'order', $o->id, (int) $o->supplier_id, ['status' => ['ordered', 'delivered']]);
+            DB::transaction(function () use ($o, $at) {
+                $o->update(['status' => 'delivered', 'delivered_at' => $at]);
+                Log::write('order_delivered', 'order', $o->id, (int) $o->supplier_id, [
+                    'status'       => ['ordered', 'delivered'],
+                    'delivered_at' => [null, Log::date($at)],
+                ]);
             });
+
+            return back()->with('success', 'Marked as delivered on ' . $at->format('M j, Y') . '.');
         }
 
         return back()->with('success', 'Marked as delivered.');
+    }
+
+    /** Spec 423: a delivered date is a real day, today in Manila or before. */
+    private function deliveredRules(): array
+    {
+        return ['nullable', 'date_format:Y-m-d', 'before_or_equal:' . Carbon::now('Asia/Manila')->toDateString()];
+    }
+
+    private function deliveredMessages(): array
+    {
+        return [
+            'delivered_on.date_format'     => 'The delivered date must be a date (YYYY-MM-DD).',
+            'delivered_on.before_or_equal' => 'The delivered date cannot be in the future.',
+        ];
+    }
+
+    /** Today keeps the time now; another day is stored at 12:00 of that day (Manila, the app's timezone). */
+    private function deliveredAt(?string $day): Carbon
+    {
+        $now = Carbon::now('Asia/Manila');
+        if ($day === null || $day === $now->toDateString()) return now();
+
+        return Carbon::parse($day . ' 12:00:00', 'Asia/Manila')->timezone(config('app.timezone'));
+    }
+
+    /**
+     * POST /finance/supply/items/pcs-per-box (spec 423) — pieces in one box of an item, from a line of an order's
+     * detail. A current setting per item key (ItemBaseKey) and company in supply_item_settings: every line of the item,
+     * old orders too, shows it. Blank clears it. Encode and up. Logged on the order it was set from.
+     */
+    public function savePcsPerBox(Request $request)
+    {
+        SupplyAccess::authorize('encode');
+        $request->validate(['item_id' => ['required', 'integer']]);
+        // A line of a live order of this company only (another company's, a deleted order's: not found).
+        $line = SupplyOrderItem::query()->whereKey((int) $request->input('item_id'))
+            ->whereIn('supply_order_id', Company::table('supply_orders')->whereNull('deleted_at')->select('id'))->firstOrFail();
+        $order = SupplyOrder::query()->findOrFail((int) $line->supply_order_id);
+        $data = $request->validate(
+            ['pcs_per_box' => ['nullable', 'integer', 'min:1', 'max:100000']],
+            ['pcs_per_box.*' => 'Pcs/box must be a whole number from 1 to 100,000 (blank clears it).'],
+        );
+        $pcs = isset($data['pcs_per_box']) ? (int) $data['pcs_per_box'] : null;
+        $parsed = ItemBaseKey::parse((string) $line->item_name);
+        if ($parsed['key'] === '') {
+            throw ValidationException::withMessages(['pcs_per_box' => 'This line has no item name.']);
+        }
+
+        DB::transaction(function () use ($parsed, $pcs, $line, $order) {
+            // The company's rows of this item key (a small table: matched in PHP, as /item does).
+            $rows = Company::table('supply_item_settings')->orderBy('id')->get(['id', 'item_name', 'pcs_per_box'])
+                ->filter(fn ($r) => ItemBaseKey::key((string) $r->item_name) === $parsed['key']);
+            $old = $rows->first()?->pcs_per_box;
+            if ($rows->isNotEmpty()) {
+                Company::table('supply_item_settings')->whereIn('id', $rows->pluck('id')->all())->update(['pcs_per_box' => $pcs, 'updated_at' => now()]);
+            } elseif ($pcs !== null) {
+                Company::table('supply_item_settings')->insert(Company::hostColumns() + [
+                    'item_name' => $parsed['base'], 'pcs_per_box' => $pcs, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+            Log::write('order_updated', 'order', $order->id, (int) $order->supplier_id, [
+                'item:' . $line->item_name . ':pcs_per_box' => [$old === null ? null : (string) $old, $pcs === null ? null : (string) $pcs],
+            ]);
+        });
+
+        return back()->with('success', 'Pcs/box for "' . $line->item_name . '": ' . ($pcs === null ? 'cleared' : $pcs) . '.');
     }
 
     /** Save received counts (= STOCK-IN + checking). The order must end up with at least one delivery report file. */

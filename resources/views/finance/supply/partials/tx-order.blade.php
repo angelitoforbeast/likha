@@ -1,7 +1,12 @@
 {{-- Detail of one order in the Transactions list: items, delivery report files, actions, the count and edit forms,
-     and (Full, CEO) its history. Inside the row's x-data (open, countOpen, editOpen). --}}
+     and (Full, CEO) its history. Inside the row's x-data (open, countOpen, editOpen).
+     Spec 423: the row actions (Mark delivered with its date, Count, Restore) live here; pcs/box per line (Encode and
+     up); the delivered date (Full, CEO) in the edit form. $linePcs: [line id => pcs/box], $today: Manila Y-m-d. --}}
 @php
   $editable = $can['encode'] && !$deleted;
+  $linePcs = $linePcs ?? [];
+  $today = $today ?? \Illuminate\Support\Carbon::now('Asia/Manila')->toDateString();
+  $boxes = fn ($qty, $per) => $per ? \App\Services\SupplyFinance\SupplyLines::number(round($qty / $per, 2)) : '';
   $fileUrl = fn ($f) => \Illuminate\Support\Facades\Storage::disk('public')->url($f->path);
   $isPdf = fn ($f) => str_ends_with(strtolower((string) $f->path), '.pdf');
   $copyText = $fmtDate($o->order_date) . "\n" . $o->items->map(fn ($it) => $it->item_name . ' - ' . (int) $it->ordered_qty)->implode("\n");
@@ -13,6 +18,7 @@
       <div><dt class="inline text-gray-400">Order date</dt> <dd class="inline text-gray-800">{{ $fmtDate($o->order_date) }}</dd></div>
       @if ($o->order_no)<div><dt class="inline text-gray-400">PO / ref</dt> <dd class="inline text-gray-800">{{ $o->order_no }}</dd></div>@endif
       @if ($o->expected_delivery)<div><dt class="inline text-gray-400">Expected</dt> <dd class="inline text-gray-800">{{ $fmtDate($o->expected_delivery) }}</dd></div>@endif
+      @if ($o->delivered_at)<div><dt class="inline text-gray-400">Delivered</dt> <dd class="inline text-gray-800">{{ $o->delivered_at->timezone('Asia/Manila')->format('M j, Y') }}</dd></div>@endif
       @if ($o->counted_at)<div><dt class="inline text-gray-400">Counted</dt> <dd class="inline text-gray-800">{{ $o->counted_at->timezone('Asia/Manila')->format('M j, Y g:i A') }}</dd></div>@endif
       <div><dt class="inline text-gray-400">Encoded by</dt> <dd class="inline text-gray-800">{{ $names[$o->created_by] ?? '—' }}</dd></div>
       @if ($deleted)<div class="text-red-700">Deleted {{ $o->deleted_at->timezone('Asia/Manila')->format('M j, Y g:i A') }} by {{ $names[$o->deleted_by] ?? ('#' . $o->deleted_by) }}</div>@endif
@@ -24,11 +30,15 @@
           <tr>
             <th class="px-3 py-2 text-left">Item</th><th class="px-3 py-2 text-right">Ordered</th><th class="px-3 py-2 text-right">Unit cost</th>
             <th class="px-3 py-2 text-right">Subtotal</th><th class="px-3 py-2 text-right">Received</th>
+            <th class="px-3 py-2 text-right">Pcs/box</th><th class="px-3 py-2 text-right">Boxes</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
           @foreach ($o->items as $it)
-            @php $d = is_null($it->received_qty) ? null : (int) $it->received_qty - (int) $it->ordered_qty; @endphp
+            @php
+              $d = is_null($it->received_qty) ? null : (int) $it->received_qty - (int) $it->ordered_qty;
+              $per = $linePcs[$it->id] ?? null;
+            @endphp
             <tr>
               <td class="px-3 py-2 text-gray-800">{{ $it->item_name }}</td>
               <td class="px-3 py-2 text-right text-gray-700">{{ $it->ordered_qty }}</td>
@@ -39,11 +49,26 @@
                 @else {{ $it->received_qty }} @if ($d !== 0)<span class="text-xs">({{ $d > 0 ? '+' . $d : '−' . abs($d) }})</span>@endif
                 @endif
               </td>
+              <td class="whitespace-nowrap px-3 py-1.5 text-right text-gray-700">
+                @if ($editable)
+                  {{-- A current setting of the item (every order of it, old ones too). Blank clears it. --}}
+                  <form method="POST" action="{{ route('finance.supply.items.pcs') }}" class="flex items-center justify-end gap-1" data-pcs-form @click.stop>
+                    @csrf
+                    <input type="hidden" name="item_id" value="{{ $it->id }}">
+                    <input type="number" name="pcs_per_box" min="1" max="100000" step="1" inputmode="numeric" value="{{ $per }}" placeholder="—"
+                           aria-label="Pcs per box of {{ $it->item_name }}" class="no-spin h-8 w-16 rounded-lg border border-gray-300 px-2 text-right text-sm">
+                    <button class="h-8 rounded-lg px-2 text-xs font-semibold text-blue-600 hover:bg-blue-50">Save</button>
+                  </form>
+                @else
+                  {{ $per ?? '' }}
+                @endif
+              </td>
+              <td class="whitespace-nowrap px-3 py-2 text-right text-gray-700">{{ $boxes((int) $it->ordered_qty, $per) }}</td>
             </tr>
           @endforeach
         </tbody>
         <tfoot class="border-t border-gray-200 bg-gray-50 text-sm">
-          <tr><td class="px-3 py-2 font-semibold text-gray-700" colspan="3">Total</td><td class="whitespace-nowrap px-3 py-2 text-right font-semibold text-gray-900">{{ $peso($o->total_cost) }}</td><td></td></tr>
+          <tr><td class="px-3 py-2 font-semibold text-gray-700" colspan="3">Total</td><td class="whitespace-nowrap px-3 py-2 text-right font-semibold text-gray-900">{{ $peso($o->total_cost) }}</td><td colspan="3"></td></tr>
         </tfoot>
       </table>
     </div>
@@ -54,14 +79,19 @@
       @if ($deleted)
         @if ($can['full'])
           <form method="POST" action="{{ route('finance.supply.orders.restore', $o->id) }}">@csrf
-            <button class="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">Restore</button></form>
+            <button data-action="restore" class="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">Restore</button></form>
         @endif
       @elseif ($editable)
         @if ($o->status === 'ordered')
-          <form method="POST" action="{{ route('finance.supply.orders.deliver', $o->id) }}">@csrf
-            <button class="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">Mark delivered</button></form>
+          {{-- Spec 423: the day it arrived (today by default, never a future day). --}}
+          <form method="POST" action="{{ route('finance.supply.orders.deliver', $o->id) }}" class="flex flex-wrap items-center gap-2" data-deliver-form>@csrf
+            <label class="flex items-center gap-2 text-sm text-gray-600">Delivered on
+              <input type="date" name="delivered_on" required value="{{ $today }}" max="{{ $today }}" class="h-9 rounded-lg border border-gray-300 bg-white px-2 text-sm text-gray-800"></label>
+            <button data-action="deliver" class="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+              <i class="fa-solid fa-truck-ramp-box text-xs"></i> Mark delivered</button></form>
         @endif
-        <button type="button" @click="countOpen = !countOpen; editOpen = false"
+        <button type="button" @if ($o->status === 'delivered') data-action="count" @endif
+                @click="countOpen = !countOpen; editOpen = false; $nextTick(() => countOpen && $refs.countForm?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))"
                 class="h-9 rounded-lg border border-emerald-600 bg-white px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50">
           {{ $o->status === 'counted' ? 'Re-count' : 'Count delivery' }}</button>
         <button type="button" @click="editOpen = !editOpen; countOpen = false"
@@ -80,7 +110,7 @@
 
     @if ($editable)
       {{-- Count: received quantity per line + at least one delivery report file --}}
-      <div x-show="countOpen" x-cloak x-ref="countForm" class="rounded-lg border border-emerald-200 bg-white p-4" data-count-form>
+      <div x-show="countOpen" x-cloak x-ref="countForm" class="scroll-mt-32 rounded-lg border border-emerald-200 bg-white p-4" data-count-form>
         <h3 class="text-sm font-semibold text-gray-900">Count this delivery</h3>
         <p class="mt-0.5 text-sm text-gray-500">Enter what actually arrived, and attach the stock delivery report.</p>
         <form method="POST" action="{{ route('finance.supply.orders.count', $o->id) }}" enctype="multipart/form-data"
@@ -110,7 +140,7 @@
       </div>
 
       {{-- Edit order: header and lines (received counts stay) --}}
-      <div x-show="editOpen" x-cloak class="rounded-lg border border-gray-300 bg-white p-4"
+      <div x-show="editOpen" x-cloak data-edit-form class="scroll-mt-32 rounded-lg border border-gray-300 bg-white p-4"
            x-data="{ eItems: @js($o->items->map(fn ($it) => ['id' => $it->id, 'item_name' => $it->item_name, 'ordered_qty' => (int) $it->ordered_qty, 'unit_cost' => (float) $it->unit_cost])->values()),
                      eRemoved: [],
                      eAdd() { this.eItems.push({ id: null, item_name: '', ordered_qty: 1, unit_cost: 0 }); },
@@ -126,6 +156,11 @@
               <input name="order_no" value="{{ $o->order_no }}" class="mt-1 w-full rounded-lg border border-gray-300 px-2 py-2 text-sm"></label>
             <label class="block text-sm font-medium text-gray-700">Expected delivery
               <input name="expected_delivery" type="date" value="{{ $o->expected_delivery ? \Illuminate\Support\Carbon::parse($o->expected_delivery)->toDateString() : '' }}" class="mt-1 w-full rounded-lg border border-gray-300 px-2 py-2 text-sm"></label>
+            @if ($can['full'] && in_array($o->status, ['delivered', 'counted'], true))
+              {{-- Spec 423: Full and the CEO fix the day it arrived. --}}
+              <label class="block text-sm font-medium text-gray-700">Delivered on
+                <input name="delivered_on" type="date" value="{{ $o->delivered_at ? $o->delivered_at->timezone('Asia/Manila')->toDateString() : '' }}" max="{{ $today }}" class="mt-1 w-full rounded-lg border border-gray-300 px-2 py-2 text-sm"></label>
+            @endif
           </div>
           <div class="space-y-2 rounded-lg border border-gray-200 p-3">
             <template x-for="(it, idx) in eItems" :key="idx">
