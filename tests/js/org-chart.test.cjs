@@ -594,7 +594,7 @@ test('419b dragging: what a drop does, in words', () => {
     // A box dragged over another box.
     assert.equal(L.boxDropLabel(org419b, chart419b, 'm2', people419b), 'Drop to put under Manager 2');
     assert.equal(L.boxDropLabel(org419b, chart419b, 'ceo', people419b), 'Drop to put under Angelito Forbes');
-    assert.equal(L.boxDropLabel(org419b, chart419b, 'tl', people419b), 'Drop to add to Team 1 (member 5 of 6)');
+    assert.equal(L.boxDropLabel(org419b, chart419b, 'tl', people419b), 'Drop to add as a member of Team 1 (5 of 6)');
     assert.equal(L.boxDropLabel(org419b, chart419b, null, people419b), 'Drop on a box to put it under it');
     // A person from the side panel: a vacant box is filled; on a Team Leader, a new member box; else nothing.
     assert.deepEqual(L.personDrop(org419b, chart419b, 'm2', people419b), {action: 'fill', label: 'Drop to put in Manager 2'});
@@ -614,4 +614,51 @@ test('419b People not on the chart: in no box, by name, searched', () => {
     assert.deepEqual(L.peopleRows(list, chart419b, '  KRIS ').map((p) => p.id), [7]);
     assert.deepEqual(L.peopleRows(list, chart419b, 'zzz'), []);
     assert.deepEqual(L.peopleRows(list, chart419b, '')[1], {id: 7, name: 'Kristine Bautista', role: 'Marketing Staff 1', initials: 'KB', color: L.avatarColor(7)});
+});
+test('419b amendment 1: a box dropped on a Team Leader: co-leader on the team level (up to 2), else a member (up to 6)', () => {
+    const roles = {8: 'Marketing - OIC', 9: 'Marketing Staff 1'};
+    const org = {...org419b, roles: {'Marketing - OIC': 'team-leader', 'Marketing Staff 1': 'staff'},
+        boxes: {...org419b.boxes, loose: {level: null, team: null}, st: {level: 'staff', team: null}}};
+    const people = {...people419b, 8: 'Olive Reyes', 9: 'Sam Cruz'};
+    const chart = [...chart419b, o('loose', null, 8, 'Second OIC'), o('st', null, 9, 'Marketing Staff 5'), o('plain', null, null, 'Helper')];
+    // Co-leader: a team-level box (its own level, else its person's role's); named by first name, else the box title.
+    assert.deepEqual(L.boxDrop(org, chart, 'tl', people, 'tl0', roles), {action: 'coleader', label: 'Drop to make Team Leader a co-leader of Team 1'});
+    assert.deepEqual(L.boxDrop(org, chart, 'tl', people, 'loose', roles), {action: 'coleader', label: 'Drop to make Olive a co-leader of Team 1'});
+    assert.equal(L.onTeamLevel(org, chart, 'loose', roles), true);
+    assert.equal(L.onTeamLevel(org, chart, 'loose', {}), false, 'no role known: not a Team Leader box');
+    // A member: a staff box or a box with no level; n = the members after the drop.
+    assert.deepEqual(L.boxDrop(org, chart, 'tl', people, 'st', roles), {action: 'member', label: 'Drop to add as a member of Team 1 (5 of 6)'});
+    assert.deepEqual(L.boxDrop(org, chart, 'tl', people, 'plain', roles), {action: 'member', label: 'Drop to add as a member of Team 1 (5 of 6)'});
+    assert.deepEqual(L.boxDrop(org, chart, 'tl', people, 's1', roles).label, 'Drop to add as a member of Team 1 (4 of 6)', 'already a member: the count stays');
+    // Over the joined leader: the same team. A third leader is refused; a 7th member too (no drop).
+    const two = {...org, boxes: {...org.boxes, tl0: {level: 'team-leader', team: {with: 'tl'}}}, teams: [{box_id: 'tl', name: 'Team 1', leaders: ['tl', 'tl0'], commission: null}]};
+    assert.deepEqual(L.boxDrop(two, chart, 'tl0', people, 'loose', roles), {action: null, label: 'Team 1 already has 2 leaders.'});
+    assert.equal(L.leadersFull('Team 1'), 'Team 1 already has 2 leaders.');
+    const six = [...chart, o('s5', 'tl'), o('s6', 'tl')];
+    assert.deepEqual(L.boxDrop(org, six, 'tl', people, 'plain', roles), {action: null, label: 'Team 1 has 6 of 6 staff'});
+    assert.equal(L.boxDrop(org, six, 'tl', people, 'loose', roles).action, 'coleader', 'leaders do not count toward the 6');
+    // Not a Team Leader box: under it.
+    assert.deepEqual(L.boxDrop(org, chart, 'm2', people, 'tl0', roles), {action: 'under', label: 'Drop to put under Manager 2'});
+    assert.deepEqual(L.boxDrop(org, chart, null, people, 'tl0', roles), {action: null, label: 'Drop on a box to put it under it'});
+    // The question before the drop.
+    assert.deepEqual(L.coLeaderQuestion(org, chart, 'loose', 'tl', people), {title: 'Make Olive a co-leader of Team 1?',
+        text: 'It joins Team 1 beside Vanessa Lopez: the same team and pages. Its line goes to the same box as theirs.'});
+});
+
+test('419b amendment 1: Delete line keeps the box where it is; the line end and the top dot start the box drag', () => {
+    assert.deepEqual(L.unlinkBody('s2', {x: 120.4, y: -33.6, w: 216, h: 86}), {save: true, parent_id: null, position: {x: 120, y: -34}});
+    assert.deepEqual(L.unlinkBody('s2', undefined), {save: true, parent_id: null});
+    assert.deepEqual(L.unlinkBody('s2', {x: 2e6, y: 0}).position, {x: 100000, y: 0});
+    const place = {x: 100, y: 300};
+    assert.equal(L.onLineEnd({x: 208, y: 290}, place, 216), true, 'just above the top dot');
+    assert.equal(L.onLineEnd({x: 208, y: 300 - L.BUS_DROP - 1}, place, 216), false, 'higher up: the line (choose it)');
+    assert.equal(L.onLineEnd({x: 240, y: 290}, place, 216), false, 'beside the line');
+    assert.equal(L.onLineEnd({x: 208, y: 290}, undefined, 216), false);
+});
+
+test('419b amendment 1: the team colours start with the mockup teal, the same list as the bot', () => {
+    assert.deepEqual(L.TEAM_COLORS[0], {band: '#0D9488', line: '#14B8A6', tint: '#F0FDFA', border: '#99F6E4', text: '#0F766E'});
+    assert.equal(L.TEAM_COLORS.length, 8);
+    for (const c of L.TEAM_COLORS) assert.deepEqual(Object.keys(c), ['band', 'line', 'tint', 'border', 'text']);
+    assert.equal(new Set(L.TEAM_COLORS.map((c) => c.band)).size, 8);
 });

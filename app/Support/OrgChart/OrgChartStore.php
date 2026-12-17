@@ -233,14 +233,7 @@ final class OrgChartStore
         if (!$reset) {
             $positions = $body['positions'] ?? null;
             if (!is_array($positions) || $positions === [] || array_is_list($positions)) throw IdentityError::invalid(self::LAYOUT_SHAPE);
-            $coord = fn (mixed $n) => is_int($n) || (is_float($n) && is_finite($n));
-            $clamp = fn (int|float $n) => (int) max(-OrgChart::MAX_POSITION, min(OrgChart::MAX_POSITION, round($n)));
-            foreach ($positions as $id => $p) {
-                if ($p !== null && (!is_array($p) || array_keys($p) !== ['x', 'y'] && array_keys($p) !== ['y', 'x'] || !$coord($p['x']) || !$coord($p['y']))) {
-                    throw IdentityError::invalid(self::LAYOUT_SHAPE);
-                }
-                $clean[(string) $id] = $p === null ? null : ['x' => $clamp($p['x']), 'y' => $clamp($p['y'])];
-            }
+            foreach ($positions as $id => $p) $clean[(string) $id] = $p === null ? null : self::position($p, self::LAYOUT_SHAPE);
         }
 
         return self::change($co, $body, function (OrgChart $c) use ($co, $reset, $clean, $editor) {
@@ -263,6 +256,43 @@ final class OrgChartStore
 
             return $c->setLayout($layout);
         });
+    }
+
+    /** Spec 419b: one saved place {x, y} (numbers), as whole canvas units within MAX_POSITION; else 422 `invalid`. */
+    private static function position(mixed $p, string $message): array
+    {
+        $coord = fn (mixed $n) => is_int($n) || (is_float($n) && is_finite($n));
+        $clamp = fn (int|float $n) => (int) max(-OrgChart::MAX_POSITION, min(OrgChart::MAX_POSITION, round($n)));
+        if (!is_array($p) || array_keys($p) !== ['x', 'y'] && array_keys($p) !== ['y', 'x'] || !$coord($p['x']) || !$coord($p['y'])) {
+            throw IdentityError::invalid($message);
+        }
+
+        return ['x' => $clamp($p['x']), 'y' => $clamp($p['y'])];
+    }
+
+    public const POSITION_SHAPE = 'Send position as {"x": number, "y": number}, only with parent_id: null.';
+
+    /**
+     * Spec 419b amendment 1: the `position` of "Delete line" (parent_id null): where the box is drawn, kept in the same
+     * write; null when the call has none. With any other parent_id: 422 `invalid`.
+     */
+    private static function unlinkPosition(array $body): ?array
+    {
+        if (!array_key_exists('position', $body)) return null;
+        if (!array_key_exists('parent_id', $body) || $body['parent_id'] !== null) throw IdentityError::invalid(self::POSITION_SHAPE);
+
+        return self::position($body['position'], self::POSITION_SHAPE);
+    }
+
+    /** The box's saved place set to $at (after its line was deleted). */
+    private static function keepAt(OrgChart $c, string $box, ?array $at, ChartEditor $editor, OrgChart $start): OrgChart
+    {
+        if ($at === null) return $c;
+        $editor->box($start, $box);
+        $layout = $c->layout();
+        $layout[$box] = $at;
+
+        return $c->setLayout($layout);
     }
 
     /** The keys of a PATCH of a box; exactly one per call. */
@@ -315,19 +345,24 @@ final class OrgChartStore
     private static function reparent(string $co, string $box, array $body, ChartEditor $editor): array
     {
         $parent = self::parentId($body['parent_id']);
+        $at = self::unlinkPosition($body);
 
-        return self::change($co, $body, fn (OrgChart $c) => self::moveBox($c, $box, $parent, $editor));
+        return self::change($co, $body, fn (OrgChart $c) => self::keepAt(self::moveBox($c, $box, $parent, $editor), $box, $at, $editor, $c));
     }
 
     /**
      * A box (and everything under it) under $parent; null deletes its line up (spec 419: it becomes not connected).
      * A team's first box moves with its second Team Leader box; a box moved into a team never makes it more than 6 staff.
+     * Spec 419b amendment 1: a box on the team level dropped on a Team Leader box of a team joins that team as co-leader.
      */
     private static function moveBox(OrgChart $c, string $box, ?string $parent, ChartEditor $editor): OrgChart
     {
         $editor->box($c, $box);
         if ($parent === null) $editor->unlink($c, $box);
         else $editor->parent($c, $parent);
+        if ($parent !== null && $c->box($box) !== null && $c->box($parent) !== null && $c->leadOf($parent) !== null && self::onTeamLevel($c, $box)) {
+            return self::coLeader($c, $box, $c->leadOf($parent), $editor);
+        }
         $next = $c->reparent($box, $parent);
         if ($c->leadOf($box) === $box) {
             foreach (array_slice($c->leadersOf($box), 1) as $joiner) {
@@ -337,6 +372,43 @@ final class OrgChartStore
         }
 
         return TeamRoster::capped($c, $next, $box);
+    }
+
+    /**
+     * Spec 419b amendment 1: box $box becomes one more Team Leader box of the team of $lead (as "Join an existing team"):
+     * beside its first box (under the same boss), its saved place dropped. Refused with "<Team> already has 2 leaders.",
+     * or when it holds a team itself or a team is below it. The rights of a team change: the box and the team's first box
+     * in the actor's branch.
+     */
+    private static function coLeader(OrgChart $c, string $box, string $lead, ChartEditor $editor): OrgChart
+    {
+        if (in_array($box, $c->leadersOf($lead), true)) return $c;
+        $editor->organize($c, $box);
+        $editor->organize($c, $lead);
+        $up = $c->box($lead)['parent_id'];
+        $editor->parent($c, $up);
+        $next = $c->reparent($box, $up)->setTeam($box, ['join' => $lead], []);
+        $layout = $next->layout();
+        if (isset($layout[$box])) {
+            unset($layout[$box]);
+            $next = $next->setLayout($layout);
+        }
+
+        return TeamRoster::capped($c, $next, $box);
+    }
+
+    /** Spec 419b amendment 1: the box's own level, else its (active) person's role's, is the team level. */
+    private static function onTeamLevel(OrgChart $c, string $box): bool
+    {
+        if (!$c->hasOrg()) return false;
+        $level = $c->meta($box)['level'];
+        $user = $c->box($box)['user_id'];
+        if ($level === null && $user !== null) {
+            $row = People::rowsOf([$user])[$user] ?? null;
+            if ($row !== null && !People::inactive($row['profile']?->status)) $level = $c->roleLevel(People::shape($row)['role']);
+        }
+
+        return $level !== null && $level === $c->org()['team_level'];
     }
 
     /** Spec 419: the keys of the box panel's one Save. */
@@ -355,8 +427,9 @@ final class OrgChartStore
         if ($given === [] || array_key_exists('team', $body)) throw IdentityError::invalid('Send one or more of title, parent_id, level and user_id.');
         $parent = in_array('parent_id', $given, true) ? self::parentId($body['parent_id']) : null;
         $person = in_array('user_id', $given, true) && $body['user_id'] !== null ? $body['user_id'] : null;
+        $at = self::unlinkPosition($body);
 
-        return self::change($co, $body, function (OrgChart $c) use ($co, $box, $body, $given, $parent, $person, $editor) {
+        return self::change($co, $body, function (OrgChart $c) use ($co, $box, $body, $given, $parent, $person, $editor, $at) {
             if ($c->box($box) === null) throw new BoxMissing();
             $start = $c;
             if (in_array('title', $given, true) && $body['title'] !== $c->box($box)['title']) {
@@ -366,6 +439,7 @@ final class OrgChartStore
             if (in_array('parent_id', $given, true) && $parent !== $c->box($box)['parent_id']) {
                 $c = self::moveBox($c, $box, $parent, $editor);
             }
+            $c = self::keepAt($c, $box, $at, $editor, $start);
             if (in_array('level', $given, true) && $body['level'] !== $c->meta($box)['level']) {
                 $editor->organize($start, $box);
                 $editor->level($start, $body['level']);

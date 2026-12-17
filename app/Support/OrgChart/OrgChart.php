@@ -416,7 +416,12 @@ final class OrgChart
 
     public const NO_TEAM_TO_JOIN = 'Choose a team that is still in the chart.';
     public const MAX_LEADERS = 2;
-    public const LEADERS_FULL = 'A team can have at most 2 Marketing OICs.';
+    /** Spec 419b amendment 1: the refusal of a third Team Leader box, by drop or by Join: "<Team name> already has 2 leaders." */
+    public static function leadersFull(string $team): string
+    {
+        return $team . ' already has ' . self::MAX_LEADERS . ' leaders.';
+    }
+
     public const OWN_TEAM_FIRST = 'This box has a team of its own. Remove it first.';
     public const BAD_COMMISSION = 'The commission rule could not be read.';
     public const COMMISSION_BASE = 'prof_profit';
@@ -871,7 +876,7 @@ final class OrgChart
         foreach ($this->above($id) as $up) {
             if ($this->leadOf($up) !== null) throw new ChartRefused(self::TEAM_NESTED);
         }
-        if (count($this->leadersOf($lead)) >= self::MAX_LEADERS) throw new ChartRefused(self::LEADERS_FULL);
+        if (count($this->leadersOf($lead)) >= self::MAX_LEADERS) throw new ChartRefused(self::leadersFull((string) ($org['boxes'][$lead]['team']['name'] ?? '')));
         $meta['team'] = ['with' => $lead];
         if ($meta['level'] === null) $meta['level'] = $org['team_level'];
         $org['boxes'][$id] = $meta;

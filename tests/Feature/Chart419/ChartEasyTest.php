@@ -92,7 +92,7 @@ final class ChartEasyTest extends Org389TestCase
         $l2 = $this->box($ceo, 'TL 2', $mgr);
         $l3 = $this->box($ceo, 'TL 3', $mgr);
         $this->team($ceo, $l2, ['join' => $lead])->assertOk();
-        $this->assertSame(OrgChart::LEADERS_FULL, $this->refusal($this->team($ceo, $l3, ['join' => $lead]), 422, 'chart_refused')['message']);
+        $this->assertSame(OrgChart::leadersFull('Glow'), $this->refusal($this->team($ceo, $l3, ['join' => $lead]), 422, 'chart_refused')['message']);
         // "Remove team" keeps the boxes.
         $this->team($ceo, $l2, null)->assertOk();
         $this->team($ceo, $lead, null)->assertOk();

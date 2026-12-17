@@ -205,7 +205,7 @@ final class ChartLog
             ->map(fn ($r) => [
                 'id' => (int) $r->id, 'at' => $r->created_at === null ? null : \Illuminate\Support\Carbon::parse($r->created_at)->toIso8601String(),
                 'actor' => $r->actor_name, 'actor_id' => $r->actor_id === null ? null : (int) $r->actor_id, 'kind' => $r->kind,
-                'action' => $r->action, 'label' => self::LABELS[$r->action] ?? $r->action, 'box_id' => $r->box_id,
+                'action' => $r->action, 'label' => self::label($r->action, $r->after), 'box_id' => $r->box_id,
                 'user_id' => $r->user_id === null ? null : (int) $r->user_id, 'subject' => $r->subject, 'before' => $r->before, 'after' => $r->after,
             ])->all();
     }
@@ -223,6 +223,14 @@ final class ChartLog
         // Spec 419b: "Tidy up" (a box dragged to a place of its own is never logged).
         'layout_reset' => 'Tidied up the layout',
     ];
+
+    /** A row's words: LABELS; spec 419b amendment 1: a box that joined a team, "Joined <Team> as co-leader". */
+    public static function label(string $action, ?string $after): string
+    {
+        if ($action === 'team_joined' && $after !== null && $after !== '') return 'Joined ' . $after . ' as co-leader';
+
+        return self::LABELS[$action] ?? $action;
+    }
 
     /** @return array<int, string> id => name */
     private static function names(array $ids): array

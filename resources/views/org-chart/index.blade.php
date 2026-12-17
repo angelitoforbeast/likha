@@ -84,13 +84,16 @@
     .oc-chev:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
     .oc-handle { position: absolute; top: -4px; left: 50%; width: 8px; height: 8px; box-sizing: border-box; margin-left: -4px; border: 1.5px solid #94a3b8;
       border-radius: 999px; background: #fff; pointer-events: none; }
+    /* Spec 419b amendment 1: the top dot drags the box (with a wider grip than the dot). */
+    .oc-node.movable .oc-handle { pointer-events: auto; cursor: grab; }
+    .oc-node.movable .oc-handle::before { content: ""; position: absolute; inset: -8px; }
     .oc-plus { position: absolute; bottom: -11px; left: 50%; z-index: 2; display: inline-flex; width: 22px; height: 22px; box-sizing: border-box; margin-left: -11px;
       align-items: center; justify-content: center; padding: 0; border: 1.5px solid #6366f1; border-radius: 999px; background: #fff; color: #4f46e5; cursor: crosshair; }
     .oc-plus:hover { background: #eef2ff; }
     .oc-plus:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
     /* Spec 419b: a team's area: its members' row on the team's tint, "Team 1 · 4 of 6 staff" and "+ Add member". */
     .oc-areas { position: absolute; left: 0; top: 0; }
-    .oc-area { position: absolute; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--team-line) 40%, #fff); border-radius: 16px; background: var(--team-tint); }
+    .oc-area { position: absolute; box-sizing: border-box; border: 1px solid var(--team-border); border-radius: 16px; background: var(--team-tint); }
     .oc-area-label { position: absolute; left: 20px; bottom: 18px; display: flex; align-items: center; gap: 7px; margin: 0; white-space: nowrap;
       font-size: 12px; line-height: 16px; font-weight: 600; color: var(--team-text); }
     .oc-area-label::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--team-line); }
@@ -482,7 +485,7 @@
         let band = null;
         if (held !== null) {
             const color = L.teamColor(org, boxes(), held.box_id), team = L.metaOf(org, held.box_id).team;
-            band = el('div', {class: 'oc-band', 'data-team': '', style: 'background:' + (color ? color.line : '#4f46e5'), title: L.teamPagesLine(team) || null}, [
+            band = el('div', {class: 'oc-band', 'data-team': '', style: 'background:' + (color ? color.band : '#0d9488'), title: L.teamPagesLine(team) || null}, [
                 el('span', {class: 'oc-team-name', text: held.name}), team ? el('span', {class: 'oc-band-pages', text: pagesShort(team)}) : null]);
         } else if (L.hasHeader(org, box.id)) {
             const makeTeam = canOrg(box.id) && L.canMakeTeam(org, boxes(), box.id);
@@ -506,7 +509,7 @@
         const node = el('div', {class: 'oc-node' + (filled ? '' : ' vacant') + (unconnected ? ' unconnected' : '') + (movable ? ' movable' : '')
                 + (panel && (panel.kind === 'box' || panel.kind === 'team') && panel.id === box.id ? ' sel' : ''),
             'data-id': box.id, tabindex: '0', role: 'button', 'aria-label': box.title + ', ' + (who(box) || 'vacant') + '. Press Enter to open this box.'}, [
-            box.parent_id ? el('span', {class: 'oc-handle'}) : null, band, body,
+            box.parent_id ? el('span', {class: 'oc-handle', title: movable ? 'Drag to move this box' : null}) : null, band, body,
         ]);
         if (canAdd(box.id)) {
             node.append(el('button', {type: 'button', class: 'oc-plus', 'data-plus': box.id, 'aria-label': 'Add a box under ' + box.title,
@@ -544,7 +547,7 @@
     function drawAreas() {
         teamAreaList = org === null ? [] : L.teamAreas(org, boxes(), places);
         areas.replaceChildren(...teamAreaList.map((a) => el('div', {class: 'oc-area', 'data-team-area': a.lead,
-            style: `left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px;--team-line:${a.color.line};--team-tint:${a.color.tint};--team-text:${a.color.text}`}, [
+            style: `left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px;--team-line:${a.color.line};--team-tint:${a.color.tint};--team-border:${a.color.border};--team-text:${a.color.text}`}, [
             el('p', {class: 'oc-area-label', text: a.label}),
             !a.full && canAdd(a.lead) ? el('button', {type: 'button', class: 'oc-addm', 'data-add-member': a.lead, onclick: () => addMember(a.lead)}, [icon('plus', 14), 'Add member']) : null,
         ])));
@@ -634,7 +637,10 @@
         pts.set(ev.pointerId, {x: ev.clientX, y: ev.clientY});
         if (pts.size === 2) { cancelDrag(); drag = pinch(); return; }
         if (pts.size > 2 || drag) return;
-        const plus = ev.target.closest('.oc-plus'), node = ev.target.closest('.oc-node'), hit = ev.target.closest('.hit');
+        const plus = ev.target.closest('.oc-plus'), hit = ev.target.closest('.hit');
+        // Spec 419b amendment 1: the end of a box's line (above its top dot) drags the box, as the box itself does.
+        const end = hit && !plus ? hit.getAttribute('data-lower') : null;
+        const node = ev.target.closest('.oc-node') || (end !== null && L.onLineEnd(toWorld(ev.clientX, ev.clientY), places[end], wOf(end)) ? nodeOf(end) : null);
         if (plus) {
             drag = {kind: 'line', pid: ev.pointerId, from: plus.dataset.plus, sx: ev.clientX, sy: ev.clientY, moved: false};
         } else if (node) {
@@ -670,7 +676,8 @@
             drag.x = w.x - drag.dx; drag.y = w.y - drag.dy; drag.pointer = w;
             drag.node.style.transform = `translate(${drag.x}px, ${drag.y}px)`;
             const target = dropOn(drag);
-            showDrop(target, L.boxDropLabel(org, boxes(), target, people), drag.x, drag.y + hOf(drag.id) + 14);
+            const what = L.boxDrop(org, boxes(), target, people, drag.id, personRoles);
+            showDrop(target, what.label, drag.x, drag.y + hOf(drag.id) + 14);
             drawLines();
         } else if (drag.kind === 'line') {
             if (!drag.moved && Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < SLOP) return;
@@ -710,7 +717,13 @@
             endDragUi();
             if (!d.moved) { clearLine(); return pick(d.id); }
             // Spec 419b: dropped on a box: ask to put it under that box. Anywhere else: it stays where it was dropped.
-            if (target !== null) { snapBack(d); return askMove(d.id, target); }
+            // Spec 419b amendment 1: on a Team Leader box: co-leader or member (a full team: no drop).
+            if (target !== null) {
+                const what = L.boxDrop(org, boxes(), target, people, d.id, personRoles);
+                snapBack(d);
+                if (what.action === null) return;
+                return what.action === 'coleader' ? askCoLeader(d.id, target) : askMove(d.id, target);
+            }
             if (busy) return snapBack(d);
             return placeBox(d.id, d.x, d.y);
         }
@@ -720,7 +733,11 @@
             // A line from a box's bottom dot to another box: that box goes under this one (its old line up is replaced).
             const hit = document.elementFromPoint(ev.clientX, ev.clientY), node = hit && hit.closest('.oc-node');
             const target = node ? node.dataset.id : null;
-            if (target !== null && L.canMoveUnder(boxes(), target, d.from) && canBox(target) && canAdd(d.from)) askMove(target, d.from);
+            if (target !== null && L.canMoveUnder(boxes(), target, d.from) && canBox(target) && canAdd(d.from)) {
+                const what = L.boxDrop(org, boxes(), d.from, people, target, personRoles);
+                if (what.action === null) return;
+                if (what.action === 'coleader') askCoLeader(target, d.from); else askMove(target, d.from);
+            }
         }
     }
     cv.addEventListener('pointerup', release);
@@ -1044,8 +1061,14 @@
         ask('Move ' + (box ? box.title : 'the box') + ' under ' + (target ? target.title : 'the company (top)') + '?',
             ['The box and every box under it move together. Its old line up is replaced. Who sees which pages follows the new place.',
                 L.moveTeamNote(org, boxes(), id, parent)].filter(Boolean).join(' '),
-            (b) => send('PATCH', '/org-chart/boxes/' + id, {parent_id: parent}, {button: b, busyText: 'Moving...', done: done(),
+            (b) => send('PATCH', '/org-chart/boxes/' + id, {save: true, parent_id: parent}, {button: b, busyText: 'Moving...', done: done(),
                 onHeld: null}), 'Move the box', 'primary');
+    }
+    // Spec 419b amendment 1: a team-level box dropped on a Team Leader box joins that team as co-leader.
+    function askCoLeader(id, target) {
+        const q = L.coLeaderQuestion(org, boxes(), id, target, people);
+        ask(q.title, q.text, (b) => send('PATCH', '/org-chart/boxes/' + id, {save: true, parent_id: target}, {button: b, busyText: 'Joining...', done: done(),
+            onHeld: null}), 'Make co-leader', 'primary');
     }
     // Spec 419: "Delete line": the lower box's line up goes (parent_id null); it stays on the chart, not connected.
     function askDeleteLine(lower) {
@@ -1053,7 +1076,8 @@
         if (!box) return;
         const upper = box.parent_id === null ? null : byId(box.parent_id);
         const q = L.deleteLineQuestion(upper ? upper.title : 'its box', box.title);
-        ask(q.title, q.text, (b) => send('PATCH', '/org-chart/boxes/' + lower, {parent_id: null}, {button: b, busyText: 'Deleting...',
+        // Spec 419b amendment 1: it stays where it is drawn (its place saved in the same write).
+        ask(q.title, q.text, (b) => send('PATCH', '/org-chart/boxes/' + lower, L.unlinkBody(lower, places[lower]), {button: b, busyText: 'Deleting...',
             done: done(() => { line = null; drawLines(); reopen(); })}), 'Delete line');
     }
 

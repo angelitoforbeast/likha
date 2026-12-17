@@ -82,3 +82,25 @@ Owner/CEO/Admin (managesBoxes) any box; a branch editor only boxes strictly belo
 - The page matches the mockup at 1440 and 390 px (screenshots side by side), every item above works on the site page and
   the identity API, tests first for items 3, 4, 6, 7, 8 (tests/Feature/Chart419b and tests/js/org-chart.test.cjs), and
   the listed folders plus the full suite pass apart from the known failures.
+
+## Amendment 1 (owner, 2026-12-18): join a team as co-leader by dragging
+
+The owner said: "cut the line, then drag it to the team leader". "Join an existing team" stays in the box panel as a
+fallback.
+
+- A box dropped on a Team Leader box of a team (`PATCH {save: true, parent_id}`):
+  - A box on the team level (its own level, else its person's role's) joins that team as co-leader. It goes beside the
+    first leader, under the same boss, and its saved place is dropped.
+  - Refusals: "<Team> already has 2 leaders." (this text is now on the join route too), a box with a team of its own,
+    or a team below it.
+  - Any other box becomes a member (up to 6).
+  - Rights: those of a team change; a branch editor only inside their branch.
+  - History: `team_joined`, "Joined <Team> as co-leader".
+- Delete line sends `position` (the box's drawn top-left) with `parent_id: null`: the box stays where it is.
+- Drop hints:
+  - "Drop to make <first name or title> a co-leader of <Team>"
+  - "Drop to add as a member of <Team> (<n> of 6)"
+  - "<Team> already has 2 leaders." or "<Team> has 6 of 6 staff" (no drop)
+- The top dot and the end of a box's line start the box drag.
+- Team colours: one list shared with the bot, starting with the mockup's teal (see the contract).
+- Tests: tests/Feature/Chart419b/CoLeaderDropTest.php and tests/js/org-chart.test.cjs (amendment 1).

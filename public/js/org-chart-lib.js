@@ -394,15 +394,18 @@
     // ---- Spec 417 (the bot's 107): Make team on a Team Leader box; every box under it is in the team ----
 
     /** One colour per team on the canvas: the line on the left of its boxes, their tint, and the team name's text. */
+    // Spec 419b amendment 1: the same list as the bot, the first one the mockup's teal. A team's colour is its place in the
+    // team list (chart order) modulo 8. band: the Team Leader card's header; line: the team's lines and the footer dot;
+    // tint and border: the team area; text: the footer and "Add member".
     const TEAM_COLORS = [
-        {line: '#6366F1', tint: '#EEF2FF', text: '#3730A3'},
-        {line: '#0D9488', tint: '#F0FDFA', text: '#115E59'},
-        {line: '#D97706', tint: '#FFFBEB', text: '#92400E'},
-        {line: '#DB2777', tint: '#FDF2F8', text: '#9D174D'},
-        {line: '#2563EB', tint: '#EFF6FF', text: '#1E40AF'},
-        {line: '#16A34A', tint: '#F0FDF4', text: '#166534'},
-        {line: '#9333EA', tint: '#FAF5FF', text: '#6B21A8'},
-        {line: '#DC2626', tint: '#FEF2F2', text: '#991B1B'},
+        {band: '#0D9488', line: '#14B8A6', tint: '#F0FDFA', border: '#99F6E4', text: '#0F766E'},
+        {band: '#4F46E5', line: '#6366F1', tint: '#EEF2FF', border: '#C7D2FE', text: '#4338CA'},
+        {band: '#D97706', line: '#F59E0B', tint: '#FFFBEB', border: '#FDE68A', text: '#B45309'},
+        {band: '#DB2777', line: '#EC4899', tint: '#FDF2F8', border: '#FBCFE8', text: '#BE185D'},
+        {band: '#2563EB', line: '#3B82F6', tint: '#EFF6FF', border: '#BFDBFE', text: '#1D4ED8'},
+        {band: '#16A34A', line: '#22C55E', tint: '#F0FDF4', border: '#BBF7D0', text: '#15803D'},
+        {band: '#9333EA', line: '#A855F7', tint: '#FAF5FF', border: '#E9D5FF', text: '#7E22CE'},
+        {band: '#DC2626', line: '#EF4444', tint: '#FEF2F2', border: '#FECACA', text: '#B91C1C'},
     ];
 
     /** The default rule when the team has none dated yet (OrgChart::defaultCommission). */
@@ -795,12 +798,74 @@
         return n >= MAX_STAFF ? team.name + ' has ' + MAX_STAFF + ' of ' + MAX_STAFF + ' staff' : 'Drop to add to ' + team.name + ' (member ' + (n + 1) + ' of ' + MAX_STAFF + ')';
     }
 
-    /** The words under a box being dragged: over a Team Leader box, over another box, or over nothing. */
-    function boxDropLabel(org, boxes, target, people) {
-        if (target === null || target === undefined) return 'Drop on a box to put it under it';
+    /**
+     * Spec 419b amendment 1: a box on the team level: its own level, else its person's role's (`roles`: person id => role;
+     * the org's role map gives the level).
+     */
+    function onTeamLevel(org, boxes, id, roles) {
+        if (!org) return false;
+        const level = metaOf(org, id).level;
+        if (level) return level === org.team_level;
+        const box = boxes.find((b) => b.id === id);
+        const role = box && box.user_id !== null && box.user_id !== undefined ? (roles || {})[String(box.user_id)] : undefined;
+        return role !== undefined && role !== null && (org.roles || {})[role] === org.team_level;
+    }
+
+    /**
+     * What dropping box `dragged` on box `target` does (both screens, the server decides the same): on a Team Leader box of
+     * a team, a box on the team level joins it as co-leader (refused at 2 leaders), any other box becomes a member (refused
+     * at 6); on any other box it goes under it. Answer {action: 'coleader' | 'member' | 'under' | null (no drop), label}.
+     */
+    function boxDrop(org, boxes, target, people, dragged, roles) {
+        const nothing = {action: null, label: 'Drop on a box to put it under it'};
+        if (target === null || target === undefined) return nothing;
         const box = boxes.find((b) => b.id === target);
-        if (!box) return 'Drop on a box to put it under it';
-        return org && leadOf(org, target) !== null ? joinLabel(org, boxes, target) : 'Drop to put under ' + dropName(box, people);
+        if (!box) return nothing;
+        const lead = org ? leadOf(org, target) : null;
+        if (lead === null) return {action: 'under', label: 'Drop to put under ' + dropName(box, people)};
+        const team = teamList(org, boxes).find((t) => t.box_id === lead) || {name: '', leaders: [lead]};
+        const moving = dragged === null || dragged === undefined ? null : boxes.find((b) => b.id === dragged);
+        if (moving && onTeamLevel(org, boxes, moving.id, roles) && !team.leaders.includes(moving.id)) {
+            if (team.leaders.length >= MAX_LEADERS) return {action: null, label: leadersFull(team.name)};
+            return {action: 'coleader', label: 'Drop to make ' + firstName(moving, people) + ' a co-leader of ' + team.name};
+        }
+        const members = new Set();
+        for (const leader of team.leaders) for (const below of descendantsOf(boxes, leader)) if (!team.leaders.includes(below)) members.add(below);
+        if (moving) { members.add(moving.id); for (const below of descendantsOf(boxes, moving.id)) members.add(below); } else members.add(null);
+        const n = members.size;
+        if (n > MAX_STAFF) return {action: null, label: team.name + ' has ' + MAX_STAFF + ' of ' + MAX_STAFF + ' staff'};
+        return {action: 'member', label: 'Drop to add as a member of ' + team.name + ' (' + n + ' of ' + MAX_STAFF + ')'};
+    }
+
+    /** The words under a box being dragged: over a Team Leader box, over another box, or over nothing. */
+    const boxDropLabel = (org, boxes, target, people, dragged, roles) => boxDrop(org, boxes, target, people, dragged, roles).label;
+
+    const MAX_LEADERS = 2;
+    /** The server's refusal of a third leader (OrgChart::leadersFull). */
+    const leadersFull = (name) => name + ' already has ' + MAX_LEADERS + ' leaders.';
+    /** The first name of the box's person, else the box's title. */
+    function firstName(box, people) {
+        const h = holderOf(box, people || {});
+        return h !== null && !h.left ? String(h.name).trim().split(/\s+/)[0] : box.title;
+    }
+
+    /** The question before a drop on a Team Leader box makes the dragged box a co-leader. */
+    function coLeaderQuestion(org, boxes, id, target, people) {
+        const lead = leadOf(org, target), box = boxes.find((b) => b.id === id);
+        const team = teamList(org, boxes).find((t) => t.box_id === lead) || {name: ''};
+        const first = boxes.find((b) => b.id === lead);
+        return {title: 'Make ' + (box ? firstName(box, people) : 'this box') + ' a co-leader of ' + team.name + '?',
+            text: 'It joins ' + team.name + ' beside ' + (first ? dropName(first, people) : 'its leader') + ': the same team and pages. Its line goes to the same box as theirs.'};
+    }
+
+    /** Spec 419b amendment 1: the pointer is on the end of a box's line (just above its top dot): dragging there moves the box. */
+    function onLineEnd(point, place, w) {
+        return !!place && Math.abs(point.x - (place.x + w / 2)) <= 14 && point.y >= place.y - BUS_DROP && point.y <= place.y + 6;
+    }
+
+    /** "Delete line" keeping the box where it is drawn: its top-left, as PUT layout rounds and clamps it. */
+    function unlinkBody(id, place) {
+        return Object.assign({save: true, parent_id: null}, place ? {position: positionBody(id, place.x, place.y).positions[id]} : {});
     }
 
     /**
@@ -830,6 +895,7 @@
         NODE_H_HEAD: NODE_H + HEAD_H, HEAD_H, GAP_X, GAP_Y, TEAM_GAP, TEAM_PAD, TEAM_PAD_TOP, TEAM_FOOT, BUS_DROP, MAX_POSITION,
         hiddenBoxes, hasHeader, chartPlaces, busPath, teamLabel, teamAreas, underCount, levelBadge, initials, AVATAR_COLORS, avatarColor,
         zoomLabel, positionBody, TIDY_QUESTION, collapsedKey, readCollapsed, boxDropLabel, personDrop, peopleRows,
+        onTeamLevel, boxDrop, MAX_LEADERS, leadersFull, firstName, coLeaderQuestion, onLineEnd, unlinkBody,
         TEAM_COLORS, DEFAULT_COMMISSION, leadOf, teamList, teamOf, teamColor, isLeaderBox, canMakeTeam, joinChoices, teamMembers, commissionLines, moveTeamNote,
         MAX_STAFF, BOX_PAGES, teamPagesLine, isUnconnected, childrenIds, underChoices, personChoices, personMoveHint, boxForm, saveBody, heldTeam,
         removeQuestion, deleteLineQuestion, leaderLabel, memberCount, roleNames, seeAllChanges, HISTORY_KINDS, historyUrl, historyChange, historyTime, lineMiddle,

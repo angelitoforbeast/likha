@@ -22,7 +22,7 @@ final class TwoLeadersTest extends Chart419bTestCase
         $org = $this->team($ceo, $tl2, ['join' => $lead])->assertOk()->json('org');
         $this->assertSame([$lead, $tl2], $org['teams'][0]['leaders']);
         $tl3 = $this->box($ceo, 'Team Leader', $m2);
-        $this->assertSame(OrgChart::LEADERS_FULL, $this->refusal($this->team($ceo, $tl3, ['join' => $lead]), 422, 'chart_refused')['message']);
+        $this->assertSame(OrgChart::leadersFull('Team 1'), $this->refusal($this->team($ceo, $tl3, ['join' => $lead]), 422, 'chart_refused')['message']);
 
         // A box under the second leader is a member too: 2 + 4 = 6, the 7th is refused.
         for ($i = 0; $i < 4; $i++) $this->box($ceo, 'Marketing Staff', $tl2);

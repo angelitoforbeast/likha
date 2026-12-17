@@ -80,7 +80,7 @@ final class ChartEasyPageTest extends Org389TestCase
             "'The boxes stay. Its pages are in no team until another team takes them.'", "'Members: '", "'Save team'", "'Join team'", "'Sees all pages'",
             "Sees all pages: with Page access follows the org chart on, people with this role see every page's data. Without it they see only their team's pages. It never opens screens.",
             "section('Roles', roleParts)", "'Save roles'", "see_all: L.seeAllChanges(seeRows, ticked)", "'No changes yet.'", "'Show changes'", "L.historyUrl(filter.value)",
-            "if (r.status === 403) $('oc-history-open').hidden = true;", "{parent_id: null}", "Object.assign({save: true}, L.saveBody(read(), now, org !== null))",
+            "if (r.status === 403) $('oc-history-open').hidden = true;", "L.unlinkBody(lower, places[lower])", "Object.assign({save: true}, L.saveBody(read(), now, org !== null))",
             'Its old line up is replaced.', 'L.removeQuestion(org, boxes(), id, people)', 'L.deleteLineQuestion('] as $text) {
             $this->assertStringContainsString($text, $code, $text);
         }
