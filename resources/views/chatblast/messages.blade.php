@@ -7,10 +7,8 @@
     Each message has versions (A, B, …) that rotate across customers; a <a href="{{ route('chatblast.sequence.index') }}" class="text-blue-700 hover:underline">sequence</a> picks it for each day. Texts save as you leave the box.
 @endsection
 
-@section('actions')
-    {{-- Spec 419 amendment 2: the Team filter (the sent counts of the picked teams' pages). --}}
-    <x-team-filter screen="chatblast-messages" />
-@endsection
+{{-- Spec 419 amendment 2: the Team filter (the sent counts of the picked teams' pages); nothing when it is not shown. --}}
+@section('actions')<x-team-filter screen="chatblast-messages" />@endsection
 
 @section('content')
 <div id="cm" class="cb-page"

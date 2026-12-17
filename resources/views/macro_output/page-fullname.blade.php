@@ -34,9 +34,7 @@
   <div class="p-4 pt-20 space-y-4">
     {{-- Filter --}}
     <form method="GET" action="{{ route('encoder.page-name') }}" class="flex flex-wrap gap-2 items-end">
-      {{-- Spec 419 amendment 2: the Team filter. --}}
-      <x-team-filter screen="page-name" stacked label-class="block text-sm text-gray-700" />
-      <div>
+      <x-team-filter screen="page-name" stacked label-class="block text-sm text-gray-700" />{{-- Spec 419 amendment 2: the Team filter. --}}<div>
         <label class="block text-sm text-gray-700">Date</label>
         <input type="date" name="date" value="{{ $date }}" class="border border-gray-300 px-3 py-2 rounded">
       </div>

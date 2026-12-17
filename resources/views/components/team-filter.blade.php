@@ -28,6 +28,7 @@
     };
 @endphp
 @if ($tfUser && count($tfTeams) >= 2)
+@php(\App\Support\OrgChart\TeamFilter::markDrawn())
 @once
 <script>
 // Spec 419 amendment 2: the Team filter (resources/views/components/team-filter.blade.php).

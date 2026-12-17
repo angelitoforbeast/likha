@@ -159,7 +159,9 @@ final class TeamFilter
         self::$memo ??= new \WeakMap();
         if ($req !== null && isset(self::$memo[$req][$co])) return self::$memo[$req][$co];
 
-        [$chart] = OrgChartStore::read($co);
+        // The org chart's teams count only while the site's identity switch is on (as TeamPages::visibleTo, and the chart
+        // page itself); off: no team, no filter, and the chart is not read.
+        $chart = \App\Services\SiteIdentity\IdentitySwitch::enabled() ? OrgChartStore::read($co)[0] : null;
         $out = [];
         if ($chart !== null && $chart->teamBoxes() !== []) {
             $byTeam = $chart->teamPages(TeamPages::companyPages($co));
@@ -172,9 +174,33 @@ final class TeamFilter
         return $out;
     }
 
+    /** @var \WeakMap<object, true>|null per request: a Team filter was drawn on the page */
+    private static ?\WeakMap $drawn = null;
+
+    /** The x-team-filter component tells that it drew the filter (the page's own script may then carry the choice). */
+    public static function markDrawn(): void
+    {
+        $req = app()->bound('request') ? app('request') : null;
+        if ($req === null) return;
+        self::$drawn ??= new \WeakMap();
+        self::$drawn[$req] = true;
+    }
+
+    /**
+     * $code when a Team filter was drawn earlier on this page, else ''. A screen's script line that carries the choice
+     * (e.g. on its own navigation) goes through this, so a page without the filter is byte for byte as before.
+     */
+    public static function onPage(string $code): string
+    {
+        $req = app()->bound('request') ? app('request') : null;
+
+        return $req !== null && isset(self::$drawn[$req]) ? $code : '';
+    }
+
     /** Forgets the per-request reads (a test that changes the chart within one request). */
     public static function flush(): void
     {
         self::$memo = null;
+        self::$drawn = null;
     }
 }

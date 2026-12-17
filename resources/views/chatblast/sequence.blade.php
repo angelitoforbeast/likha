@@ -7,10 +7,8 @@
     A trigger (J&T status, pages, window), steps with a message from <a href="{{ route('chatblast.campaigns.index') }}" class="text-blue-700 hover:underline">Messages</a>, and a schedule. One message per waybill per day; fields save at once.
 @endsection
 
-@section('actions')
-    {{-- Spec 419 amendment 2: the Team filter (the counts per sequence and step of the picked teams' pages). --}}
-    <x-team-filter screen="chatblast-sequences" />
-@endsection
+{{-- Spec 419 amendment 2: the Team filter (the counts per sequence and step of the picked teams' pages); nothing when it is not shown. --}}
+@section('actions')<x-team-filter screen="chatblast-sequences" />@endsection
 
 @section('content')
 <div id="cs" class="cb-page"

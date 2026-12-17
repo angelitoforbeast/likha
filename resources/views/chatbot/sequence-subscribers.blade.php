@@ -27,9 +27,7 @@
 @endphp
 <div class="cb-page">
 <form method="GET" class="cb-filters mb-3 flex flex-wrap items-end gap-3 text-sm">
-    {{-- Spec 419 amendment 2: the Team filter (the Sequences list's choice). --}}
-    <x-team-filter screen="sequences" />
-    <label class="flex flex-col text-xs">Status
+    <x-team-filter screen="sequences" />{{-- Spec 419 amendment 2: the Team filter (the Sequences list's choice). --}}<label class="flex flex-col text-xs">Status
         <select name="status" class="border px-2 py-1 text-sm text-gray-900">
             <option value="">All</option>
             @foreach(\App\Models\ChatbotSequenceSubscription::STATUSES as $st)<option value="{{ $st }}" @selected($status === $st)>{{ ucfirst($st) }}</option>@endforeach

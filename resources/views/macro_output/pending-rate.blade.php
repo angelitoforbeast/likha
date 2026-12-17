@@ -12,9 +12,7 @@
 
       {{-- Optional quick filter (works if you pass ?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD) --}}
       <form method="GET" action="{{ url('/encoder/pending-rate') }}" class="flex flex-wrap items-end gap-2">
-        {{-- Spec 419 amendment 2: the Team filter. --}}
-        <x-team-filter screen="pending-rate" stacked label-class="block text-xs text-gray-600 mb-1" />
-        <div>
+        <x-team-filter screen="pending-rate" stacked label-class="block text-xs text-gray-600 mb-1" />{{-- Spec 419 amendment 2: the Team filter. --}}<div>
           <label class="block text-xs text-gray-600 mb-1">Start Date</label>
           <input type="date" name="start_date" value="{{ request('start_date', $start_date) }}"
                  class="border border-gray-300 rounded px-2 py-1 text-sm">

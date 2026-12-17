@@ -123,4 +123,28 @@ class TeamFilterTest extends TeamFilter419TestCase
         $this->app->instance('request', Request::create('/x', 'GET', ['teams' => [self::B]]));
         $this->assertNull(TeamScope::picked(null));
     }
+
+    public function test_no_team_and_no_chart_read_while_the_identity_switch_is_off(): void
+    {
+        \Illuminate\Support\Facades\DB::table('app_settings')->where('key', 'site_identity.enabled')->update(['value' => '0']);
+        TeamFilter::flush();
+        \Illuminate\Support\Facades\DB::flushQueryLog();
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+        $this->assertSame([], TeamFilter::teamsFor($this->ceo, null));
+        $this->assertFalse(TeamFilter::shows($this->ceo, null));
+        $this->assertSame(['Shop I'], TeamFilter::apply(['Shop I'], [self::B], $this->ceo), 'no team: unchanged');
+        $sql = implode("\n", array_map(fn ($q) => json_encode($q['bindings']), \Illuminate\Support\Facades\DB::getQueryLog()));
+        $this->assertStringNotContainsString('org_chart', $sql);
+    }
+
+    public function test_a_page_line_for_the_filter_is_written_only_when_the_filter_was_drawn(): void
+    {
+        $this->app->instance('request', Request::create('/x'));
+        TeamFilter::flush();
+        $this->assertSame('', TeamFilter::onPage('carry();'));
+        TeamFilter::markDrawn();
+        $this->assertSame('carry();', TeamFilter::onPage('carry();'));
+        $this->app->instance('request', Request::create('/y'));
+        $this->assertSame('', TeamFilter::onPage('carry();'), 'per request');
+    }
 }
