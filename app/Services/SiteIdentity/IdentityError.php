@@ -34,6 +34,11 @@ final class IdentityError extends RuntimeException
         // Spec 389: pages of another team were given to a team; the answer lists them (`held`) and asks to confirm.
         'pages_held' => 'Some of these pages are in another team. Move them to this team?',
         'idempotency_conflict' => 'This request key was already used for another account.',
+        // Spec 414: company sign-up and its approval (CompanySignup, SignupRefused).
+        'account_exists' => 'This Gmail is already used by an account.',
+        'request_pending' => 'This Gmail already has a request waiting for approval.',
+        'not_pending' => 'This request is no longer waiting for approval.',
+        'cannot_approve' => 'This company can not be approved on this server.',
         'too_large' => 'The request is too large.',
         'unavailable' => 'The site could not answer. Try again.',
     ];
@@ -43,7 +48,7 @@ final class IdentityError extends RuntimeException
         'slow_down' => 429, 'forbidden' => 403, 'ceo_protected' => 403, 'owner_protected' => 403, 'owner_taken' => 422, 'company_inactive' => 403, 'ip_not_allowed' => 403,
         'email_taken' => 422, 'invalid' => 422, 'last_ceo' => 422, 'chart_refused' => 422, 'chart_unreadable' => 422, 'chart_too_large' => 422,
         'idempotency_conflict' => 422, 'google_taken' => 409, 'stale_chart' => 409, 'box_missing' => 404, 'no_account' => 404, 'pages_held' => 422, 'too_large' => 413,
-        'unavailable' => 503,
+        'unavailable' => 503, 'account_exists' => 409, 'request_pending' => 409, 'not_pending' => 409, 'cannot_approve' => 409,
     ];
 
     /** @param array<string, mixed> $extra */

@@ -74,7 +74,10 @@ class GoogleSignInTest extends Google391TestCase
         $this->person('likha', 'Marketing', 'mara@example.test');
         $users = DB::table('users')->count();
 
-        $this->refused($this->googleSignIn(self::LIKHA, self::SUB, 'stranger@gmail.com'), GmailRefused::NOT_LINKED);
+        // Spec 414: not signed in; offered "Create your company" (a request, no account) instead of the refusal.
+        $r = $this->googleSignIn(self::LIKHA, self::SUB, 'stranger@gmail.com');
+        $r->assertRedirect('/signup/company');
+        $this->assertGuest();
         $this->assertSame($users, DB::table('users')->count());
         $this->assertSame(0, DB::table('users')->whereNotNull('google_subject')->count());
     }

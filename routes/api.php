@@ -109,6 +109,12 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::get('/menu', 'menu')->name('menu');
         Route::post('/sign-on', 'signOn')->name('sign-on');
         Route::post('/sign-on/match', 'signOnMatch')->name('sign-on.match');
+        // Spec 414: a company sign-up from a Gmail the bot verified (actor 0), and the platform admins' approval.
+        Route::post('/signup/company', 'signupCompany')->name('signup.company');
+        Route::get('/signup/status', 'signupStatus')->name('signup.status');
+        Route::get('/platform/companies', 'platformCompanies')->name('platform.companies');
+        Route::post('/platform/companies/{id}/approve', 'platformApprove')->whereNumber('id')->name('platform.companies.approve');
+        Route::post('/platform/companies/{id}/reject', 'platformReject')->whereNumber('id')->name('platform.companies.reject');
     });
 
 // Spec 394: the signed page writes for the bot (SiteWriteGuard: its own key FORBEAST_SITE_WRITES_KEY, nonce,

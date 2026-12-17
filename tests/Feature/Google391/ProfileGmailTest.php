@@ -68,7 +68,10 @@ class ProfileGmailTest extends Google391TestCase
         Log::shouldHaveReceived('info')->with('GMAIL_LINK_CHANGE', Mockery::on(fn ($c) => $c['action'] === 'own_unlink' && $c['old'] === 'linked ma•••@gmail.com' && $c['new'] === null));
 
         $this->signOut();
-        $this->refused($this->googleSignIn(self::LIKHA, self::SUB, 'mara.g@gmail.com'));
+        // Spec 414: the unlinked Gmail now belongs to no account: it is not signed in (it is offered "Create your company").
+        $this->googleSignIn(self::LIKHA, self::SUB, 'mara.g@gmail.com')->assertRedirect('/signup/company');
+        $this->assertGuest();
+        $this->assertNull($this->row($m)->google_subject);
     }
 
     public function test_B_1_a_google_account_already_linked_to_someone_else_is_refused(): void

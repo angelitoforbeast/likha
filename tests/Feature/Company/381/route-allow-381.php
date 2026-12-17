@@ -9,6 +9,9 @@
  */
 return [
     'routes' => [
+        // Spec 414: platform admins only (404 for every company's CEO before anything is read); reads app_settings and a
+        // stored logo file, no company table. Its id is a sign-up request (an app_settings row), not a company row.
+        'platform/companies/{id}/logo' => 'spec 414: platform admins only, 404 for a company CEO; no company table read',
         // Dead routes: follow-up bugs (listed in the 381 result), not company leaks.
         'ads-manager/import-form' => 'dead route: AdsManagerReportController::showImportForm() does not exist (follow-up bug)',
         'ads_manager/cpp/data' => 'dead route: CPPController::data() does not exist (follow-up bug)',

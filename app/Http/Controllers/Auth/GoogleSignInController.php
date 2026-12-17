@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\CompanySignup\CompanySignup;
 use App\Services\GoogleSignIn\GmailLinks;
 use App\Services\GoogleSignIn\GmailRefused;
 use App\Services\GoogleSignIn\GoogleAccounts;
@@ -68,11 +69,16 @@ class GoogleSignInController extends Controller
             }
 
             if (Auth::check()) return redirect('/');
+            // Spec 414: a Google account that no account has (subject, email, linked or pending Gmail, any company) may
+            // ask for a company; every known one signs in exactly as before.
+            if (!CompanySignup::known($google['subject'], $google['email'])) return CompanySignup::begin($request, $google, $host);
             $id = GoogleAccounts::forSignIn($google, GoogleSignIn::hostCompanies($request));
             $user = User::find($id) ?? throw new GmailRefused(GmailRefused::NOT_LINKED, 'gone');
             Auth::login($user);
+            $notice = CompanySignup::noticeFor($id);
+            $response = LoginController::finish($request);
 
-            return LoginController::finish($request);
+            return $notice !== null ? $response->with('success', $notice) : $response;
         } catch (GmailRefused $e) {
             if (Auth::check()) return redirect('/profile')->withErrors(['gmail' => $e->getMessage()]);
 
