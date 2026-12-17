@@ -16,6 +16,7 @@ use App\Services\SiteIdentity\People;
 use App\Services\SiteIdentity\SignInCheck;
 use App\Services\SiteIdentity\SiteMenu;
 use App\Support\AccountRoles;
+use App\Services\SiteIdentity\SignupCompanySigner;
 use App\Support\Company;
 use App\Support\PlatformAdmins;
 use App\Support\OrgChart\ChartEditor;
@@ -41,12 +42,12 @@ class SiteIdentityController extends Controller
 {
     public function signIn(Request $request): Response
     {
-        return $this->run($request, fn (array $body) => self::gmail($request, ['user' => SignInCheck::password($body)]), signIn: true);
+        return $this->run($request, fn (array $body) => self::gmail($request, self::signedIn(SignInCheck::password($body))), signIn: true);
     }
 
     public function signInGoogle(Request $request): Response
     {
-        return $this->run($request, fn (array $body) => self::gmail($request, ['user' => SignInCheck::google($body)]), signIn: true);
+        return $this->run($request, fn (array $body) => self::gmail($request, self::signedIn(SignInCheck::google($body))), signIn: true);
     }
 
     public function roles(Request $request): Response
@@ -310,6 +311,17 @@ class SiteIdentityController extends Controller
      * person's Gmail state `{state: linked|pending|none, address: masked or null}`, or for `users` one per id. Without it
      * the answer is exactly as in 379 (the bot reads `user` as exactly eight fields, so the state is never put inside it).
      */
+    /**
+     * A sign-in answer: {user}, and (spec 425) for a person of a company made by sign-up its name too, so the bot names
+     * its own company after it (Likha's and Incepxion's answers are unchanged).
+     */
+    private static function signedIn(array $user): array
+    {
+        $co = (string) ($user['company'] ?? '');
+
+        return ['user' => $user] + (SignupCompanySigner::madeBySignup($co) ? ['company_name' => Company::name($co)] : []);
+    }
+
     private static function gmail(Request $request, array $data): array
     {
         if ($request->query('gmail') !== '1') return $data;
@@ -494,6 +506,9 @@ class SiteIdentityController extends Controller
             SiteIdentityGuard::logException('site identity call failed', $e, (string) $request->route()?->getName());
 
             return IdentityResponse::error('unavailable');
+        } finally {
+            // Spec 425: the chart log's actor is a static; never carried to the next call in a long-lived worker.
+            \App\Support\OrgChart\ChartLog::actAs(null);
         }
     }
 

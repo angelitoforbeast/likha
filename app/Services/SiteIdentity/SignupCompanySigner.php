@@ -32,6 +32,12 @@ final class SignupCompanySigner
         return !self::hasOwnSecret($co);
     }
 
+    /** A company other than the server's own, made by sign-up (its request approved for it). */
+    public static function madeBySignup(string $co): bool
+    {
+        return config('company.rows') && $co !== '' && $co !== Company::default() && Company::valid($co) && self::approvedSignup($co);
+    }
+
     /** The company's sign-up request is approved and made this company. */
     private static function approvedSignup(string $co): bool
     {
