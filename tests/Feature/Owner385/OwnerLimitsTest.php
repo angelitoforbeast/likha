@@ -39,7 +39,7 @@ class OwnerLimitsTest extends SiteIdentityTestCase
     public function test_S_385_B_1_a_ceo_cannot_give_the_owner_role_on_the_api_and_the_row_is_unchanged(): void
     {
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $before = $this->profile($m);
         $this->assertError($this->api('PATCH', 'users/' . $m->id, ['role' => 'Owner'], $ceo), 403, 'owner_protected');
         $this->assertSame($before, $this->profile($m));
@@ -69,7 +69,7 @@ class OwnerLimitsTest extends SiteIdentityTestCase
         $this->assertSame('CEO', $this->role($ceo));
         // An Owner of a company with an old, deactivated Owner: a role change of that account is the Owner's to make.
         $old = $this->person('likha', 'Owner', status: 'Inactive');
-        $this->api('PATCH', 'users/' . $old->id, ['role' => 'Marketing'], $owner)->assertOk()->assertJsonPath('user.role', 'Marketing');
+        $this->api('PATCH', 'users/' . $old->id, ['role' => 'Marketing Staff 1'], $owner)->assertOk()->assertJsonPath('user.role', 'Marketing Staff 1');
         // The Owner takes the role away from itself (it stays a CEO).
         $this->api('PATCH', 'users/' . $owner->id, ['role' => 'CEO'], $owner)->assertOk()->assertJsonPath('user.role', 'CEO');
         $this->assertSame('CEO', $this->role($owner));
@@ -79,15 +79,15 @@ class OwnerLimitsTest extends SiteIdentityTestCase
     {
         $owner = $this->person('likha', 'Owner');
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing');
-        DB::table('roles')->insertOrIgnore(['name' => 'Marketing', 'guard_name' => 'web', 'created_at' => now(), 'updated_at' => now()]);
+        $m = $this->person('likha', 'Marketing Staff 1');
+        DB::table('roles')->insertOrIgnore(['name' => 'Marketing Staff 1', 'guard_name' => 'web', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('roles')->insertOrIgnore(['name' => 'CEO', 'guard_name' => 'web', 'created_at' => now(), 'updated_at' => now()]);
 
         // A CEO: no Owner in the offered list, and a post giving or changing it is refused with the row unchanged.
         $html = $this->actingAs($ceo)->get('/assign-roles')->assertOk()->getContent();
         $this->assertDoesNotMatchRegularExpression('/<option[^>]*value="Owner"/', $html);
         $this->actingAs($ceo)->postJson('/assign-roles/' . $m->id, ['user_id' => $m->id, 'role_name' => 'Owner'])->assertStatus(403);
-        $this->assertSame('Marketing', $this->role($m));
+        $this->assertSame('Marketing Staff 1', $this->role($m));
         $this->actingAs($ceo)->postJson('/assign-roles/' . $owner->id, ['user_id' => $owner->id, 'role_name' => 'CEO'])->assertStatus(403);
         $this->assertSame('Owner', $this->role($owner));
 
@@ -96,7 +96,7 @@ class OwnerLimitsTest extends SiteIdentityTestCase
         $this->assertMatchesRegularExpression('/<option[^>]*value="Owner"/', $html);
         $this->actingAs($owner)->postJson('/assign-roles/' . $m->id, ['user_id' => $m->id, 'role_name' => 'Owner'])->assertStatus(422)
             ->assertJsonPath('error', \App\Support\CompanyOwners::TAKEN_MESSAGE);
-        $this->assertSame('Marketing', $this->role($m));
+        $this->assertSame('Marketing Staff 1', $this->role($m));
         $this->actingAs($owner)->postJson('/assign-roles/' . $m->id, ['user_id' => $m->id, 'role_name' => 'CEO'])->assertOk();
         $this->assertSame('CEO', $this->role($m));
     }
@@ -188,7 +188,7 @@ class OwnerLimitsTest extends SiteIdentityTestCase
     {
         foreach ([['likha', 'incepxion'], ['incepxion', 'likha']] as [$mine, $theirs]) {
             $owner = $this->person($mine, 'Owner');
-            $other = $this->person($theirs, 'Marketing');
+            $other = $this->person($theirs, 'Marketing Staff 1');
             $otherOwner = $this->person($theirs, 'CEO');
             $before = [$this->profile($other), DB::table('users')->where('id', $other->id)->value('password')];
 
@@ -215,7 +215,7 @@ class OwnerLimitsTest extends SiteIdentityTestCase
         $platform = $this->person('incepxion', 'Owner');
         DB::table('app_settings')->insert(['key' => \App\Support\CompanyNoOwner::PLATFORM_OWNER_KEY, 'value' => (string) $platform->id, 'created_at' => now(), 'updated_at' => now()]);
         $theirOwner = $this->person('likha', 'Owner');
-        $theirStaff = $this->person('likha', 'Marketing');
+        $theirStaff = $this->person('likha', 'Marketing Staff 1');
         $hash = DB::table('users')->where('id', $theirOwner->id)->value('password');
 
         $this->actingAs($platform)->postJson('/owner/users/' . $theirStaff->id . '/password', ['password' => 'staff-new-385'])->assertOk();

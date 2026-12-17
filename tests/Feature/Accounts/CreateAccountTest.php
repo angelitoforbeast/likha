@@ -31,7 +31,7 @@ class CreateAccountTest extends AccountsTestCase
 
         $profiles = DB::table('employee_profiles')->where('user_id', $user->id)->get();
         $this->assertCount(1, $profiles, 'exactly one employee profile');
-        $this->assertSame('Marketing', $profiles[0]->role);
+        $this->assertSame('Marketing Staff 1', $profiles[0]->role);
         $this->assertSame('Nina Santos', $profiles[0]->name);
         $this->assertSame('Active', $profiles[0]->status);
         $this->assertSame('EMP-' . str_pad((string) $user->id, 3, '0', STR_PAD_LEFT), $profiles[0]->employee_code);
@@ -82,7 +82,7 @@ class CreateAccountTest extends AccountsTestCase
     public function test_AR1_invalid_input_shows_the_error_and_creates_nothing(array $overrides, string $field): void
     {
         $ceo = $this->user('CEO');
-        $this->user('Marketing', 'Taken', 'taken@example.test');
+        $this->user('Marketing Staff 1', 'Taken', 'taken@example.test');
         $users = $this->userCount();
         $profiles = $this->profileCount();
 
@@ -137,7 +137,7 @@ class CreateAccountTest extends AccountsTestCase
 
     public static function rolesBelowCeo(): array
     {
-        return ['Marketing - OIC' => ['Marketing - OIC'], 'Data Encoder - OIC' => ['Data Encoder - OIC'], 'Marketing' => ['Marketing'], 'Data Encoder' => ['Data Encoder']];
+        return ['Marketing - OIC' => ['Marketing - OIC'], 'Data Encoder - OIC' => ['Data Encoder - OIC'], 'Marketing Staff 1' => ['Marketing Staff 1'], 'Data Encoder' => ['Data Encoder']];
     }
 
     #[DataProvider('rolesBelowCeo')]
@@ -173,7 +173,7 @@ class CreateAccountTest extends AccountsTestCase
     public static function refusedRoles(): array
     {
         return [
-            'Marketing'          => ['Marketing'],
+            'Marketing Staff 1'          => ['Marketing Staff 1'],
             'Data Encoder - OIC' => ['Data Encoder - OIC'],
             'Data Encoder'       => ['Data Encoder'],
             'no role'            => [null],
@@ -188,7 +188,7 @@ class CreateAccountTest extends AccountsTestCase
         $users = $this->userCount();
 
         $this->actingAs($actor)->get('/accounts/create')->assertForbidden();
-        $this->actingAs($actor)->post('/accounts', $this->form(['role' => 'Marketing']))->assertForbidden();
+        $this->actingAs($actor)->post('/accounts', $this->form(['role' => 'Marketing Staff 1']))->assertForbidden();
 
         $this->assertSame($users, $this->userCount());
     }
@@ -206,8 +206,8 @@ class CreateAccountTest extends AccountsTestCase
         return [
             'CEO, lower case'                  => ['ceo', self::offOffered()],
             'CEO, spaces around'               => ['  CEO  ', self::offOffered()],
-            'Marketing - OIC, lower case'      => ['marketing - oic', ['Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder']],
-            'Marketing - OIC, doubled spaces'  => [' Marketing  -  OIC ', ['Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder']],
+            'Marketing - OIC, lower case'      => ['marketing - oic', ['Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder']],
+            'Marketing - OIC, doubled spaces'  => [' Marketing  -  OIC ', ['Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder']],
         ];
     }
 
@@ -230,10 +230,10 @@ class CreateAccountTest extends AccountsTestCase
     public function test_AR2_the_page_offers_the_roles_each_creator_may_give_in_order(): void
     {
         $ceoHtml = $this->actingAs($this->user('CEO'))->get('/accounts/create')->assertOk()->getContent();
-        $this->assertSame(['CEO', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], $this->offeredRoles($ceoHtml));
+        $this->assertSame(['CEO', 'Marketing Manager', 'Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder', 'QA - OIC', 'Senior QA', 'QA'], $this->offeredRoles($ceoHtml));
 
         $oicHtml = $this->actingAs($this->user('Marketing - OIC'))->get('/accounts/create')->assertOk()->getContent();
-        $this->assertSame(['Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], $this->offeredRoles($oicHtml));
+        $this->assertSame(['Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder'], $this->offeredRoles($oicHtml));
     }
 
     public function test_AR2_the_form_carries_a_csrf_token(): void

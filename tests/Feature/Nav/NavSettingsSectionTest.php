@@ -118,6 +118,8 @@ class NavSettingsSectionTest extends NavTestCase
         $defaults = collect(NavLink::defaultData())->keyBy('key');
         foreach (DB::table('nav_links')->whereNotIn('key', array_column(self::HAND_ROWS, 0))->get() as $row) {
             $visible = DB::table('nav_link_role_visibility')->where('nav_link_id', $row->id)->where('is_visible', true)->pluck('role')->all();
+            // The migrations before spec 419 seed the role's old spelling "Marketing"; migration 419200 renames it.
+            $visible = array_map(fn ($r) => \App\Support\AccountRoles::isMarketingStaff1($r) ? \App\Support\AccountRoles::MARKETING : $r, $visible);
             $this->assertEqualsCanonicalizing($defaults[$row->key]['visible'], $visible, $row->key);
         }
     }

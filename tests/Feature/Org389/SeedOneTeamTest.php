@@ -25,10 +25,10 @@ class SeedOneTeamTest extends Org389TestCase
         $ceo = $this->person('likha', 'CEO', name: 'Rosa Cruz');
         $oic1 = $this->person('likha', 'Marketing - OIC', name: 'First Oic');
         $oic2 = $this->person('likha', 'Marketing - OIC', name: 'Second Oic');
-        $m1 = $this->person('likha', 'Marketing', name: 'Mara One');
-        $m2 = $this->person('likha', 'Marketing', name: 'Mara Two');
-        $elsewhere = $this->person('likha', 'Marketing', name: 'Placed Elsewhere');
-        $gone = $this->person('likha', 'Marketing', name: 'Gone Person', status: 'Inactive');
+        $m1 = $this->person('likha', 'Marketing Staff 1', name: 'Mara One');
+        $m2 = $this->person('likha', 'Marketing Staff 1', name: 'Mara Two');
+        $elsewhere = $this->person('likha', 'Marketing Staff 1', name: 'Placed Elsewhere');
+        $gone = $this->person('likha', 'Marketing Staff 1', name: 'Gone Person', status: 'Inactive');
         $encoder = $this->person('likha', 'Data Encoder');
         $theirOic = $this->person('incepxion', 'Marketing - OIC');
         $theirCeo = $this->person('incepxion', 'CEO');
@@ -45,13 +45,13 @@ class SeedOneTeamTest extends Org389TestCase
         // Dry run: the plan, nothing written.
         [$code, $out] = $this->seedOne(['--company' => 'likha', '--dry-run' => true]);
         $this->assertSame(0, $code, $out);
-        $this->assertStringContainsString('Company likha: 2 pages, 2 Marketing - OIC, 3 Marketing.', $out);
+        $this->assertStringContainsString('Company likha: 2 pages, 2 Marketing - OIC, 3 Marketing Staff 1.', $out);
         $this->assertStringContainsString('Writes the default levels (CEO, Manager, Team Leader, Marketing Staff) and role map.', $out);
         $this->assertStringContainsString('Adds the box "Likha" (Team Leader) under "Chief", team "Likha" with all pages (2 now, and any added later).', $out);
         $this->assertStringContainsString("User {$oic1->id} (Marketing - OIC) is the Team Leader of \"Likha\".", $out);
         $this->assertStringContainsString("User {$oic2->id} (Marketing - OIC) gets a box \"Marketing Staff\" in the team.", $out);
-        $this->assertStringContainsString("User {$m1->id} (Marketing) gets a box", $out);
-        $this->assertStringContainsString("User {$elsewhere->id} (Marketing) is in \"Elsewhere\", outside the team: not moved. Place them by hand.", $out);
+        $this->assertStringContainsString("User {$m1->id} (Marketing Staff 1) gets a box", $out);
+        $this->assertStringContainsString("User {$elsewhere->id} (Marketing Staff 1) is in \"Elsewhere\", outside the team: not moved. Place them by hand.", $out);
         $this->assertStringNotContainsString("User {$gone->id}", $out);
         $this->assertStringNotContainsString("User {$encoder->id}", $out);
         $this->assertStringNotContainsString('Rosa', $out, 'ids only, no names');

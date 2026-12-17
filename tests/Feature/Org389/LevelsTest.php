@@ -54,7 +54,7 @@ class LevelsTest extends Org389TestCase
         // A level a role maps to can't be removed either; an unused one can.
         $j = $this->refusal($this->levels($ceo, [['id' => 'ceo', 'name' => 'CEO'], ['id' => $sup, 'name' => 'Senior Supervisor'], ['id' => 'manager', 'name' => 'Manager'],
             ['id' => 'team-leader', 'name' => 'Team Leader']]), 422, 'chart_refused');
-        $this->assertSame('"Marketing Staff" is the level of the role "Marketing". Change the role\'s level first.', $j['message']);
+        $this->assertSame('"Marketing Staff" is the level of the role "Marketing Staff 1". Change the role\'s level first.', $j['message']);
         $this->levels($ceo, [['id' => 'ceo', 'name' => 'CEO'], ['id' => $sup, 'name' => 'Senior Supervisor'],
             ['id' => 'team-leader', 'name' => 'Team Leader'], ['id' => 'staff', 'name' => 'Marketing Staff']])->assertOk();
 
@@ -74,7 +74,7 @@ class LevelsTest extends Org389TestCase
         // Only the CEO and the Owner edit levels.
         $owner = $this->person('likha', 'Owner');
         $this->levels($owner, $four)->assertOk();
-        foreach (['Admin', 'Marketing - OIC', 'Marketing'] as $role) {
+        foreach (['Admin', 'Marketing - OIC', 'Marketing Staff 1'] as $role) {
             $this->refusal($this->levels($this->person('likha', $role), $four), 403, 'forbidden');
         }
     }
@@ -97,7 +97,7 @@ class LevelsTest extends Org389TestCase
         $this->assertSame(['P1', 'P2'], $this->sees($oic), 'Team Leader: their team only');
 
         $roles = fn (?string $oicLevel) => $this->w($ceo, 'PUT', 'chart', ['mode' => 'roles',
-            'roles' => ['CEO' => 'ceo', 'Marketing - OIC' => $oicLevel, 'Marketing' => 'staff']]);
+            'roles' => ['CEO' => 'ceo', 'Marketing - OIC' => $oicLevel, 'Marketing Staff 1' => 'staff']]);
         $roles('manager')->assertOk();
         $this->assertSame('manager', $this->api('GET', 'chart?org=1', null, $ceo)->json('org.roles.Marketing - OIC'));
         $this->assertSame(['P1', 'P2', 'P4'], $this->sees($oic), 'Manager: also the pages last held under them');
@@ -110,7 +110,7 @@ class LevelsTest extends Org389TestCase
         // The Owner is never mapped; unknown roles and levels are refused.
         $this->assertSame(\App\Support\OrgChart\OrgChart::NO_ROLE, $this->refusal($this->w($ceo, 'PUT', 'chart', ['mode' => 'roles', 'roles' => ['Owner' => 'ceo']]), 422, 'chart_refused')['message']);
         $this->assertSame(\App\Support\OrgChart\OrgChart::NO_ROLE, $this->refusal($this->w($ceo, 'PUT', 'chart', ['mode' => 'roles', 'roles' => ['Janitor' => 'staff']]), 422, 'chart_refused')['message']);
-        $this->assertSame(\App\Support\OrgChart\OrgChart::NO_LEVEL, $this->refusal($this->w($ceo, 'PUT', 'chart', ['mode' => 'roles', 'roles' => ['Marketing' => 'nope']]), 422, 'chart_refused')['message']);
+        $this->assertSame(\App\Support\OrgChart\OrgChart::NO_LEVEL, $this->refusal($this->w($ceo, 'PUT', 'chart', ['mode' => 'roles', 'roles' => ['Marketing Staff 1' => 'nope']]), 422, 'chart_refused')['message']);
         $this->refusal($this->w($this->person('likha', 'Admin'), 'PUT', 'chart', ['mode' => 'roles', 'roles' => []]), 403, 'forbidden');
     }
 }

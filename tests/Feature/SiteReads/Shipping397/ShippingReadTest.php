@@ -32,8 +32,8 @@ class ShippingReadTest extends JntCompanyTestCase
         $this->freezeNow();
         $this->seedShipping();
         $this->readApiOn();
-        $this->reader = $this->person('Marketing');
-        foreach (['/jnt_rts', '/jnt/hold', '/jnt/supply'] as $path) $this->menuShows($path, 'Marketing');
+        $this->reader = $this->person('Marketing Staff 1');
+        foreach (['/jnt_rts', '/jnt/hold', '/jnt/supply'] as $path) $this->menuShows($path, 'Marketing Staff 1');
     }
 
     /** The page's view data, as the signed-in CEO sees it. */
@@ -216,11 +216,11 @@ class ShippingReadTest extends JntCompanyTestCase
         $hidden = $this->person('Data Encoder');
         $this->assertRefused($this->pageRead('page', 'rts', 'site_user=' . $hidden), 403, 'actor');
         $this->assertRefused($this->pageRead('export', 'hold-download', 'site_user=' . $hidden), 403, 'actor');
-        $gone = $this->person('Marketing', 'Inactive');
+        $gone = $this->person('Marketing Staff 1', 'Inactive');
         $this->assertRefused($this->pageRead('page', 'hold', 'site_user=' . $gone), 403, 'actor');
         $this->assertRefused($this->pageRead('page', 'hold', 'site_user=999999'), 403, 'actor');
         // Hidden again for Marketing: refused at once.
-        DB::table('nav_link_role_visibility')->where('role', 'Marketing')->update(['is_visible' => 0]);
+        DB::table('nav_link_role_visibility')->where('role', 'Marketing Staff 1')->update(['is_visible' => 0]);
         $this->assertRefused($this->pageRead('page', 'supply', $u), 403, 'actor');
         // The CEO sees every page.
         $this->pageData($this->pageRead('page', 'supply', 'site_user=' . $this->person('CEO')), 'supply');

@@ -61,6 +61,26 @@ class ChatResetTest extends NavTestCase
         return $state;
     }
 
+    /**
+     * The recorded base state with the role "Marketing" spelled "Marketing Staff 1" (spec 419) where Reset writes it: the
+     * links of the catalogue. A hand row Reset leaves alone keeps the old spelling here (in production migration 419200
+     * renames it).
+     */
+    private function spelled419(array $before): array
+    {
+        $rename = fn (array $roles) => array_map(fn ($r) => $r === 'Marketing' ? 'Marketing Staff 1' : $r, $roles);
+        $catalogue = array_column(NavLink::defaultData(), 'key');
+        foreach ($before['links'] ?? [] as $key => $link) {
+            if (!in_array($key, $catalogue, true)) continue;
+            $visible = $rename($link['visible']);
+            sort($visible);
+            $before['links'][$key]['visible'] = $visible;
+        }
+        foreach ($before['defaults'] ?? [] as $i => $d) $before['defaults'][$i]['visible'] = $rename($d['visible']);
+
+        return $before;
+    }
+
     /** The state without the Chat link. */
     private function withoutChat(array $state): array
     {
@@ -94,7 +114,7 @@ class ChatResetTest extends NavTestCase
 
     public function test_PM3_reset_leaves_every_other_link_as_reset_did_before(): void
     {
-        $before = json_decode(file_get_contents(self::BEFORE), true);
+        $before = $this->spelled419(json_decode(file_get_contents(self::BEFORE), true));
         unset($before['defaults']);
         $after = $this->withoutLater($this->resetState());
 
@@ -110,7 +130,7 @@ class ChatResetTest extends NavTestCase
 
     public function test_PM3_default_data_moves_only_the_chat_row(): void
     {
-        $before = json_decode(file_get_contents(self::BEFORE), true)['defaults'];
+        $before = $this->spelled419(json_decode(file_get_contents(self::BEFORE), true))['defaults'];
         $now = NavLink::defaultData();
 
         $this->assertSame('chat', $now[0]['key'], 'Chat is the first row of the catalogue');

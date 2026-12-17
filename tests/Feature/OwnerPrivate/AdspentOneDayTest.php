@@ -162,7 +162,7 @@ class AdspentOneDayTest extends OwnerPrivateTestCase
         $this->assertSame(6, $b['orders_last_day']);
 
         // Marketing gets the same field (not a CEO-only figure).
-        $this->assertEqualsWithDelta(4000.0, $this->rows([], 'Marketing')['pahina alpha']['adspent_last_day'], 0.001);
+        $this->assertEqualsWithDelta(4000.0, $this->rows([], 'Marketing Staff 1')['pahina alpha']['adspent_last_day'], 0.001);
     }
 
     public function test_S_386_A_1_the_page_cell_and_total_use_the_adspent_format(): void
@@ -288,20 +288,20 @@ class AdspentOneDayTest extends OwnerPrivateTestCase
         // A config saved before the column (the live order is a saved one): right after adspent, not at the end;
         // the CEO sees it, the roles still opt in.
         $saved = ['order' => ['days_running', 'orders', 'adspent', 'orders_1d', 'cpp', 'claude_action'], 'hidden' => ['cpp'],
-            'visible_by_role' => ['Marketing' => ['adspent', 'orders'], 'Marketing - OIC' => ['adspent']]];
+            'visible_by_role' => ['Marketing Staff 1' => ['adspent', 'orders'], 'Marketing - OIC' => ['adspent']]];
         $this->saveCols($saved);
         $order = $ctl->loadConfig('owner_private', 'CEO')['order'];
         $this->assertSame(['days_running', 'orders', 'adspent', 'adspent_1d', 'orders_1d', 'cpp'], array_slice($order, 0, 6));
         $this->assertSame($order, $ctl->loadConfigMatrix('owner_private')['order'], 'the settings page shows the same order');
         $this->assertNotContains('adspent_1d', $ctl->loadConfig('owner_private', 'CEO')['hidden']);
-        $this->assertContains('adspent_1d', $ctl->loadConfig('owner_private', 'Marketing')['hidden']);
+        $this->assertContains('adspent_1d', $ctl->loadConfig('owner_private', 'Marketing Staff 1')['hidden']);
         $this->assertContains('adspent_1d', $ctl->loadConfig('owner_private', 'Marketing - OIC')['hidden']);
 
         // Ticked for Marketing on the settings page: Marketing sees it, OIC still does not.
         $this->actingAs($this->user());
         $this->postJson('/owner/column-settings/save', ['table' => 'owner_private',
-            'visible_by_role' => ['Marketing' => ['adspent', 'adspent_1d', 'orders'], 'Marketing - OIC' => ['adspent']]])->assertOk();
-        $this->assertNotContains('adspent_1d', $ctl->loadConfig('owner_private', 'Marketing')['hidden']);
+            'visible_by_role' => ['Marketing Staff 1' => ['adspent', 'adspent_1d', 'orders'], 'Marketing - OIC' => ['adspent']]])->assertOk();
+        $this->assertNotContains('adspent_1d', $ctl->loadConfig('owner_private', 'Marketing Staff 1')['hidden']);
         $this->assertContains('adspent_1d', $ctl->loadConfig('owner_private', 'Marketing - OIC')['hidden']);
         $this->assertSame('adspent_1d', $ctl->loadConfig('owner_private', 'CEO')['order'][3], 'the order is kept on a role save');
 

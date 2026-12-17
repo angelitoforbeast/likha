@@ -62,7 +62,7 @@ class PageReadAccessTest extends PageReadTestCase
         $other = $this->userOf('incepxion');
         $this->assertPageError($this->pageRead('order-summary', '', ['user' => $other->id]), 403, 'actor');
         $this->assertPageError($this->pageRead('order-summary', '', ['user' => 999999]), 403, 'actor');
-        $gone = $this->userOf('likha', 'Marketing');
+        $gone = $this->userOf('likha', 'Marketing Staff 1');
         $gone->employeeProfile()->update(['status' => 'Inactive']);
         $this->assertPageError($this->pageRead('order-summary', '', ['user' => $gone->id]), 403, 'actor');
     }
@@ -123,12 +123,12 @@ class PageReadAccessTest extends PageReadTestCase
         $this->pageId('Shop L', '1001');
         $this->pageId('Shop M', '1002');
         $lead = $this->userOf('likha', 'Marketing - OIC');
-        $staff = $this->userOf('likha', 'Marketing');
+        $staff = $this->userOf('likha', 'Marketing Staff 1');
         $empty = $this->userOf('likha', 'Marketing - OIC');
         // Every read is open to these roles in nav settings, so only the team decides.
         foreach (config('site_page_reads') as $class) {
             $id = DB::table('nav_links')->insertGetId(['key' => 'k' . md5($class), 'label' => 'x', 'route_url' => app($class)->navPath(), 'sort_order' => 999, 'is_active' => true]);
-            foreach (['Marketing - OIC', 'Marketing'] as $role) DB::table('nav_link_role_visibility')->insert(['nav_link_id' => $id, 'role' => $role, 'is_visible' => true]);
+            foreach (['Marketing - OIC', 'Marketing Staff 1'] as $role) DB::table('nav_link_role_visibility')->insert(['nav_link_id' => $id, 'role' => $role, 'is_visible' => true]);
         }
         $chart = ['v' => 1, 'boxes' => [
             ['id' => 'aaaaaaaaaaa0', 'title' => 'CEO', 'parent_id' => null, 'user_id' => $this->ceo->id],

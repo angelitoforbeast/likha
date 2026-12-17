@@ -33,7 +33,7 @@ class Amendment3Test extends BookingTestCase
 
     public function test_a_staff_role_adds_and_changes_bookings_out_of_the_box_and_the_ceo_can_remove_it(): void
     {
-        foreach (['Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'] as $role) {
+        foreach (['Admin', 'Marketing - OIC', 'Marketing Staff 1', 'Data Encoder - OIC', 'Data Encoder'] as $role) {
             $this->assertTrue(\App\Support\NavAccess::allows($role, '/bookings'), $role . ': on by default');
         }
         $staff = $this->person('likha', 'Data Encoder');
@@ -59,16 +59,17 @@ class Amendment3Test extends BookingTestCase
             'customer_name' => 'Walk-in Ben'])->assertForbidden();
         $this->assertSame(1, Appointment::count());
         // Another role keeps it.
-        $this->actingAs($this->person('likha', 'Marketing'))->get('/bookings')->assertOk();
+        $this->actingAs($this->person('likha', 'Marketing Staff 1'))->get('/bookings')->assertOk();
     }
 
     public function test_the_nav_default_and_the_migration_turn_it_on_for_every_role(): void
     {
         $link = \Illuminate\Support\Facades\DB::table('nav_links')->where('key', 'bookings')->first();
         $rows = \Illuminate\Support\Facades\DB::table('nav_link_role_visibility')->where('nav_link_id', $link->id)->pluck('is_visible', 'role')->map(fn ($v) => (bool) $v)->all();
+        // The 412 migration writes the role's pre-419 spelling "Marketing" (migration 419200, not run here, renames it).
         foreach (['CEO', 'Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'] as $role) $this->assertTrue($rows[$role] ?? false, $role);
         $default = collect(\App\Models\NavLink::defaultData())->firstWhere('key', 'bookings');
-        $this->assertSame(['CEO', 'Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'], $default['visible']);
+        $this->assertSame(['CEO', 'Admin', 'Marketing - OIC', 'Marketing Staff 1', 'Data Encoder - OIC', 'Data Encoder'], $default['visible']);
     }
 
     public function test_a_booking_inside_the_reminder_lead_is_reminded_at_once_and_only_once(): void

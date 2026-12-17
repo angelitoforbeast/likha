@@ -15,7 +15,7 @@ class StorageNavAccessTest extends StorageTestCase
 {
     private const URL = '/system-monitor/storage';
 
-    private const ROLES = ['CEO', 'Marketing - OIC', 'Marketing', 'Data Encoder', 'Data Encoder - OIC'];
+    private const ROLES = ['CEO', 'Marketing - OIC', 'Marketing Staff 1', 'Data Encoder', 'Data Encoder - OIC'];
 
     private function link(): ?object
     {
@@ -53,6 +53,7 @@ class StorageNavAccessTest extends StorageTestCase
 
         $visibility = $this->visibility();
         ksort($visibility);
+        // The 243 migration writes the role's pre-419 spelling (migration 419200, not run here, renames it).
         $expected = ['CEO' => true, 'Data Encoder' => false, 'Data Encoder - OIC' => false, 'Marketing' => false, 'Marketing - OIC' => true];
         $this->assertSame($expected, $visibility);
     }
@@ -99,10 +100,10 @@ class StorageNavAccessTest extends StorageTestCase
 
         $this->assertStringContainsString('href="/system-monitor/storage"', $this->page('Marketing - OIC'));
         $this->assertStringContainsString('href="/system-monitor/storage"', $this->page('CEO'));
-        $this->assertStringNotContainsString('/system-monitor/storage', $this->page('Marketing'));
+        $this->assertStringNotContainsString('/system-monitor/storage', $this->page('Marketing Staff 1'));
 
-        $this->setStorageAccess('Marketing', true);
-        $this->assertStringContainsString('href="/system-monitor/storage"', $this->page('Marketing'));
+        $this->setStorageAccess('Marketing Staff 1', true);
+        $this->assertStringContainsString('href="/system-monitor/storage"', $this->page('Marketing Staff 1'));
 
         $this->setStorageAccess('Marketing - OIC', false);
         $this->assertStringNotContainsString('/system-monitor/storage', $this->page('Marketing - OIC'));
@@ -126,7 +127,7 @@ class StorageNavAccessTest extends StorageTestCase
     public static function uncheckedRoles(): array
     {
         return [
-            'marketing'          => ['Marketing'],
+            'marketing'          => ['Marketing Staff 1'],
             'data encoder'       => ['Data Encoder'],
             'data encoder oic'   => ['Data Encoder - OIC'],
             'a role not in nav'  => ['Staff'],
@@ -189,13 +190,13 @@ class StorageNavAccessTest extends StorageTestCase
     {
         $this->diskAt(85);
         $ceo = $this->user('CEO');
-        $marketing = $this->user('Marketing');
+        $marketing = $this->user('Marketing Staff 1');
 
         $this->actingAs($marketing)->get(self::URL)->assertNotFound();
         $this->assertStringNotContainsString('data-storage-banner', (string) $this->blade('<x-layout>body</x-layout>'));
 
-        $this->actingAs($ceo)->post('/owner/nav-settings', $this->navSettingsPayload('Marketing', true))->assertRedirect();
-        $this->assertTrue($this->visibility()['Marketing']);
+        $this->actingAs($ceo)->post('/owner/nav-settings', $this->navSettingsPayload('Marketing Staff 1', true))->assertRedirect();
+        $this->assertTrue($this->visibility()['Marketing Staff 1']);
 
         $this->actingAs($marketing)->get(self::URL)->assertOk()->assertSee('Server storage is at 85% (30.0 GB free).');
         $this->assertStringContainsString('data-storage-banner="amber"', (string) $this->blade('<x-layout>body</x-layout>'));
@@ -204,12 +205,12 @@ class StorageNavAccessTest extends StorageTestCase
     public function test_S2_S3_reset_in_nav_settings_also_drops_the_cached_answers(): void
     {
         $this->diskAt(85);
-        $this->setStorageAccess('Marketing', true);
-        $marketing = $this->user('Marketing');
+        $this->setStorageAccess('Marketing Staff 1', true);
+        $marketing = $this->user('Marketing Staff 1');
         $this->actingAs($marketing)->get(self::URL)->assertOk()->assertSee('Server storage is at 85%');
 
         // Reset re-applies the default catalog; the Storage link is not in it, so its rows stay as they are.
-        $this->setStorageAccess('Marketing', false);
+        $this->setStorageAccess('Marketing Staff 1', false);
         $this->actingAs($this->user('CEO'))->post('/owner/nav-settings/reset')->assertRedirect();
 
         $this->actingAs($marketing);
@@ -223,7 +224,7 @@ class StorageNavAccessTest extends StorageTestCase
         $this->diskAt(95);
         $this->setStorageAccess('Data Encoder - OIC', true);
 
-        foreach (['CEO' => true, 'Marketing - OIC' => true, 'Data Encoder - OIC' => true, 'Marketing' => false, 'Data Encoder' => false] as $role => $sees) {
+        foreach (['CEO' => true, 'Marketing - OIC' => true, 'Data Encoder - OIC' => true, 'Marketing Staff 1' => false, 'Data Encoder' => false] as $role => $sees) {
             $user = $this->user($role);
             $html = $this->page($role);
             $this->assertSame($sees, str_contains($html, 'data-storage-banner="red"'), "banner for {$role}");
@@ -253,7 +254,7 @@ class StorageNavAccessTest extends StorageTestCase
         $this->diskAt(85);
         $oic = $this->user('Marketing - OIC')->load('employeeProfile');
         $oic2 = $this->user('  Marketing  - OIC ')->load('employeeProfile');
-        $marketing = $this->user('Marketing')->load('employeeProfile');
+        $marketing = $this->user('Marketing Staff 1')->load('employeeProfile');
         $queries = [];
         DB::listen(function ($q) use (&$queries) { $queries[] = $q->sql; });
         // By reference: an arrow function would copy $queries when it is made.

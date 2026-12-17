@@ -23,7 +23,7 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
     public static function tablesAndRoles(): array
     {
         return [
-            'owner_private / Marketing'      => ['owner_private', 'Marketing', 'owner_private_cols'],
+            'owner_private / Marketing'      => ['owner_private', 'Marketing Staff 1', 'owner_private_cols'],
             'breakdown / Marketing - OIC'    => ['breakdown', 'Marketing - OIC', 'breakdown_cols'],
         ];
     }
@@ -243,7 +243,7 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
         $this->save($key . '_default', [
             'order'           => ['hold', 'action', 'adspent', 'orders'],
             'hidden'          => ['hold'],
-            'visible_by_role' => ['Marketing' => ['hold', 'action']],
+            'visible_by_role' => ['Marketing Staff 1' => ['hold', 'action']],
         ]);
 
         $this->resetFrom($table);
@@ -311,7 +311,7 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
 
     // ── Part B: walang paraan para maging visible ang claude_* sa non-CEO ──
 
-    private const TEAM = ['Marketing - OIC', 'Marketing'];
+    private const TEAM = ['Marketing - OIC', 'Marketing Staff 1'];
 
     /** @param list<string> $ticked the note columns the settings page shows as ticked for the team (spec 339) */
     private function assertClaudeLockedForTeam(string $table, string $msg, array $ticked = []): void
@@ -333,7 +333,7 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
         $this->assertClaudeLockedForTeam($table, 'no saved row'); // breakdown "all ids by default" case too
 
         $grant = array_merge(['action'], self::NOTES);
-        $response = $this->postSave($table, ['visible_by_role' => ['Marketing - OIC' => $grant, 'Marketing' => $grant]]);
+        $response = $this->postSave($table, ['visible_by_role' => ['Marketing - OIC' => $grant, 'Marketing Staff 1' => $grant]]);
 
         // Spec 339: on the Page Summary table the CEO's tick of claude_action, and only it, is saved.
         $tick = $table === 'owner_private' ? ['claude_action:ticked'] : [];
@@ -350,7 +350,7 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
     public function test_a_stored_team_grant_on_the_claude_columns_stays_hidden_through_save_as_default_and_reset(string $table, string $key): void
     {
         $grant = array_merge(['action'], self::NOTES);
-        $row = ['order' => $this->catalogOrder($table), 'hidden' => [], 'visible_by_role' => ['Marketing - OIC' => $grant, 'Marketing' => $grant]];
+        $row = ['order' => $this->catalogOrder($table), 'hidden' => [], 'visible_by_role' => ['Marketing - OIC' => $grant, 'Marketing Staff 1' => $grant]];
 
         $this->save($key, $row);
         $this->assertClaudeLockedForTeam($table, 'older live row');

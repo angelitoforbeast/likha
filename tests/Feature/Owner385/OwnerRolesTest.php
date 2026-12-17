@@ -14,7 +14,7 @@ require_once __DIR__ . '/../SiteIdentity/SiteIdentityTestCase.php';
  */
 class OwnerRolesTest extends SiteIdentityTestCase
 {
-    private const OTHERS = ['Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'];
+    private const OTHERS = ['Admin', 'Marketing - OIC', 'Marketing Staff 1', 'Data Encoder - OIC', 'Data Encoder'];
 
     public function test_S_385_A_2_the_helper_is_true_for_a_ceo_and_the_owner_only_in_any_spelling(): void
     {
@@ -25,7 +25,7 @@ class OwnerRolesTest extends SiteIdentityTestCase
             $this->assertFalse(AccountRoles::isCeoOrOwner($role), (string) $role);
         }
         $this->assertSame('CEO', AccountRoles::rowRole('owner'));
-        $this->assertSame('Marketing', AccountRoles::rowRole('Marketing'));
+        $this->assertSame('Marketing Staff 1', AccountRoles::rowRole('Marketing Staff 1'));
         $this->assertFalse((new \App\Models\User())->isCeoOrOwner(), 'a user without a profile');
     }
 
@@ -49,10 +49,10 @@ class OwnerRolesTest extends SiteIdentityTestCase
     {
         // Before 385, with the identity switch on (SiteIdentityTestCase): the lists and answers of AccountRoles at 76110f28.
         $creatable = [
-            'CEO' => ['CEO', 'Admin', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'],
-            'Admin' => ['Admin', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'],
-            'Marketing - OIC' => ['Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'],
-            'Marketing' => [], 'Data Encoder - OIC' => [], 'Data Encoder' => [],
+            'CEO' => ['CEO', 'Admin', 'Marketing Manager', 'Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder', 'QA - OIC', 'Senior QA', 'QA'],
+            'Admin' => ['Admin', 'Marketing Manager', 'Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder', 'QA - OIC', 'Senior QA', 'QA'],
+            'Marketing - OIC' => ['Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder'],
+            'Marketing Staff 1' => [], 'Data Encoder - OIC' => [], 'Data Encoder' => [],
         ];
         foreach ($creatable as $actor => $list) $this->assertSame($list, AccountRoles::creatableBy($actor), $actor);
 
@@ -60,7 +60,7 @@ class OwnerRolesTest extends SiteIdentityTestCase
         $before = [
             'Admin' => ['CEO' => 'ceo_protected'],
             'Marketing - OIC' => ['CEO' => 'ceo_protected', 'Admin' => 'forbidden', 'Marketing - OIC' => 'forbidden'],
-            'Marketing' => 'forbidden', 'Data Encoder - OIC' => 'forbidden', 'Data Encoder' => 'forbidden',
+            'Marketing Staff 1' => 'forbidden', 'Data Encoder - OIC' => 'forbidden', 'Data Encoder' => 'forbidden',
         ];
         foreach (self::OTHERS as $actor) {
             foreach ($targets as $target) {
@@ -71,6 +71,6 @@ class OwnerRolesTest extends SiteIdentityTestCase
             $this->assertSame($actor, AccountRoles::rowRole($actor));
         }
         $this->assertTrue(AccountRoles::managesChart('Admin'));
-        foreach (['Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'] as $r) $this->assertFalse(AccountRoles::managesChart($r), $r);
+        foreach (['Marketing - OIC', 'Marketing Staff 1', 'Data Encoder - OIC', 'Data Encoder'] as $r) $this->assertFalse(AccountRoles::managesChart($r), $r);
     }
 }

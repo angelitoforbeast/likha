@@ -17,10 +17,10 @@ class OrgChartSameLookApiTest extends Org411TestCase
     public function test_S_413b_1_chart_org_lists_the_active_people_in_no_box_for_those_who_edit_the_chart(): void
     {
         [$ceo, $manager, $staffA] = $this->teams();
-        $dan = $this->person('likha', 'Marketing', name: 'Dan Torres');
+        $dan = $this->person('likha', 'Marketing Staff 1', name: 'Dan Torres');
         $gina = $this->person('likha', 'Data Encoder', name: 'Gina Ramos');
-        $this->person('likha', 'Marketing', name: 'Old Leaver', status: 'Inactive');
-        $this->person('incepxion', 'Marketing', name: 'Their Person');
+        $this->person('likha', 'Marketing Staff 1', name: 'Old Leaver', status: 'Inactive');
+        $this->person('incepxion', 'Marketing Staff 1', name: 'Their Person');
         $admin = $this->person('likha', 'Admin', name: 'Ada Admin');
 
         // As the page lists them: active people of the company in no box, by name (the Admin too, who is in no box).
@@ -42,9 +42,9 @@ class OrgChartSameLookApiTest extends Org411TestCase
     public function test_S_413b_3_chart_org_lists_every_active_person_of_the_company_for_the_bots_person_picker(): void
     {
         [$ceo, $manager, $staffA] = $this->teams();
-        $dan = $this->person('likha', 'Marketing', name: 'Dan Torres');
-        $old = $this->person('likha', 'Marketing', name: 'Old Leaver', status: 'Inactive');
-        $theirs = $this->person('incepxion', 'Marketing', name: 'Their Person');
+        $dan = $this->person('likha', 'Marketing Staff 1', name: 'Dan Torres');
+        $old = $this->person('likha', 'Marketing Staff 1', name: 'Old Leaver', status: 'Inactive');
+        $theirs = $this->person('incepxion', 'Marketing Staff 1', name: 'Their Person');
         $box = $this->box($ceo, 'New Box');
         $this->fill($ceo, $box, $dan);
 
@@ -65,7 +65,7 @@ class OrgChartSameLookApiTest extends Org411TestCase
             $this->assertSame(['id', 'name', 'role'], array_keys($person));
             $this->assertIsInt($person['id']);
         }
-        $this->assertSame('Marketing', collect($people)->firstWhere('id', $dan->id)['role']);
+        $this->assertSame('Marketing Staff 1', collect($people)->firstWhere('id', $dan->id)['role']);
         $this->assertSame('Dan Torres', collect($people)->firstWhere('id', $dan->id)['name']);
         $this->assertSame($people, $this->api('GET', 'chart?org=1', null, $manager)->json('org.people'), 'a Manager edits the chart too');
 

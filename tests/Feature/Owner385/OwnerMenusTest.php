@@ -51,7 +51,7 @@ class OwnerMenusTest extends JntCompanyTestCase
             $ceo = $this->sidebarUrls($this->probe());
             $this->signIn($co, 'Owner');
             $owner = $this->sidebarUrls($this->probe());
-            $this->signIn($co, 'Marketing');
+            $this->signIn($co, 'Marketing Staff 1');
             $marketing = $this->sidebarUrls($this->probe());
 
             $this->assertGreaterThan(10, count($ceo), "{$co}: the CEO's sidebar was read");
@@ -72,21 +72,21 @@ class OwnerMenusTest extends JntCompanyTestCase
             $this->assertSame($ceo, $res->status(), "{$co}: the Owner gets the CEO's status");
             $this->assertSame($co === $server ? 200 : 404, $res->status(), $co);
             if ($co === $server) $this->assertStringContainsString('and Owner', $res->getContent());
-            $this->signIn($co, 'Marketing');
+            $this->signIn($co, 'Marketing Staff 1');
             $this->assertContains($this->get('/owner/nav-settings')->status(), [403, 404]);
         }
     }
 
     public function test_S_385_A_3_the_owner_has_the_view_as_menu_and_it_works_as_for_a_ceo(): void
     {
-        $this->signIn('likha', 'Marketing');
+        $this->signIn('likha', 'Marketing Staff 1');
         $marketing = $this->sidebarUrls($this->probe());
 
         $this->signIn('likha', 'Owner');
         $html = $this->probe();
         $this->assertStringContainsString('id="nav-view-as"', $html);
         $this->assertStringContainsString('Owner (actual)', $html);
-        $this->post('/nav/view-as', ['role' => 'Marketing'])->assertRedirect();
+        $this->post('/nav/view-as', ['role' => 'Marketing Staff 1'])->assertRedirect();
         $this->assertSame($marketing, $this->sidebarUrls($this->probe()), 'viewing as Marketing shows the Marketing sidebar');
         $this->post('/nav/view-as', ['role' => ''])->assertRedirect();
         $this->assertNotSame($marketing, $this->sidebarUrls($this->probe()));
@@ -95,14 +95,14 @@ class OwnerMenusTest extends JntCompanyTestCase
         $html = $this->probe();
         $this->assertStringContainsString('id="nav-view-as"', $html);
         $this->assertStringContainsString('CEO (actual)', $html);
-        $this->signIn('likha', 'Marketing');
+        $this->signIn('likha', 'Marketing Staff 1');
         $this->assertStringNotContainsString('id="nav-view-as"', $this->probe());
     }
 
     public function test_S_385_A_3_the_buttons_of_owner_users_and_assign_roles(): void
     {
         $ceo = $this->signIn('likha', 'CEO');
-        $marketing = $this->signIn('likha', 'Marketing');
+        $marketing = $this->signIn('likha', 'Marketing Staff 1');
         $owner = $this->signIn('likha', 'Owner');
 
         // The Owner resets a CEO's and a Marketing user's password, as a CEO does.

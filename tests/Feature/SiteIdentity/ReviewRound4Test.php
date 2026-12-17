@@ -85,7 +85,7 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $this->assertError($this->api('GET', 'roles', null, $ceo), 429, 'slow_down');
 
         config(['site_identity.signed_per_minute' => 5]);
-        $other = $this->person('likha', 'Marketing');
+        $other = $this->person('likha', 'Marketing Staff 1');
         \Illuminate\Support\Facades\RateLimiter::clear('site-identity:addr:signed:' . sha1(self::BOT_ADDR));
         for ($n = 1; $n <= 5; $n++) $this->api('GET', 'roles', null, $other)->assertOk();
         $this->assertError($this->api('GET', 'roles', null, $other), 429, 'slow_down');
@@ -178,9 +178,9 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $this->assertError($this->api('POST', "users/{$a->id}/deactivate", null, $a), 422, 'last_ceo');
 
         $c = $this->person('likha', 'CEO');
-        $levels = $this->ceoReadLevels(fn () => $this->api('PATCH', "users/{$c->id}", ['role' => 'Marketing'], $a)->assertOk());
+        $levels = $this->ceoReadLevels(fn () => $this->api('PATCH', "users/{$c->id}", ['role' => 'Marketing Staff 1'], $a)->assertOk());
         $this->assertGreaterThanOrEqual(1, min($levels), 'the CEO read runs inside the role change transaction');
-        $this->assertError($this->api('PATCH', "users/{$a->id}", ['role' => 'Marketing'], $a), 422, 'last_ceo');
+        $this->assertError($this->api('PATCH', "users/{$a->id}", ['role' => 'Marketing Staff 1'], $a), 422, 'last_ceo');
     }
 
     /** The lock is taken by primary key inside the transaction, the actor's own row included (details in CeoRaceTest). */
@@ -207,7 +207,7 @@ class ReviewRound4Test extends SiteIdentityTestCase
     {
         config(['session.driver' => 'database', 'session.connection' => null, 'session.table' => 'sessions']);
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         DB::table('users')->where('id', $m->id)->update(['remember_token' => 'remember-me-379']);
         foreach ([[$m->id, 'sess-m-1'], [$m->id, 'sess-m-2'], [$ceo->id, 'sess-ceo']] as [$uid, $sid]) {
             DB::table('sessions')->insert(['id' => $sid, 'user_id' => $uid, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => time()]);
@@ -249,19 +249,19 @@ class ReviewRound4Test extends SiteIdentityTestCase
     public function test_item3_a_marketing_oic_cannot_raise_anyone_to_marketing_oic_or_above(): void
     {
         $oic = $this->person('likha', 'Marketing - OIC');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         foreach (['Marketing - OIC' => 'forbidden', 'Admin' => 'forbidden', 'CEO' => 'ceo_protected'] as $role => $code) {
             $this->assertError($this->api('PATCH', "users/{$m->id}", ['role' => $role], $oic), 403, $code);
-            $this->assertSame('Marketing', DB::table('employee_profiles')->where('user_id', $m->id)->value('role'));
+            $this->assertSame('Marketing Staff 1', DB::table('employee_profiles')->where('user_id', $m->id)->value('role'));
         }
     }
 
     public function test_item3_a_marketing_oic_moves_people_between_its_three_target_roles(): void
     {
         $oic = $this->person('likha', 'Marketing - OIC');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $this->api('PATCH', "users/{$m->id}", ['role' => 'Data Encoder - OIC'], $oic)->assertOk()->assertJsonPath('user.role', 'Data Encoder - OIC');
         $this->api('PATCH', "users/{$m->id}", ['role' => 'Data Encoder'], $oic)->assertOk()->assertJsonPath('user.role', 'Data Encoder');
-        $this->api('PATCH', "users/{$m->id}", ['role' => 'Marketing'], $oic)->assertOk()->assertJsonPath('user.role', 'Marketing');
+        $this->api('PATCH', "users/{$m->id}", ['role' => 'Marketing Staff 1'], $oic)->assertOk()->assertJsonPath('user.role', 'Marketing Staff 1');
     }
 }

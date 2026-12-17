@@ -22,8 +22,11 @@ class ChartApiOrgTest extends Org389TestCase
         $this->assertSame(['edited', 'levels', 'team_level', 'roles', 'boxes', 'pages', 'actor_pages', 'page_access_by_chart', 'teams', 'leader_boxes', 'unplaced', 'people'], array_keys($r->json('org')));
         $this->assertFalse($r->json('org.edited'));
         $this->assertStringContainsString('"boxes":{}', $r->getContent());
-        $this->assertSame(['Admin' => null, 'CEO' => 'ceo', 'Data Encoder' => null, 'Data Encoder - OIC' => null, 'Marketing' => 'staff', 'Marketing - OIC' => 'team-leader'],
-            collect($r->json('org.roles'))->sortKeys()->all());
+        // Spec 419: every role below the Owner is listed; the default map places three of them.
+        $roles = array_fill_keys(\App\Support\OrgChart\OrgChart::mappableRoles(), null);
+        $roles = array_merge($roles, ['CEO' => 'ceo', 'Marketing - OIC' => 'team-leader', 'Marketing Staff 1' => 'staff']);
+        ksort($roles);
+        $this->assertSame($roles, collect($r->json('org.roles'))->sortKeys()->all());
         $this->assertSame([['name' => 'Page A', 'page_ids' => ['1001'], 'team_box_id' => null], ['name' => 'Page B', 'page_ids' => ['1002'], 'team_box_id' => null]], $r->json('org.pages'));
         $this->assertNull($r->json('org.actor_pages'));
 
@@ -78,9 +81,9 @@ class ChartApiOrgTest extends Org389TestCase
         $this->assertSame([], (array) $this->stored()['org']['boxes']);
 
         // A role map edited on the empty chart survives the bot's import, and the import's answer is still the 379 one.
-        $this->w($ceo, 'PUT', 'chart', ['mode' => 'roles', 'roles' => ['CEO' => 'ceo', 'Marketing' => 'manager']])->assertOk();
+        $this->w($ceo, 'PUT', 'chart', ['mode' => 'roles', 'roles' => ['CEO' => 'ceo', 'Marketing Staff 1' => 'manager']])->assertOk();
         $this->api('PUT', 'chart', ['mode' => 'import', 'version' => 4, 'chart' => ['v' => 1, 'boxes' => [['id' => 'bbbbbbbbbbbb', 'title' => 'Top', 'parent_id' => null, 'user_id' => null]]]], $ceo)
             ->assertOk()->assertExactJson(['chart' => ['v' => 1, 'version' => 5, 'boxes' => [['id' => 'bbbbbbbbbbbb', 'title' => 'Top', 'parent_id' => null, 'user_id' => null]]]]);
-        $this->assertSame(['CEO' => 'ceo', 'Marketing' => 'manager'], $this->stored()['org']['roles']);
+        $this->assertSame(['CEO' => 'ceo', 'Marketing Staff 1' => 'manager'], $this->stored()['org']['roles']);
     }
 }

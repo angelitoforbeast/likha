@@ -139,13 +139,13 @@ abstract class MarketingPagesTestCase extends SiteReadTestCase
 
     protected function people(): void
     {
-        foreach ([self::CEO => 'CEO', self::MARKETING => 'Marketing', self::ENCODER => 'Data Encoder', self::GONE => 'Marketing'] as $id => $role) {
+        foreach ([self::CEO => 'CEO', self::MARKETING => 'Marketing Staff 1', self::ENCODER => 'Data Encoder', self::GONE => 'Marketing Staff 1'] as $id => $role) {
             DB::table('users')->insert(['id' => $id, 'name' => "Person {$id}", 'email' => "p{$id}@example.test", 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
             DB::table('employee_profiles')->insert(['user_id' => $id, 'name' => "Person {$id}", 'role' => $role, 'status' => $id === self::GONE ? 'Inactive' : 'Active']);
         }
         // The Ads Daily Output link is shown to Marketing (the link's own migration shows it to CEO only).
         $link = DB::table('nav_links')->where('route_url', '/ads_manager/daily-output')->value('id');
-        DB::table('nav_link_role_visibility')->updateOrInsert(['nav_link_id' => $link, 'role' => 'Marketing'], ['is_visible' => true]);
+        DB::table('nav_link_role_visibility')->updateOrInsert(['nav_link_id' => $link, 'role' => 'Marketing Staff 1'], ['is_visible' => true]);
     }
 
     protected function world(): void

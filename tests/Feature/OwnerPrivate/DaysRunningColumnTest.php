@@ -200,16 +200,16 @@ class DaysRunningColumnTest extends OwnerPrivateTestCase
         }
 
         // A config saved before the column existed: CEO sees it at the end, the roles still opt in.
-        $saved = ['order' => ['adspent', 'orders'], 'hidden' => [], 'visible_by_role' => ['Marketing' => ['adspent']]];
+        $saved = ['order' => ['adspent', 'orders'], 'hidden' => [], 'visible_by_role' => ['Marketing Staff 1' => ['adspent']]];
         DB::table('app_settings')->updateOrInsert(['key' => 'owner_private_cols'], ['value' => json_encode($saved), 'created_at' => now(), 'updated_at' => now()]);
         $ceo = $ctl->loadConfig('owner_private', 'CEO');
         $this->assertContains('days_running', $ceo['order']);
         $this->assertNotContains('days_running', $ceo['hidden']);
-        $this->assertContains('days_running', $ctl->loadConfig('owner_private', 'Marketing')['hidden']);
+        $this->assertContains('days_running', $ctl->loadConfig('owner_private', 'Marketing Staff 1')['hidden']);
 
-        $saved['visible_by_role']['Marketing'][] = 'days_running';
+        $saved['visible_by_role']['Marketing Staff 1'][] = 'days_running';
         DB::table('app_settings')->where('key', 'owner_private_cols')->update(['value' => json_encode($saved)]);
-        $this->assertNotContains('days_running', $ctl->loadConfig('owner_private', 'Marketing')['hidden']);
+        $this->assertNotContains('days_running', $ctl->loadConfig('owner_private', 'Marketing Staff 1')['hidden']);
     }
 
     // ── S2: one column list ─────────────────────────────────────────────────
@@ -256,7 +256,7 @@ class DaysRunningColumnTest extends OwnerPrivateTestCase
     public function test_non_ceo_page_gets_the_same_list_without_the_ceo_only_columns(): void
     {
         $expected = array_column(array_filter(OwnerPrivateColumns::COLUMNS, fn ($c) => empty($c['item_only']) && empty($c['ceo_only'])), 'id');
-        $this->assertSame(array_values($expected), array_keys($this->pageCols('Marketing')));
+        $this->assertSame(array_values($expected), array_keys($this->pageCols('Marketing Staff 1')));
     }
 
     public function test_the_settings_page_lists_every_page_column(): void

@@ -284,7 +284,7 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "2da4676671d0b8d1cc326aa8357533bd8eb329c034aeabb4482b962f5e39900d"
+        "html_sha256": "49955313668330ff52f805e64b991a94d54072057a007bb1b7e4dfe080a632e4"
     },
     "CEO /ads_manager/cpp?start=2026-12-07&end=2026-12-01&pages=Shop%20A": {
         "status": 200,
@@ -573,7 +573,7 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "dd3d0657f8d06e979b74676ad5868532048dea7eb72dd1374e22751c76c7fe5a"
+        "html_sha256": "a212ac656ff8a9ca3d7c38d100a864e86b781464c6ca158bf1ea2773c83ddc62"
     },
     "CEO /ads_manager/cpp": {
         "status": 200,
@@ -860,12 +860,12 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "2da4676671d0b8d1cc326aa8357533bd8eb329c034aeabb4482b962f5e39900d"
+        "html_sha256": "49955313668330ff52f805e64b991a94d54072057a007bb1b7e4dfe080a632e4"
     },
     "CEO /ads_manager/cpp/data?start=2026-12-01&end=2026-12-07": {
         "status": 500
     },
-    "Marketing /ads_manager/cpp?start=2026-12-01&end=2026-12-07": {
+    "Marketing Staff 1 /ads_manager/cpp?start=2026-12-01&end=2026-12-07": {
         "status": 200,
         "view": {
             "matrix": {
@@ -1150,9 +1150,9 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "a0f851b9b9b8867d51c0232a9e7bfd77c2079af0d45cb45bbb3ca455ac4a0ef4"
+        "html_sha256": "3e56857d86603befe92bf4885be05df9e33b44b6a40c33b074ed4a1442e961bf"
     },
-    "Marketing /ads_manager/cpp?start=2026-12-07&end=2026-12-01&pages=Shop%20A": {
+    "Marketing Staff 1 /ads_manager/cpp?start=2026-12-07&end=2026-12-01&pages=Shop%20A": {
         "status": 200,
         "view": {
             "matrix": {
@@ -1439,9 +1439,9 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "77074e8d8428de4e1ee83eadb8c826c25ac415c2fc3999d3e31ecb4e33bcbc13"
+        "html_sha256": "48808bfcda6535042af19511d0156f9c8dfe650c1ec205176dba4e18f927793d"
     },
-    "Marketing /ads_manager/cpp": {
+    "Marketing Staff 1 /ads_manager/cpp": {
         "status": 200,
         "view": {
             "matrix": {
@@ -1726,9 +1726,9 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "a0f851b9b9b8867d51c0232a9e7bfd77c2079af0d45cb45bbb3ca455ac4a0ef4"
+        "html_sha256": "3e56857d86603befe92bf4885be05df9e33b44b6a40c33b074ed4a1442e961bf"
     },
-    "Marketing /ads_manager/cpp/data?start=2026-12-01&end=2026-12-07": {
+    "Marketing Staff 1 /ads_manager/cpp/data?start=2026-12-01&end=2026-12-07": {
         "status": 500
     }
 }

@@ -22,10 +22,10 @@ class AdDeliveryColumnsTest extends OwnerPrivateTestCase
         return [
             // bago pa ang 043: wala ang anim sa order
             'before 043'         => [['order' => ['on', 'name', 'spend', 'cpp'], 'hidden' => ['cpp'],
-                                      'visible_by_role' => ['Marketing' => ['name', 'spend'], 'Marketing - OIC' => ['name']]]],
+                                      'visible_by_role' => ['Marketing Staff 1' => ['name', 'spend'], 'Marketing - OIC' => ['name']]]],
             // pagkatapos ng 043, bago ang combined cell: nasa order at visible ang lima
             'after 043, before'  => [['order' => array_merge(['on', 'name', 'spend', 'cpp'], self::COLS), 'hidden' => ['cpp'],
-                                      'visible_by_role' => ['Marketing' => array_merge(['name', 'spend'], self::COLS), 'Marketing - OIC' => array_merge(['name'], self::COLS)]]],
+                                      'visible_by_role' => ['Marketing Staff 1' => array_merge(['name', 'spend'], self::COLS), 'Marketing - OIC' => array_merge(['name'], self::COLS)]]],
         ];
     }
 
@@ -35,17 +35,17 @@ class AdDeliveryColumnsTest extends OwnerPrivateTestCase
         $ctl = new OwnerColumnSettingsController();
         $this->save($saved);
 
-        foreach (['CEO', 'Marketing', 'Marketing - OIC'] as $role) {
+        foreach (['CEO', 'Marketing Staff 1', 'Marketing - OIC'] as $role) {
             $cfg = $ctl->loadConfig('campaigns', $role);
             $this->assertNotContains('ad_rdt', $cfg['hidden'], $role);
             $this->assertSame(self::COLS, array_values(array_intersect(self::COLS, $cfg['hidden'])), $role);
             // ang combined cell ay nasa puwesto ng lima (kasunod agad nito ang ad_delivered)
             $this->assertSame(array_search('ad_rdt', $cfg['order'], true) + 1, array_search('ad_delivered', $cfg['order'], true), $role);
         }
-        $this->assertContains('cpp', $ctl->loadConfig('campaigns', 'Marketing')['hidden']);   // lumang column: gaya pa rin ng dati
+        $this->assertContains('cpp', $ctl->loadConfig('campaigns', 'Marketing Staff 1')['hidden']);   // lumang column: gaya pa rin ng dati
         $matrix = $ctl->loadConfigMatrix('campaigns');
-        $this->assertContains('ad_rdt', $matrix['visible_by_role']['Marketing']);
-        $this->assertSame([], array_values(array_intersect(self::COLS, $matrix['visible_by_role']['Marketing'])));
+        $this->assertContains('ad_rdt', $matrix['visible_by_role']['Marketing Staff 1']);
+        $this->assertSame([], array_values(array_intersect(self::COLS, $matrix['visible_by_role']['Marketing Staff 1'])));
         $this->assertSame(self::COLS, array_values(array_intersect(self::COLS, $matrix['hidden'])));
     }
 
@@ -55,12 +55,12 @@ class AdDeliveryColumnsTest extends OwnerPrivateTestCase
         $this->save([
             'order'           => array_merge(['on', 'name', 'ad_rdt'], self::COLS),
             'hidden'          => ['ad_rdt'],
-            'visible_by_role' => ['Marketing' => ['name', 'ad_delivered'], 'Marketing - OIC' => ['name', 'ad_rdt']],
+            'visible_by_role' => ['Marketing Staff 1' => ['name', 'ad_delivered'], 'Marketing - OIC' => ['name', 'ad_rdt']],
         ]);
         $ceo = $ctl->loadConfig('campaigns', 'CEO')['hidden'];
         $this->assertContains('ad_rdt', $ceo);
         $this->assertSame([], array_values(array_intersect(self::COLS, $ceo)));
-        $mkt = $ctl->loadConfig('campaigns', 'Marketing')['hidden'];
+        $mkt = $ctl->loadConfig('campaigns', 'Marketing Staff 1')['hidden'];
         $this->assertContains('ad_rdt', $mkt);
         $this->assertNotContains('ad_delivered', $mkt);
         $this->assertNotContains('ad_rdt', $ctl->loadConfig('campaigns', 'Marketing - OIC')['hidden']);
@@ -76,7 +76,7 @@ class AdDeliveryColumnsTest extends OwnerPrivateTestCase
                 $t->timestamps();
             });
         }
-        $html = $this->actingAs($this->user('Marketing'))->get('/owner/private')->assertOk()->getContent();
+        $html = $this->actingAs($this->user('Marketing Staff 1'))->get('/owner/private')->assertOk()->getContent();
 
         foreach (self::COLS as $id) {
             $this->assertMatchesRegularExpression("/\\{ id:'$id',/", $html, $id);

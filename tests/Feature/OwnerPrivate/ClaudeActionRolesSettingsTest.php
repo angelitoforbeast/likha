@@ -22,7 +22,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     private const KEY    = 'owner_private_cols';
     private const TICK   = 'claude_action:ticked';
     private const OIC    = 'Marketing - OIC';
-    private const TEAM   = [self::OIC, 'Marketing'];
+    private const TEAM   = [self::OIC, 'Marketing Staff 1'];
     private const OTHERS = ['claude_reason', 'ceo_action', 'ceo_reason'];
 
     protected function setUp(): void
@@ -102,7 +102,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     /** @return array<string, array{0: list<string>}> */
     public static function choices(): array
     {
-        return ['neither' => [[]], 'Marketing only' => [['Marketing']], 'OIC only' => [[self::OIC]], 'both' => [self::TEAM]];
+        return ['neither' => [[]], 'Marketing only' => [['Marketing Staff 1']], 'OIC only' => [[self::OIC]], 'both' => [self::TEAM]];
     }
 
     #[DataProvider('choices')]
@@ -140,11 +140,11 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
 
     public function test_S_339_1_2_the_page_unlocks_and_renames_only_claude_action_on_the_page_summary_section(): void
     {
-        $this->tick('Marketing');
+        $this->tick('Marketing Staff 1');
 
         [$matrix, $locked, $catalog, $html] = $this->settingsPage('owner-private');
         $this->assertSame(self::OTHERS, $locked);
-        $this->assertSame(['action', 'claude_action'], $matrix['visible_by_role']['Marketing']);
+        $this->assertSame(['action', 'claude_action'], $matrix['visible_by_role']['Marketing Staff 1']);
         $this->assertSame(['action'], $matrix['visible_by_role'][self::OIC]);
         $labels = array_column($catalog['owner_private'], 'label', 'id');
         $this->assertSame(['Claude Action', 'Claude Reason (CEO)', 'CEO Action', 'CEO Reason'],
@@ -170,16 +170,16 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
         $all = ['action', 'claude_action', 'claude_reason', 'ceo_action', 'ceo_reason'];
 
         return [
-            'before the lock: every note column'  => [['order' => $all, 'hidden' => [], 'visible_by_role' => ['Marketing' => $all, self::OIC => $all]]],
-            'lists only, no order'                => [['visible_by_role' => ['Marketing' => ['claude_action'], self::OIC => ['claude_action']]]],
+            'before the lock: every note column'  => [['order' => $all, 'hidden' => [], 'visible_by_role' => ['Marketing Staff 1' => $all, self::OIC => $all]]],
+            'lists only, no order'                => [['visible_by_role' => ['Marketing Staff 1' => ['claude_action'], self::OIC => ['claude_action']]]],
             'a tick outside the role lists'       => [['order' => ['action', self::TICK], 'hidden' => [self::TICK], 'claude_action' => self::TEAM, 'visible_by_role' => []]],
             'a tick for another role'             => [['visible_by_role' => ['CEO' => [self::TICK], 'Encoder' => [self::TICK], 'marketing' => [self::TICK]]]],
-            'a list that is a string'             => [['visible_by_role' => ['Marketing' => self::TICK, self::OIC => 'claude_action']]],
-            'nested, as a key, or another case'   => [['visible_by_role' => ['Marketing' => [[self::TICK], strtoupper(self::TICK), self::TICK . ' ', true, 0], self::OIC => [self::TICK => true]]]],
-            'a keyed list (amendment 2)'          => [['visible_by_role' => ['Marketing' => ['x' => self::TICK], self::OIC => [1 => self::TICK, 0 => 'action']]]],
+            'a list that is a string'             => [['visible_by_role' => ['Marketing Staff 1' => self::TICK, self::OIC => 'claude_action']]],
+            'nested, as a key, or another case'   => [['visible_by_role' => ['Marketing Staff 1' => [[self::TICK], strtoupper(self::TICK), self::TICK . ' ', true, 0], self::OIC => [self::TICK => true]]]],
+            'a keyed list (amendment 2)'          => [['visible_by_role' => ['Marketing Staff 1' => ['x' => self::TICK], self::OIC => [1 => self::TICK, 0 => 'action']]]],
             'visible_by_role that is a string'    => [['visible_by_role' => self::TICK]],
             'a JSON string, a number, broken'     => ['"' . self::TICK . '"'],
-            'broken JSON'                         => ['{"visible_by_role":{"Marketing":["' . self::TICK . '"]'],
+            'broken JSON'                         => ['{"visible_by_role":{"Marketing Staff 1":["' . self::TICK . '"]'],
             'empty'                               => [''],
         ];
     }
@@ -202,7 +202,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
 
     public function test_S_339_1_4_an_old_list_is_not_turned_into_a_tick_by_the_next_save(): void
     {
-        $this->store(['order' => ['action', 'claude_action'], 'visible_by_role' => ['Marketing' => ['action', 'claude_action'], self::OIC => ['claude_action']]]);
+        $this->store(['order' => ['action', 'claude_action'], 'visible_by_role' => ['Marketing Staff 1' => ['action', 'claude_action'], self::OIC => ['claude_action']]]);
 
         $this->saveCols(['order' => ['orders', 'action', 'claude_action']])->assertOk();   // a column dragged on /owner/private
         $this->assertSame([], $this->ticked(), 'order only');
@@ -210,7 +210,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
         $this->assertSame([], $this->ticked(), 'hidden only');
 
         // The page shows the old list unticked, so a full save sends it without claude_action.
-        $this->store(['visible_by_role' => ['Marketing' => ['action', 'claude_action']]]);
+        $this->store(['visible_by_role' => ['Marketing Staff 1' => ['action', 'claude_action']]]);
         $this->saveCols($this->ctl()->loadConfigMatrix('owner_private'))->assertOk();
         $this->assertSame([], $this->ticked(), 'full save');
     }
@@ -230,7 +230,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     {
         $res = $this->saveCols([
             'order' => ['action', self::TICK, 'claude_action'], 'hidden' => [self::TICK, 'ship'],
-            'visible_by_role' => ['Marketing' => ['action', self::TICK, ' ' . self::TICK], self::OIC => [self::TICK]],
+            'visible_by_role' => ['Marketing Staff 1' => ['action', self::TICK, ' ' . self::TICK], self::OIC => [self::TICK]],
         ])->assertOk();
 
         $this->assertStringNotContainsString(':ticked', json_encode($this->stored()) . $res->getContent());
@@ -242,10 +242,10 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     public function test_S_339_1_7_no_other_table_stores_or_counts_a_tick(string $table, string $key): void
     {
         $grant = ['claude_action', self::TICK];
-        $this->saveCols(['visible_by_role' => ['Marketing' => $grant, self::OIC => $grant]], $table)->assertOk();
+        $this->saveCols(['visible_by_role' => ['Marketing Staff 1' => $grant, self::OIC => $grant]], $table)->assertOk();
         $this->assertStringNotContainsString('claude_action', json_encode($this->stored($key)['visible_by_role']));
 
-        $this->store(['visible_by_role' => ['Marketing' => $grant, self::OIC => $grant]], $key);
+        $this->store(['visible_by_role' => ['Marketing Staff 1' => $grant, self::OIC => $grant]], $key);
         $this->assertSame([], $this->ticked());
         $this->assertTickIsNoColumn("raw value in {$key}");
         foreach (self::TEAM as $r) {
@@ -263,26 +263,26 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     {
         $this->saveCols(['visible_by_role' => [
             'Encoder' => ['claude_action'], 'CEO' => ['claude_action'], 'marketing' => ['claude_action'],
-            'Marketing' => ['claude_action ', 'claude_action', 'no_such_column', ['claude_action']], self::OIC => 'claude_action',
+            'Marketing Staff 1' => ['claude_action ', 'claude_action', 'no_such_column', ['claude_action']], self::OIC => 'claude_action',
         ]])->assertOk();
 
-        $this->assertSame([self::OIC => [], 'Marketing' => [self::TICK]], array_intersect_key($this->stored()['visible_by_role'], array_flip(self::TEAM)));
+        $this->assertSame([self::OIC => [], 'Marketing Staff 1' => [self::TICK]], array_intersect_key($this->stored()['visible_by_role'], array_flip(self::TEAM)));
         $this->assertEqualsCanonicalizing(self::TEAM, array_keys($this->stored()['visible_by_role']));
-        $this->assertSame(['Marketing'], $this->ticked());
+        $this->assertSame(['Marketing Staff 1'], $this->ticked());
         foreach (['Encoder', 'marketing', 'Marketing OIC', 'Marketing – OIC', '', ' Marketing', 'Marketing Head', 'ceo'] as $role) {
             $this->assertFalse($this->ctl()->roleSeesClaudeAction($role), "role '{$role}'");
         }
         $this->assertTrue($this->ctl()->roleSeesClaudeAction('CEO'));
 
         $before = $this->stored();
-        $this->saveCols(['visible_by_role' => ['Marketing' => ['claude_action']]], 'no_such_table')->assertStatus(422);
+        $this->saveCols(['visible_by_role' => ['Marketing Staff 1' => ['claude_action']]], 'no_such_table')->assertStatus(422);
         $this->assertSame($before, $this->stored());
     }
 
     public function test_S_339_1_9_the_other_three_note_columns_are_never_stored(): void
     {
         $grant = ['action', 'claude_action', ...self::OTHERS, 'claude_reason:ticked', 'ceo_action:ticked', 'ceo_reason:ticked'];
-        $this->saveCols(['visible_by_role' => ['Marketing' => $grant, self::OIC => $grant]])->assertOk();
+        $this->saveCols(['visible_by_role' => ['Marketing Staff 1' => $grant, self::OIC => $grant]])->assertOk();
 
         foreach (self::TEAM as $r) {
             $this->assertSame(['action', self::TICK], $this->stored()['visible_by_role'][$r]);
@@ -290,23 +290,23 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
         }
 
         // Made-up stored ticks of the other three do nothing.
-        $this->store(['visible_by_role' => ['Marketing' => ['claude_reason:ticked', 'ceo_action:ticked', 'ceo_reason:ticked']]]);
-        $this->assertSame([], $this->ctl()->loadConfigMatrix('owner_private')['visible_by_role']['Marketing']);
+        $this->store(['visible_by_role' => ['Marketing Staff 1' => ['claude_reason:ticked', 'ceo_action:ticked', 'ceo_reason:ticked']]]);
+        $this->assertSame([], $this->ctl()->loadConfigMatrix('owner_private')['visible_by_role']['Marketing Staff 1']);
         $this->assertSame([], $this->ticked());
         $this->assertTickIsNoColumn('made-up stored ticks');
     }
 
     public function test_S_339_1_10_only_a_ceo_can_save_default_or_reset(): void
     {
-        $this->tick('Marketing');
+        $this->tick('Marketing Staff 1');
         $this->store(['visible_by_role' => []], self::KEY . '_default');
         $before = DB::table('app_settings')->orderBy('key')->pluck('value', 'key')->all();
 
-        foreach (['Marketing', self::OIC, 'Encoder', ''] as $i => $role) {
+        foreach (['Marketing Staff 1', self::OIC, 'Encoder', ''] as $i => $role) {
             auth()->forgetGuards();
             $this->actingAs($this->user($role, "other{$i}@example.test"));
             foreach (['claude_action', self::TICK] as $id) {
-                $this->saveCols(['visible_by_role' => ['Marketing' => [$id], self::OIC => [$id]]])->assertNotFound();
+                $this->saveCols(['visible_by_role' => ['Marketing Staff 1' => [$id], self::OIC => [$id]]])->assertNotFound();
             }
             foreach (['save-as-default', 'reset-to-default'] as $name) {
                 $this->post(route("owner.column-settings.{$name}", 'owner_private'))->assertNotFound();
@@ -315,7 +315,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
         }
         auth()->forgetGuards();
         auth()->logout();
-        $this->saveCols(['visible_by_role' => ['Marketing' => ['claude_action']]])->assertUnauthorized();
+        $this->saveCols(['visible_by_role' => ['Marketing Staff 1' => ['claude_action']]])->assertUnauthorized();
 
         $this->assertSame($before, DB::table('app_settings')->orderBy('key')->pluck('value', 'key')->all());
     }
@@ -324,14 +324,14 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
 
     public function test_S_339_1_11_order_only_and_hidden_only_saves_keep_the_tick_once(): void
     {
-        $this->tick('Marketing');
+        $this->tick('Marketing Staff 1');
         for ($i = 0; $i < 2; $i++) {
             $this->saveCols(['order' => ['orders', 'claude_action', 'action']])->assertOk();
             $this->saveCols(['hidden' => ['claude_action']])->assertOk();   // the CEO's own hidden list is another setting
         }
 
-        $this->assertSame(['action', self::TICK], $this->stored()['visible_by_role']['Marketing']);
-        $this->assertSame(['Marketing'], $this->ticked());
+        $this->assertSame(['action', self::TICK], $this->stored()['visible_by_role']['Marketing Staff 1']);
+        $this->assertSame(['Marketing Staff 1'], $this->ticked());
         $this->assertTickIsNoColumn('after partial saves');
 
         // Only one role sent: the other role's list is empty, as for every column.
@@ -341,12 +341,12 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
 
     public function test_S_339_1_12_save_as_default_and_reset_handle_the_tick_like_other_columns(): void
     {
-        $this->tick('Marketing');
+        $this->tick('Marketing Staff 1');
         $this->button('save-as-default');
         $this->tick();
         $this->assertSame([], $this->ticked());
         $this->button('reset-to-default');
-        $this->assertSame(['Marketing'], $this->ticked(), 'the default a CEO saved with the tick');
+        $this->assertSame(['Marketing Staff 1'], $this->ticked(), 'the default a CEO saved with the tick');
         $this->assertTickIsNoColumn('after Reset');
 
         // A default saved without the tick takes it away; without any default, Reset gives nobody anything.
@@ -363,13 +363,13 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
 
     public function test_S_339_1_13_with_two_ceos_the_last_full_save_wins_as_for_every_column(): void
     {
-        $this->tick('Marketing');
+        $this->tick('Marketing Staff 1');
         $otherTab = $this->ctl()->loadConfigMatrix('owner_private');   // a second CEO's open settings page
         $this->tick();
         $this->assertSame([], $this->ticked());
 
         $this->saveCols($otherTab)->assertOk();
-        $this->assertSame(['Marketing'], $this->ticked());
+        $this->assertSame(['Marketing Staff 1'], $this->ticked());
         $this->assertSame(['action'], $this->ctl()->loadConfigMatrix('owner_private')['visible_by_role'][self::OIC]);
     }
 
@@ -382,7 +382,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
         foreach (['owner_private_cols', 'breakdown_cols', 'campaigns_cols', 'daily_summary_cols'] as $key) {
             $this->store([
                 'order' => ['ad_delivered', 'action', self::TICK, 'link_clicks', 'date'], 'hidden' => [self::TICK, 'ad_rdt'],
-                'visible_by_role' => ['Marketing' => [self::TICK, 'action'], self::OIC => [self::TICK, self::TICK]],
+                'visible_by_role' => ['Marketing Staff 1' => [self::TICK, 'action'], self::OIC => [self::TICK, self::TICK]],
             ], $key);
         }
         $this->assertTickIsNoColumn('in every list');
@@ -414,14 +414,14 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     {
         $orders = function (): array {
             $out = [];
-            foreach (array_keys(OwnerColumnSettingsController::CATALOG) as $t) $out[$t] = [$this->ctl()->loadConfig($t, 'CEO'), $this->ctl()->loadConfig($t, 'Marketing')];
+            foreach (array_keys(OwnerColumnSettingsController::CATALOG) as $t) $out[$t] = [$this->ctl()->loadConfig($t, 'CEO'), $this->ctl()->loadConfig($t, 'Marketing Staff 1')];
 
             return $out;
         };
-        $row = ['order' => ['hold', 'action', 'adspent', 'orders'], 'hidden' => ['ship'], 'visible_by_role' => ['Marketing' => ['action']]];
+        $row = ['order' => ['hold', 'action', 'adspent', 'orders'], 'hidden' => ['ship'], 'visible_by_role' => ['Marketing Staff 1' => ['action']]];
         $this->store($row);
         $without = $orders();
-        $row['visible_by_role']['Marketing'][] = self::TICK;
+        $row['visible_by_role']['Marketing Staff 1'][] = self::TICK;
         $this->store($row);
 
         $this->assertSame($without, $orders());
@@ -447,21 +447,21 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     private function pageScript(string $section): array
     {
         [$out, $sent] = $this->runSettingsScript($this->settingsPage($section)[3], 'const ids=["claude_action","claude_reason","ceo_action","ceo_reason"],'
-            . 'shown=()=>ids.filter(id=>s.isVisibleForRole(id,"Marketing"));out={before:shown()};for(const id of ids)s.toggleRoleVisible(id,"Marketing",true);out.after=shown();');
+            . 'shown=()=>ids.filter(id=>s.isVisibleForRole(id,"Marketing Staff 1"));out={before:shown()};for(const id of ids)s.toggleRoleVisible(id,"Marketing Staff 1",true);out.after=shown();');
 
         return $out + ['sent' => $sent];
     }
 
     public function test_S_339_1_17_the_page_script_sends_a_plain_tick_and_the_real_save_stores_it(): void
     {
-        $this->store(['visible_by_role' => ['Marketing' => ['action', 'claude_action'], self::OIC => ['action', 'claude_action']]]);   // an old list
+        $this->store(['visible_by_role' => ['Marketing Staff 1' => ['action', 'claude_action'], self::OIC => ['action', 'claude_action']]]);   // an old list
 
         $page = $this->pageScript('owner-private');
         $this->assertSame([], $page['before'], 'an old list starts unticked');
         $this->assertSame(['claude_action'], $page['after'], 'the other three stay locked');
         $this->assertStringNotContainsString(':ticked', json_encode($page['sent']));
         $this->postSettingsForm($page['sent']);
-        $this->assertSame(['Marketing'], $this->ticked());
+        $this->assertSame(['Marketing Staff 1'], $this->ticked());
         $this->assertSame(['claude_action'], $this->pageScript('owner-private')['before'], 'ticked after a reload');
 
         $breakdown = $this->pageScript('breakdown');
@@ -475,10 +475,10 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     public static function mixes(): array
     {
         return [
-            'one tick only'           => [['Marketing - OIC' => [], 'Marketing' => ['claude_action:ticked']]],
-            'ticks and other columns' => [['Marketing - OIC' => ['orders', 'claude_action:ticked'], 'Marketing' => ['action', 'cpp', 'claude_action:ticked']]],
-            'no ticks'                => [['Marketing - OIC' => ['orders'], 'Marketing' => ['action', 'cpp']]],
-            'nothing'                 => [['Marketing - OIC' => [], 'Marketing' => []]],
+            'one tick only'           => [['Marketing - OIC' => [], 'Marketing Staff 1' => ['claude_action:ticked']]],
+            'ticks and other columns' => [['Marketing - OIC' => ['orders', 'claude_action:ticked'], 'Marketing Staff 1' => ['action', 'cpp', 'claude_action:ticked']]],
+            'no ticks'                => [['Marketing - OIC' => ['orders'], 'Marketing Staff 1' => ['action', 'cpp']]],
+            'nothing'                 => [['Marketing - OIC' => [], 'Marketing Staff 1' => []]],
         ];
     }
 
@@ -499,11 +499,11 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     public static function emptyLists(): array
     {
         return [
-            'JSON, empty lists'       => [['Marketing' => [], 'Marketing - OIC' => []], true],
-            'JSON, empty values'      => [['Marketing' => [''], 'Marketing - OIC' => ['', null]], true],
-            'JSON, one role, empty'   => [['Marketing' => []], true],
-            'form, empty values'      => [['Marketing' => [''], 'Marketing - OIC' => ['']], false],
-            'form, one empty value'   => [['Marketing' => ['']], false],
+            'JSON, empty lists'       => [['Marketing Staff 1' => [], 'Marketing - OIC' => []], true],
+            'JSON, empty values'      => [['Marketing Staff 1' => [''], 'Marketing - OIC' => ['', null]], true],
+            'JSON, one role, empty'   => [['Marketing Staff 1' => []], true],
+            'form, empty values'      => [['Marketing Staff 1' => [''], 'Marketing - OIC' => ['']], false],
+            'form, one empty value'   => [['Marketing Staff 1' => ['']], false],
         ];
     }
 
@@ -515,7 +515,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
         $res = $json ? $this->postJson(route('owner.column-settings.save'), $fields) : $this->post(route('owner.column-settings.save'), $fields);
 
         $res->assertOk()->assertJson(['ok' => true]);
-        $this->assertSame([self::OIC => [], 'Marketing' => []], $this->stored()['visible_by_role']);
+        $this->assertSame([self::OIC => [], 'Marketing Staff 1' => []], $this->stored()['visible_by_role']);
         $this->assertSame([], $this->ticked());
     }
 
@@ -530,7 +530,7 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
     public function test_S_339_1_20_the_other_settings_pages_send_and_save_as_before(string $section, string $table, string $key): void
     {
         $ids = array_column(OwnerColumnSettingsController::CATALOG[$table], 'id');
-        $lists = $table === 'daily_summary' ? [] : [self::OIC => [$ids[1], $ids[0]], 'Marketing' => [$ids[2]]];
+        $lists = $table === 'daily_summary' ? [] : [self::OIC => [$ids[1], $ids[0]], 'Marketing Staff 1' => [$ids[2]]];
         $this->store(['order' => $ids, 'hidden' => [$ids[0]], 'visible_by_role' => $lists], $key);
         $roleFields = fn (array $sent) => array_values(array_filter($sent, fn ($f) => str_starts_with($f[0], 'visible_by_role')));
 
@@ -552,9 +552,9 @@ class ClaudeActionRolesSettingsTest extends OwnerPrivateTestCase
 
     public function test_S_339_1_21_an_old_tabs_form_without_lists_drops_only_the_ticks(): void
     {
-        $lists = [self::OIC => ['orders', self::TICK], 'Marketing' => ['action', 'cpp', self::TICK]];
+        $lists = [self::OIC => ['orders', self::TICK], 'Marketing Staff 1' => ['action', 'cpp', self::TICK]];
         $row = ['order' => ['action', 'orders', 'cpp'], 'hidden' => ['ship'], 'visible_by_role' => $lists];
-        $plain = [self::OIC => ['orders'], 'Marketing' => ['action', 'cpp']];
+        $plain = [self::OIC => ['orders'], 'Marketing Staff 1' => ['action', 'cpp']];
 
         // The settings page of before amendment 2, with no box ticked: a form without any visible_by_role.
         $this->store($row);

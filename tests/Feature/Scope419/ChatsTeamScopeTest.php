@@ -27,7 +27,7 @@ class ChatsTeamScopeTest extends Scope419TestCase
         }
         BotcakeChat::forgetPageMap();
         // Marketing may reply in the inbox (the reply roles setting).
-        DB::table('app_settings')->updateOrInsert(['key' => \App\Http\Controllers\ChatbotInboxController::ROLES_SETTING], ['value' => json_encode(['Marketing', 'Marketing - OIC'])]);
+        DB::table('app_settings')->updateOrInsert(['key' => \App\Http\Controllers\ChatbotInboxController::ROLES_SETTING], ['value' => json_encode(['Marketing Staff 1', 'Marketing - OIC'])]);
     }
 
     /** @return list<string> the page names the inbox offers $user */

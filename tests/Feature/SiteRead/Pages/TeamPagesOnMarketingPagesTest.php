@@ -28,12 +28,12 @@ class TeamPagesOnMarketingPagesTest extends MarketingPagesTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        foreach ([self::MANAGER => 'Marketing - OIC', self::STAFF_B => 'Marketing', self::UNPLACED => 'Marketing', self::OWNER => 'Owner', self::TOP_BOX => 'Marketing', self::PLACED => 'Marketing'] as $id => $role) {
+        foreach ([self::MANAGER => 'Marketing - OIC', self::STAFF_B => 'Marketing Staff 1', self::UNPLACED => 'Marketing Staff 1', self::OWNER => 'Owner', self::TOP_BOX => 'Marketing Staff 1', self::PLACED => 'Marketing Staff 1'] as $id => $role) {
             DB::table('users')->insert(['id' => $id, 'name' => "Person {$id}", 'email' => "p{$id}@example.test", 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
             DB::table('employee_profiles')->insert(['user_id' => $id, 'name' => "Person {$id}", 'role' => $role, 'status' => 'Active']);
         }
         // The menu shows the pages to every role here (the reads check it).
-        foreach (DB::table('nav_link_role_visibility')->where('role', 'Marketing')->get() as $v) {
+        foreach (DB::table('nav_link_role_visibility')->where('role', 'Marketing Staff 1')->get() as $v) {
             foreach (['Marketing - OIC', 'Owner'] as $role) {
                 DB::table('nav_link_role_visibility')->updateOrInsert(['nav_link_id' => $v->nav_link_id, 'role' => $role], ['is_visible' => $v->is_visible]);
             }
@@ -62,7 +62,7 @@ class TeamPagesOnMarketingPagesTest extends MarketingPagesTestCase
             'org' => [
                 'levels' => OrgChart::DEFAULT_LEVELS,
                 'team_level' => OrgChart::DEFAULT_TEAM_LEVEL,
-                'roles' => ['CEO' => 'ceo', 'Marketing - OIC' => 'manager', 'Marketing' => 'staff'],
+                'roles' => ['CEO' => 'ceo', 'Marketing - OIC' => 'manager', 'Marketing Staff 1' => 'staff'],
                 'boxes' => [
                     $box(2) => ['level' => 'manager', 'team' => null],
                     $box(7) => ['level' => 'ceo', 'team' => null],

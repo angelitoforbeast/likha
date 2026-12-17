@@ -98,7 +98,7 @@ class ClosedPagesTest extends JntCompanyTestCase
     private function teamA(): void
     {
         DB::table('users')->insert(['id' => self::STAFF, 'name' => 'Staff A', 'email' => 'staff.a@example.test', 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
-        DB::table('employee_profiles')->updateOrInsert(['user_id' => self::STAFF], ['name' => 'Staff A', 'role' => 'Marketing', 'status' => 'Active']);
+        DB::table('employee_profiles')->updateOrInsert(['user_id' => self::STAFF], ['name' => 'Staff A', 'role' => 'Marketing Staff 1', 'status' => 'Active']);
         DB::table('app_settings')->updateOrInsert(['key' => Company::USER_PREFIX . self::STAFF], ['value' => 'incepxion']);
         $box = fn (int $n) => sprintf('a%011d', $n);
         $chart = ['v' => OrgChart::VERSION, 'adds' => [], 'boxes' => [
@@ -106,7 +106,7 @@ class ClosedPagesTest extends JntCompanyTestCase
             ['id' => $box(3), 'title' => 'Team A', 'parent_id' => $box(1), 'user_id' => null],
             ['id' => $box(4), 'title' => 'Staff A', 'parent_id' => $box(3), 'user_id' => self::STAFF],
         ], 'org' => ['levels' => OrgChart::DEFAULT_LEVELS, 'team_level' => OrgChart::DEFAULT_TEAM_LEVEL,
-            'roles' => ['CEO' => 'ceo', 'Marketing' => 'staff'],
+            'roles' => ['CEO' => 'ceo', 'Marketing Staff 1' => 'staff'],
             'boxes' => [$box(3) => ['level' => 'team-leader', 'team' => ['name' => 'A', 'pages' => ['Shop I']]]], 'held' => []]];
         foreach (['company.incepxion.org_chart' => json_encode($chart), 'company.incepxion.org_chart_version' => '1', 'site_identity.enabled' => '1'] as $k => $v) {
             DB::table('app_settings')->updateOrInsert(['key' => $k], ['value' => $v]);
@@ -114,7 +114,7 @@ class ClosedPagesTest extends JntCompanyTestCase
         // Marketing opens /chatblast (the page access of the menu).
         $link = DB::table('nav_links')->where('route_url', '/chatblast')->value('id')
             ?? DB::table('nav_links')->insertGetId(['key' => 'chatblast415', 'label' => 'Chatblast', 'route_url' => '/chatblast', 'sort_order' => 99, 'is_active' => true]);
-        DB::table('nav_link_role_visibility')->updateOrInsert(['nav_link_id' => $link, 'role' => 'Marketing'], ['is_visible' => true]);
+        DB::table('nav_link_role_visibility')->updateOrInsert(['nav_link_id' => $link, 'role' => 'Marketing Staff 1'], ['is_visible' => true]);
         Company::flush();
     }
 

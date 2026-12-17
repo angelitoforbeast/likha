@@ -34,11 +34,11 @@ class OwnerSiteApiTest extends SiteIdentityTestCase
 
     public function test_S_385_E_1_get_roles_lists_owner_first_and_offers_it_only_to_an_owner(): void
     {
-        $all = ['Owner', 'CEO', 'Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'];
+        $all = ['Owner', 'CEO', 'Admin', 'Marketing Manager', 'Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder', 'QA - OIC', 'Senior QA', 'QA'];
         foreach ([
             'Owner' => $all,
             'CEO' => array_slice($all, 1),
-            'Marketing' => [],
+            'Marketing Staff 1' => [],
         ] as $role => $creatable) {
             $j = $this->api('GET', 'roles', null, $this->person('likha', $role))->assertOk()->json();
             $this->assertSame(['roles' => $all, 'creatable_by_actor' => $creatable], $j, $role);

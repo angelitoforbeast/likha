@@ -87,7 +87,7 @@ class CppPagePin388Test extends ChatblastTestCase
     private function answers(): array
     {
         $out = [];
-        foreach (['CEO' => 'ceo@example.test', 'Marketing' => 'marketing@example.test'] as $role => $email) {
+        foreach (['CEO' => 'ceo@example.test', 'Marketing Staff 1' => 'marketing@example.test'] as $role => $email) {
             $this->actingAs($this->user($role, $email));
             foreach (['/ads_manager/cpp?start=2026-12-01&end=2026-12-07', '/ads_manager/cpp?start=2026-12-07&end=2026-12-01&pages=Shop%20A',
                 '/ads_manager/cpp', '/ads_manager/cpp/data?start=2026-12-01&end=2026-12-07'] as $url) {

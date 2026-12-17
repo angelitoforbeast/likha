@@ -247,7 +247,7 @@ class AdsHookHoldRatesTest extends OwnerPrivateTestCase
         $this->assertSame(self::RATES, array_slice($config['order'], array_search('video_p50', $config['order'], true) + 1, 3));
         $this->assertSame([], array_values(array_intersect(self::RATES, $config['hidden'])));
         // Nothing saved yet: other roles start with nothing visible (opt-in).
-        $this->assertSame(self::RATES, array_values(array_intersect(self::RATES, $ctl->loadConfig('campaigns', 'Marketing')['hidden'])));
+        $this->assertSame(self::RATES, array_values(array_intersect(self::RATES, $ctl->loadConfig('campaigns', 'Marketing Staff 1')['hidden'])));
     }
 
     public function test_S2_2_other_roles_see_them_only_when_ticked_in_column_settings(): void
@@ -255,15 +255,15 @@ class AdsHookHoldRatesTest extends OwnerPrivateTestCase
         $ctl = new OwnerColumnSettingsController();
         $save = fn (array $marketing) => DB::table('app_settings')->updateOrInsert(['key' => 'campaigns_cols'], ['value' => json_encode([
             'order' => array_column(OwnerColumnSettingsController::CATALOG['campaigns'], 'id'), 'hidden' => [],
-            'visible_by_role' => ['Marketing' => $marketing, 'Marketing - OIC' => ['name']],
+            'visible_by_role' => ['Marketing Staff 1' => $marketing, 'Marketing - OIC' => ['name']],
         ]), 'created_at' => now(), 'updated_at' => now()]);
 
         $save(['name', 'spend', 'video_plays_3s']);
-        $this->assertSame(self::RATES, array_values(array_intersect(self::RATES, $ctl->loadConfig('campaigns', 'Marketing')['hidden'])));
+        $this->assertSame(self::RATES, array_values(array_intersect(self::RATES, $ctl->loadConfig('campaigns', 'Marketing Staff 1')['hidden'])));
         $this->assertSame([], array_values(array_intersect(self::RATES, $ctl->loadConfig('campaigns', 'CEO')['hidden'])));
 
         $save(['name', 'spend', 'hook_rate', 'hold_rate_50']);
-        $this->assertSame(['hold_rate'], array_values(array_intersect(self::RATES, $ctl->loadConfig('campaigns', 'Marketing')['hidden'])));
+        $this->assertSame(['hold_rate'], array_values(array_intersect(self::RATES, $ctl->loadConfig('campaigns', 'Marketing Staff 1')['hidden'])));
         $this->assertSame(self::RATES, array_values(array_intersect(self::RATES, $ctl->loadConfig('campaigns', 'Marketing - OIC')['hidden'])));
     }
 

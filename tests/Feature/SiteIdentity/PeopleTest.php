@@ -39,8 +39,8 @@ class PeopleTest extends SiteIdentityTestCase
         $admin = $this->person('likha', 'Admin');
         $oic = $this->api('POST', 'users', $this->newPerson(['email' => 'oic@example.test', 'role' => 'Marketing - OIC']), $admin)->assertOk()->json('user');
         $this->assertSame('Marketing - OIC', $oic['role']);
-        $m = $this->api('POST', 'users', $this->newPerson(['email' => 'm@example.test', 'role' => 'Marketing']), $oic['id'])->assertOk()->json('user');
-        $this->assertSame(['Marketing', 'likha'], [$m['role'], $m['company']]);
+        $m = $this->api('POST', 'users', $this->newPerson(['email' => 'm@example.test', 'role' => 'Marketing Staff 1']), $oic['id'])->assertOk()->json('user');
+        $this->assertSame(['Marketing Staff 1', 'likha'], [$m['role'], $m['company']]);
     }
 
     public static function refusedCreates(): array
@@ -63,7 +63,7 @@ class PeopleTest extends SiteIdentityTestCase
 
     public function test_C_4_the_other_companys_person_is_not_found_for_every_call_the_owner_too(): void
     {
-        $other = $this->person('likha', 'Marketing', 'l@example.test');
+        $other = $this->person('likha', 'Marketing Staff 1', 'l@example.test');
         $owner = $this->person('incepxion', 'CEO'); // a CEO of the server's own company: the owner
         $this->assertTrue(\App\Support\CompanyNoOwner::isOwner($owner));
         $hash = DB::table('users')->where('id', $other->id)->value('password');
@@ -80,13 +80,13 @@ class PeopleTest extends SiteIdentityTestCase
         $listed = array_column($this->api('GET', 'users', null, $owner)->assertOk()->json('users'), 'id');
         $this->assertNotContains($other->id, $listed);
         $this->assertSame($hash, DB::table('users')->where('id', $other->id)->value('password'));
-        $this->assertSame('Marketing of likha', DB::table('users')->where('id', $other->id)->value('name'));
+        $this->assertSame('Marketing Staff 1 of likha', DB::table('users')->where('id', $other->id)->value('name'));
         $this->assertSame('Active', DB::table('employee_profiles')->where('user_id', $other->id)->value('status'));
     }
 
     public static function lowRoles(): array
     {
-        return ['Marketing' => ['Marketing'], 'Data Encoder' => ['Data Encoder'], 'Data Encoder - OIC' => ['Data Encoder - OIC']];
+        return ['Marketing Staff 1' => ['Marketing Staff 1'], 'Data Encoder' => ['Data Encoder'], 'Data Encoder - OIC' => ['Data Encoder - OIC']];
     }
 
     #[DataProvider('lowRoles')]
@@ -105,9 +105,9 @@ class PeopleTest extends SiteIdentityTestCase
     public function test_C_6_an_email_in_use_in_any_case_and_any_company_is_refused(): void
     {
         $ceo = $this->person('likha', 'CEO');
-        $this->person('incepxion', 'Marketing', 'Taken@Example.test');
+        $this->person('incepxion', 'Marketing Staff 1', 'Taken@Example.test');
         $this->assertError($this->api('POST', 'users', $this->newPerson(['email' => 'taken@example.TEST']), $ceo), 422, 'email_taken');
-        $mine = $this->person('likha', 'Marketing', 'mine@example.test');
+        $mine = $this->person('likha', 'Marketing Staff 1', 'mine@example.test');
         $this->assertError($this->api('PATCH', "users/{$mine->id}", ['email' => 'TAKEN@example.test'], $ceo), 422, 'email_taken');
     }
 
@@ -135,7 +135,7 @@ class PeopleTest extends SiteIdentityTestCase
     {
         config(['session.driver' => 'database']);
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         DB::table('users')->where('id', $m->id)->update(['remember_token' => 'old-token']);
         DB::table('sessions')->insert(['id' => 'sess-m', 'user_id' => $m->id, 'payload' => 'x', 'last_activity' => time()]);
 
@@ -152,7 +152,7 @@ class PeopleTest extends SiteIdentityTestCase
     public function test_C_10_password_length_5_is_refused_6_and_255_are_accepted(): void
     {
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $this->assertError($this->api('POST', "users/{$m->id}/password", ['password' => '12345'], $ceo), 422, 'invalid');
         $this->assertError($this->api('POST', "users/{$m->id}/password", ['password' => str_repeat('x', 256)], $ceo), 422, 'invalid');
         $this->api('POST', "users/{$m->id}/password", ['password' => '123456'], $ceo)->assertOk();
@@ -167,7 +167,7 @@ class PeopleTest extends SiteIdentityTestCase
         $j = $this->api('POST', 'users', $this->newPerson(['company' => 'incepxion', 'company_id' => 2, 'id' => 1, 'created_by' => 999]), $ceo)->assertOk()->json('user');
         $this->assertSame('likha', $j['company']);
         $this->assertSame($ceo->id, (int) DB::table('users')->where('id', $j['id'])->value('created_by'));
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $this->api('PATCH', "users/{$m->id}", ['name' => 'Renamed', 'company' => 'incepxion', 'id' => $ceo->id], $ceo)->assertOk();
         $this->assertSame('likha', Company::ofUser($m->id));
         $this->assertSame('Renamed', DB::table('users')->where('id', $m->id)->value('name'));
@@ -196,7 +196,7 @@ class PeopleTest extends SiteIdentityTestCase
             ['POST', "users/{$ceo->id}/password", ['password' => 'taken-over-1']],
             ['PATCH', "users/{$ceo->id}", ['name' => 'Changed']],
             ['PATCH', "users/{$ceo->id}", ['email' => 'mine@example.test']],
-            ['PATCH', "users/{$ceo->id}", ['role' => 'Marketing']],
+            ['PATCH', "users/{$ceo->id}", ['role' => 'Marketing Staff 1']],
             ['POST', "users/{$ceo->id}/deactivate", null],
             ['DELETE', "users/{$ceo->id}/google", null],
         ] as [$m, $p, $b]) {
@@ -211,9 +211,9 @@ class PeopleTest extends SiteIdentityTestCase
     public function test_C_14_an_admin_cannot_promote_anyone_to_ceo_and_a_ceo_can(): void
     {
         $admin = $this->person('likha', 'Admin');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $this->assertError($this->api('PATCH', "users/{$m->id}", ['role' => 'CEO'], $admin), 403, 'ceo_protected');
-        $this->assertSame('Marketing', DB::table('employee_profiles')->where('user_id', $m->id)->value('role'));
+        $this->assertSame('Marketing Staff 1', DB::table('employee_profiles')->where('user_id', $m->id)->value('role'));
         $this->api('PATCH', "users/{$m->id}", ['role' => 'Admin'], $admin)->assertOk();
         $ceo = $this->person('likha', 'CEO');
         $this->assertSame('CEO', $this->api('PATCH', "users/{$m->id}", ['role' => 'CEO'], $ceo)->assertOk()->json('user.role'));
@@ -225,7 +225,7 @@ class PeopleTest extends SiteIdentityTestCase
             'CEO' => ['CEO', 'ceo_protected'],
             'Admin' => ['Admin', 'forbidden'],
             'Marketing - OIC' => ['Marketing - OIC', 'forbidden'],
-            'Marketing' => ['Marketing', null],
+            'Marketing Staff 1' => ['Marketing Staff 1', null],
             'Data Encoder - OIC' => ['Data Encoder - OIC', null],
             'Data Encoder' => ['Data Encoder', null],
         ];
@@ -253,7 +253,7 @@ class PeopleTest extends SiteIdentityTestCase
     {
         $admin = $this->person('likha', 'Admin');
         $ceo = $this->person('likha', 'CEO');
-        foreach (['Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'] as $role) {
+        foreach (['Admin', 'Marketing - OIC', 'Marketing Staff 1', 'Data Encoder - OIC', 'Data Encoder'] as $role) {
             $t = $this->person('likha', $role);
             $this->api('POST', "users/{$t->id}/password", ['password' => 'new-pass-99'], $admin)->assertOk();
         }
@@ -264,8 +264,8 @@ class PeopleTest extends SiteIdentityTestCase
     public function test_users_lists_the_actors_company_100_a_page(): void
     {
         $ceo = $this->person('likha', 'CEO');
-        for ($i = 0; $i < 100; $i++) $this->person('likha', 'Marketing');
-        $this->person('incepxion', 'Marketing');
+        for ($i = 0; $i < 100; $i++) $this->person('likha', 'Marketing Staff 1');
+        $this->person('incepxion', 'Marketing Staff 1');
         $p1 = $this->api('GET', 'users', null, $ceo)->assertOk()->json();
         $this->assertCount(100, $p1['users']);
         $this->assertSame(2, $p1['next_page']);
@@ -282,7 +282,7 @@ class PeopleTest extends SiteIdentityTestCase
     {
         config(['session.driver' => 'database']);
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing', 'm@example.test');
+        $m = $this->person('likha', 'Marketing Staff 1', 'm@example.test');
         DB::table('sessions')->insert(['id' => 'sess-m', 'user_id' => $m->id, 'payload' => 'x', 'last_activity' => time()]);
         $this->assertFalse($this->api('POST', "users/{$m->id}/deactivate", null, $ceo)->assertOk()->json('user.active'));
         $this->assertSame('Inactive', DB::table('employee_profiles')->where('user_id', $m->id)->value('status'));

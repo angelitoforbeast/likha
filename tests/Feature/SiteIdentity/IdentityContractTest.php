@@ -198,12 +198,12 @@ class IdentityContractTest extends SiteIdentityTestCase
     public function test_the_200_shapes(): void
     {
         $ceo = $this->person('likha', 'CEO', 'boss@example.test');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $this->assertSame(['roles', 'creatable_by_actor'], array_keys($this->api('GET', 'roles', null, $ceo)->assertOk()->json()));
         $this->assertSame(['user'], array_keys($this->signIn('boss@example.test')->assertOk()->json()));
         $this->assertSame(['users', 'next_page'], array_keys($this->api('GET', 'users', null, $ceo)->assertOk()->json()));
         $this->assertUserShape($this->api('GET', "users/{$m->id}", null, $ceo)->assertOk()->json('user'));
-        $this->assertUserShape($this->api('POST', 'users', ['name' => 'N', 'email' => 'n@example.test', 'role' => 'Marketing', 'password' => 'pass-379', 'idempotency_key' => 'contract-0001'], $ceo)->assertOk()->json('user'));
+        $this->assertUserShape($this->api('POST', 'users', ['name' => 'N', 'email' => 'n@example.test', 'role' => 'Marketing Staff 1', 'password' => 'pass-379', 'idempotency_key' => 'contract-0001'], $ceo)->assertOk()->json('user'));
         $this->assertUserShape($this->api('PATCH', "users/{$m->id}", ['name' => 'M2'], $ceo)->assertOk()->json('user'));
         $this->assertSame(['ok' => true], $this->api('POST', "users/{$m->id}/password", ['password' => 'pass-379'], $ceo)->assertOk()->json());
         $this->assertUserShape($this->api('POST', "users/{$m->id}/deactivate", null, $ceo)->assertOk()->json('user'));
@@ -217,12 +217,12 @@ class IdentityContractTest extends SiteIdentityTestCase
     public function test_the_roles_answer(): void
     {
         // Spec 385: Owner first in the list; a CEO is not offered it (only an Owner is: OwnerSiteApiTest).
-        $expect = ['Owner', 'CEO', 'Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'];
+        $expect = ['Owner', 'CEO', 'Admin', 'Marketing Manager', 'Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder', 'QA - OIC', 'Senior QA', 'QA'];
         foreach ([
             'CEO' => array_slice($expect, 1),
-            'Admin' => ['Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'],
-            'Marketing - OIC' => ['Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'],
-            'Marketing' => [],
+            'Admin' => ['Admin', 'Marketing Manager', 'Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder', 'QA - OIC', 'Senior QA', 'QA'],
+            'Marketing - OIC' => ['Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder'],
+            'Marketing Staff 1' => [],
         ] as $role => $creatable) {
             $j = $this->api('GET', 'roles', null, $this->person('likha', $role))->assertOk()->json();
             $this->assertSame(['roles' => $expect, 'creatable_by_actor' => $creatable], $j, $role);
@@ -232,7 +232,7 @@ class IdentityContractTest extends SiteIdentityTestCase
     public function test_the_chart_edit_bodies_agreed_with_the_bot(): void
     {
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $fill = fn (array $b, array $ids) => json_decode(str_replace(array_map(fn ($k) => '"' . $k . '"', array_keys($ids)), array_values($ids),
             json_encode($b)), true);
 
@@ -277,7 +277,7 @@ class IdentityContractTest extends SiteIdentityTestCase
             $this->assertSame('', $again->getContent());
         }
         $etag = $this->api('GET', 'users', null, $ceo)->headers->get('ETag');
-        $this->person('likha', 'Marketing');
+        $this->person('likha', 'Marketing Staff 1');
         $this->api('GET', 'users', null, $ceo, ['headers' => ['If-None-Match' => $etag]])->assertOk();
     }
 
@@ -294,7 +294,7 @@ class IdentityContractTest extends SiteIdentityTestCase
     public function test_a_body_change_a_get_with_a_body_or_an_escaped_path_is_refused(): void
     {
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $this->assertError($this->api('PATCH', "users/{$m->id}", ['name' => 'A'], $ceo, ['sign_body' => '{"name":"B"}']), 401, 'unauthorized');
         $this->assertError($this->api('GET', 'users', '{}', $ceo), 401, 'unauthorized');
         $this->assertError($this->api('GET', 'users%2F1', null, $ceo), 401, 'unauthorized');

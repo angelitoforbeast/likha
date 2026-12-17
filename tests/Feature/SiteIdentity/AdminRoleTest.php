@@ -28,7 +28,7 @@ class AdminRoleTest extends SiteIdentityTestCase
     public function test_F_1_admin_is_a_sixth_role_in_the_list_the_picker_the_nav_matrix_and_spatie(): void
     {
         // Spec 385: the Owner above the CEO.
-        $this->assertSame(['Owner', 'CEO', 'Admin', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], AccountRoles::ALL);
+        $this->assertSame(['Owner', 'CEO', 'Admin', 'Marketing Manager', 'Marketing - OIC', 'Senior Marketing', 'Marketing Staff 1', 'Marketing Staff 2', 'Marketing Staff 3', 'Marketing Assistant - OIC', 'Marketing Assistant 1', 'Marketing Assistant 2', 'Marketing Assistant 3', 'Data Encoder - OIC', 'Senior Data Encoder', 'Data Encoder 2', 'Data Encoder', 'QA - OIC', 'Senior QA', 'QA'], AccountRoles::ALL);
         $this->assertSame('Admin', AccountRoles::canonical('  admin '));
         $this->assertContains('Admin', NavSettingsController::ROLES);
         $this->assertTrue(DB::table('roles')->where('name', 'Admin')->where('guard_name', 'web')->exists());
@@ -77,11 +77,11 @@ class AdminRoleTest extends SiteIdentityTestCase
     {
         $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
         $admin = $this->person('likha', 'Admin', 'admin@example.test');
-        $this->person('likha', 'Marketing', 'mine@example.test');
-        $other = $this->person('incepxion', 'Marketing', 'theirs@example.test');
+        $this->person('likha', 'Marketing Staff 1', 'mine@example.test');
+        $other = $this->person('incepxion', 'Marketing Staff 1', 'theirs@example.test');
 
         $this->actingAs($admin)->get('/accounts/create')->assertOk()->assertDontSee('value="CEO"', false);
-        $this->actingAs($admin)->post('/accounts', ['name' => 'New', 'email' => 'new@example.test', 'role' => 'Marketing',
+        $this->actingAs($admin)->post('/accounts', ['name' => 'New', 'email' => 'new@example.test', 'role' => 'Marketing Staff 1',
             'password' => 'new-pass-1', 'password_confirmation' => 'new-pass-1'])->assertSessionHasNoErrors();
         $this->assertSame('likha', \App\Support\Company::ofUser((int) DB::table('users')->where('email', 'new@example.test')->value('id')));
 
@@ -109,7 +109,7 @@ class AdminRoleTest extends SiteIdentityTestCase
         $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
         $ceo = $this->person('likha', 'CEO');
         $admin = $this->person('likha', 'Admin');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         DB::table('users')->where('id', $m->id)->update(['password_plain' => \Illuminate\Support\Facades\Crypt::encryptString('visible-plain-379')]);
         DB::table('users')->where('id', $ceo->id)->update(['password_plain' => 'old-plain-pass-379']);
 
@@ -138,7 +138,7 @@ class AdminRoleTest extends SiteIdentityTestCase
         $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
         $admin = $this->person('likha', 'Admin');
         $ceo = $this->person('likha', 'CEO');
-        $m = $this->person('likha', 'Marketing');
+        $m = $this->person('likha', 'Marketing Staff 1');
         $hash = DB::table('users')->where('id', $ceo->id)->value('password');
 
         $r = $this->actingAs($admin)->postJson("/owner/users/{$ceo->id}/password", ['password' => 'taken-over'])->assertForbidden();
@@ -155,7 +155,7 @@ class AdminRoleTest extends SiteIdentityTestCase
     public function test_marketing_oic_and_marketing_do_not_open_owner_users_or_org_chart(): void
     {
         $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
-        foreach (['Marketing - OIC', 'Marketing'] as $role) {
+        foreach (['Marketing - OIC', 'Marketing Staff 1'] as $role) {
             $u = $this->person('likha', $role);
             $this->actingAs($u)->get('/owner/users')->assertNotFound();
             $this->actingAs($u)->get('/org-chart')->assertNotFound();

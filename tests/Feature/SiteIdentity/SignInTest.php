@@ -14,7 +14,7 @@ class SignInTest extends SiteIdentityTestCase
 {
     public function test_A_1_an_active_likha_marketing_user_signs_in_and_gets_only_the_safe_fields(): void
     {
-        $u = $this->person('likha', 'Marketing', 'mara@example.test');
+        $u = $this->person('likha', 'Marketing Staff 1', 'mara@example.test');
         $this->allowIp('likha', '203.0.113.7');
 
         $r = $this->signIn('mara@example.test')->assertOk();
@@ -23,7 +23,7 @@ class SignInTest extends SiteIdentityTestCase
         $this->assertUserShape($j['user']);
         $this->assertSame($u->id, $j['user']['id']);
         $this->assertSame('likha', $j['user']['company']);
-        $this->assertSame('Marketing', $j['user']['role']);
+        $this->assertSame('Marketing Staff 1', $j['user']['role']);
         $this->assertTrue($j['user']['active']);
         $this->assertFalse($j['user']['google_linked']);
         $this->assertSame('2026-12-15T10:00:00+08:00', $j['user']['updated_at']);
@@ -78,7 +78,7 @@ class SignInTest extends SiteIdentityTestCase
 
     public function test_A_5_no_answer_error_or_log_line_holds_a_password_its_copy_its_hash_or_the_remember_token(): void
     {
-        $u = $this->person('likha', 'Marketing', 'mara@example.test');
+        $u = $this->person('likha', 'Marketing Staff 1', 'mara@example.test');
         DB::table('users')->where('id', $u->id)->update(['password_plain' => \Illuminate\Support\Facades\Crypt::encryptString(self::PASSWORD), 'remember_token' => 'rt-379-secret-token']);
         $this->allowIp('likha', '203.0.113.7');
         $logged = [];
@@ -178,7 +178,7 @@ class SignInTest extends SiteIdentityTestCase
 
     public function test_A_11_a_non_ceo_from_an_ip_not_allowed_for_their_company_is_refused_and_a_ceo_is_exempt(): void
     {
-        $this->person('likha', 'Marketing', 'mara@example.test');
+        $this->person('likha', 'Marketing Staff 1', 'mara@example.test');
         $this->person('likha', 'CEO', 'boss@example.test');
         $this->allowIp('likha', '203.0.113.7');
         $this->allowIp('incepxion', '203.0.113.99');

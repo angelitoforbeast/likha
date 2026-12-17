@@ -23,7 +23,7 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
 
     private const M     = 'ZX339';
     private const OIC   = 'Marketing - OIC';
-    private const TEAM  = [self::OIC, 'Marketing'];
+    private const TEAM  = [self::OIC, 'Marketing Staff 1'];
     private const RANGE = 'start_date=2026-11-25&end_date=' . self::END;
     private const SUMMARY   = '/owner/private/item-summary?' . self::RANGE;
     private const FOR_PAGE  = self::SUMMARY . '&for=owner_private';
@@ -111,12 +111,12 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
     /** @return array<string, array{0: string}> */
     public static function team(): array
     {
-        return [self::OIC => [self::OIC], 'Marketing' => ['Marketing']];
+        return [self::OIC => [self::OIC], 'Marketing Staff 1' => ['Marketing Staff 1']];
     }
 
     private static function other(string $role): string
     {
-        return $role === 'Marketing' ? self::OIC : 'Marketing';
+        return $role === 'Marketing Staff 1' ? self::OIC : 'Marketing Staff 1';
     }
 
     // ── S-339.2 See ──────────────────────────────────────────────────────
@@ -195,7 +195,7 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
             $this->tick(self::other($role));   // the other role's tick is not this role's
             $this->assertNoText($this->as($role)->get($url)->assertOk()->getContent(), "{$role} {$url}");
         }
-        foreach ([null, ['visible_by_role' => ['Marketing' => ['claude_action'], self::OIC => ['claude_action']]]] as $old) {
+        foreach ([null, ['visible_by_role' => ['Marketing Staff 1' => ['claude_action'], self::OIC => ['claude_action']]]] as $old) {
             DB::table('app_settings')->where('key', 'owner_private_cols')->delete();
             if ($old) DB::table('app_settings')->insert(['key' => 'owner_private_cols', 'value' => json_encode($old)]);
             foreach (self::TEAM as $role) {
@@ -299,7 +299,7 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
     public static function spellings(): array
     {
         return ['en dash' => ['Marketing – OIC', self::OIC], 'spaces and case' => ['  marketing  -  oic ', self::OIC], 'em dash' => ['MARKETING—OIC', self::OIC],
-            'Marketing' => [' MARKETING ', 'Marketing']];
+            'Marketing Staff 1' => [' MARKETING ', 'Marketing Staff 1']];
     }
 
     #[DataProvider('spellings')]
@@ -333,9 +333,9 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
 
             return json_decode($p->getOutput(), true, 512, JSON_THROW_ON_ERROR);
         };
-        $this->tick('Marketing');
+        $this->tick('Marketing Staff 1');
 
-        $ticked = $urls('Marketing');
+        $ticked = $urls('Marketing Staff 1');
         $this->assertCount(3, $ticked);   // the load, its poll after a 202, the Refresh button
         foreach ($ticked as $u) $this->assertStringContainsString('for=owner_private', $u);
         $this->assertStringContainsString('refresh=1', $ticked[2]);
@@ -359,8 +359,8 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
     public static function orders(): array
     {
         $out = [];
-        foreach ([['CEO', 'Marketing', self::OIC], ['CEO', self::OIC, 'Marketing'], ['Marketing', 'CEO', self::OIC],
-            ['Marketing', self::OIC, 'CEO'], [self::OIC, 'CEO', 'Marketing'], [self::OIC, 'Marketing', 'CEO']] as $o) $out[implode(', ', $o)] = [$o];
+        foreach ([['CEO', 'Marketing Staff 1', self::OIC], ['CEO', self::OIC, 'Marketing Staff 1'], ['Marketing Staff 1', 'CEO', self::OIC],
+            ['Marketing Staff 1', self::OIC, 'CEO'], [self::OIC, 'CEO', 'Marketing Staff 1'], [self::OIC, 'Marketing Staff 1', 'CEO']] as $o) $out[implode(', ', $o)] = [$o];
 
         return $out;
     }
@@ -387,9 +387,9 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
             }
         };
 
-        $this->tick('Marketing');
-        $check(['Marketing'], 'Marketing ticked');
-        $this->assertSame('hit', $this->as('Marketing')->getJson(self::FOR_PAGE)->json('_cache'));   // the heavy numbers came from the cache
+        $this->tick('Marketing Staff 1');
+        $check(['Marketing Staff 1'], 'Marketing ticked');
+        $this->assertSame('hit', $this->as('Marketing Staff 1')->getJson(self::FOR_PAGE)->json('_cache'));   // the heavy numbers came from the cache
         $this->tick(self::OIC);
         $check([self::OIC], 'OIC instead');
         $this->tick();
@@ -405,17 +405,17 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
 
     public function test_S_339_3_2_a_changed_note_and_an_untick_show_on_the_next_load(): void
     {
-        $this->tick('Marketing');
-        $this->assertStringContainsString('-action-alpha', $this->as('Marketing')->getJson(self::FOR_PAGE)->getContent());
+        $this->tick('Marketing Staff 1');
+        $this->assertStringContainsString('-action-alpha', $this->as('Marketing Staff 1')->getJson(self::FOR_PAGE)->getContent());
 
         $this->as('CEO')->postJson('/owner/private/claude-action', ['page_key' => 'pahina alpha', 'ts_date' => self::END,
             'action' => self::M . '-changed', 'reason' => self::M . '-reason'])->assertOk();
-        $row = $this->rows($this->as('Marketing')->getJson(self::FOR_PAGE))['pahina alpha'];
+        $row = $this->rows($this->as('Marketing Staff 1')->getJson(self::FOR_PAGE))['pahina alpha'];
         $this->assertSame([self::M . '-changed', null, null, null], [$row['claude_action'], $row['claude_reason'], $row['claude_at'], $row['claude_source']]);
 
         $this->tick();
-        $this->assertNoText($this->as('Marketing')->getJson(self::FOR_PAGE)->assertOk()->getContent(), 'unticked');
-        $this->assertStringNotContainsString('Claude Action', $this->page('Marketing', '/owner/private'));
+        $this->assertNoText($this->as('Marketing Staff 1')->getJson(self::FOR_PAGE)->assertOk()->getContent(), 'unticked');
+        $this->assertStringNotContainsString('Claude Action', $this->page('Marketing Staff 1', '/owner/private'));
     }
 
     public function test_S_339_3_3_a_setting_that_cannot_be_read_is_hidden_in_the_page_and_the_json(): void
@@ -424,7 +424,7 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
         foreach (self::TEAM as $role) $this->as($role)->getJson(self::FOR_PAGE)->assertOk();   // warm
         $good = DB::table('app_settings')->where('key', 'owner_private_cols')->value('value');
 
-        foreach (['{"visible_by_role":{"Marketing":["claude_action:ticked"]', 'null', '[]', '7', ''] as $bad) {
+        foreach (['{"visible_by_role":{"Marketing Staff 1":["claude_action:ticked"]', 'null', '[]', '7', ''] as $bad) {
             DB::table('app_settings')->where('key', 'owner_private_cols')->update(['value' => $bad]);
             foreach (self::TEAM as $role) {
                 $this->assertNoText($this->as($role)->getJson(self::FOR_PAGE)->assertOk()->getContent(), "{$role} {$bad}");
@@ -446,7 +446,7 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
             $this->assertSame($i + 1, $failed, 'the read was tried, and failed');
         }
         $failed = -1;
-        $this->assertStringContainsString('-action-alpha', $this->as('Marketing')->getJson(self::FOR_PAGE)->getContent());
+        $this->assertStringContainsString('-action-alpha', $this->as('Marketing Staff 1')->getJson(self::FOR_PAGE)->getContent());
     }
 
     /** @return array<string, array{0: array<string, list<string>>, 1: string}> the saved lists, and what the CEO does on the page before Save */
@@ -456,12 +456,12 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
         $reset = 's.resetDefaults();';
 
         return [
-            'Marketing has only Claude Action, unticked' => [['Marketing' => ['claude_action'], $oic => []], 's.toggleRoleVisible("claude_action","Marketing",false);'],
-            'OIC has only Claude Action, unticked'       => [['Marketing' => [], $oic => ['claude_action']], 's.toggleRoleVisible("claude_action","Marketing - OIC",false);'],
-            'both have only Claude Action, unticked'     => [['Marketing' => ['claude_action'], $oic => ['claude_action']], 'for(const r of s.roles)s.toggleRoleVisible("claude_action",r,false);'],
-            'Reset to defaults, one role'                => [['Marketing' => ['claude_action'], $oic => []], $reset],
-            'Reset to defaults, one role, other columns' => [['Marketing' => ['orders', 'action'], $oic => ['orders', 'action', 'claude_action']], $reset],
-            'Reset to defaults, both, other columns'     => [['Marketing' => ['orders', 'claude_action'], $oic => ['orders', 'action', 'claude_action']], $reset],
+            'Marketing has only Claude Action, unticked' => [['Marketing Staff 1' => ['claude_action'], $oic => []], 's.toggleRoleVisible("claude_action","Marketing Staff 1",false);'],
+            'OIC has only Claude Action, unticked'       => [['Marketing Staff 1' => [], $oic => ['claude_action']], 's.toggleRoleVisible("claude_action","Marketing - OIC",false);'],
+            'both have only Claude Action, unticked'     => [['Marketing Staff 1' => ['claude_action'], $oic => ['claude_action']], 'for(const r of s.roles)s.toggleRoleVisible("claude_action",r,false);'],
+            'Reset to defaults, one role'                => [['Marketing Staff 1' => ['claude_action'], $oic => []], $reset],
+            'Reset to defaults, one role, other columns' => [['Marketing Staff 1' => ['orders', 'action'], $oic => ['orders', 'action', 'claude_action']], $reset],
+            'Reset to defaults, both, other columns'     => [['Marketing Staff 1' => ['orders', 'claude_action'], $oic => ['orders', 'action', 'claude_action']], $reset],
         ];
     }
 
@@ -479,7 +479,7 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
         $answer = $this->as('CEO')->postSettingsForm($sent);
 
         $row = json_decode((string) DB::table('app_settings')->where('key', 'owner_private_cols')->value('value'), true);
-        $this->assertSame([self::OIC => [], 'Marketing' => []], $row['visible_by_role'], 'saved row');
+        $this->assertSame([self::OIC => [], 'Marketing Staff 1' => []], $row['visible_by_role'], 'saved row');
         $this->assertSame($row, $answer->json('config'), 'the answer says what was saved');
         foreach (self::TEAM as $role) {
             $this->assertNoText($this->as($role)->getJson(self::FOR_PAGE)->assertOk()->getContent(), "{$role} item-summary");
@@ -542,7 +542,7 @@ class ClaudeActionRolesTest extends SummaryDaysTestCase
         $this->assertStringContainsString($guard, $off);
         $this->assertStringNotContainsString('claude-text-start', $off);
 
-        $this->tick('Marketing');
+        $this->tick('Marketing Staff 1');
         $on = $this->page('CEO', $url);
         $hidden = $this->columns($on)[0];
         $this->assertNotContains('claude_action', $hidden);

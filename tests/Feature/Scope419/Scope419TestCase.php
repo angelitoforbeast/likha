@@ -39,7 +39,7 @@ abstract class Scope419TestCase extends SliceBTestCase
             foreach (['token', 'flow.shipping', 'field.message'] as $k) PageSetting::create(['page_name' => $page, 'provider' => 'botcake', 'key' => $k, 'value' => 'x', 'active' => true]);
         }
         BotcakeChat::forgetPageMap();
-        $this->staff = $this->userOf('incepxion', 'Marketing');
+        $this->staff = $this->userOf('incepxion', 'Marketing Staff 1');
         $this->oic = $this->userOf('incepxion', 'Marketing - OIC');
         $this->ceo = $this->userOf('incepxion', 'CEO');
         $this->teamA();
@@ -47,7 +47,7 @@ abstract class Scope419TestCase extends SliceBTestCase
         foreach (['/chatblast', '/chatblast/page-settings'] as $url) {
             $link = DB::table('nav_links')->where('route_url', $url)->value('id')
                 ?? DB::table('nav_links')->insertGetId(['key' => 'k419' . md5($url), 'label' => 'L419', 'route_url' => $url, 'sort_order' => 99, 'is_active' => true]);
-            foreach (['Marketing', 'Marketing - OIC'] as $role) {
+            foreach (['Marketing Staff 1', 'Marketing - OIC'] as $role) {
                 DB::table('nav_link_role_visibility')->updateOrInsert(['nav_link_id' => $link, 'role' => $role], ['is_visible' => true]);
             }
         }
@@ -63,7 +63,7 @@ abstract class Scope419TestCase extends SliceBTestCase
             ['id' => $box(3), 'title' => 'Team A', 'parent_id' => $box(1), 'user_id' => null],
             ['id' => $box(4), 'title' => 'Staff A', 'parent_id' => $box(3), 'user_id' => (int) $this->staff->id],
         ], 'org' => ['levels' => OrgChart::DEFAULT_LEVELS, 'team_level' => OrgChart::DEFAULT_TEAM_LEVEL,
-            'roles' => ['CEO' => 'ceo', 'Marketing' => 'staff', 'Marketing - OIC' => 'team-leader'],
+            'roles' => ['CEO' => 'ceo', 'Marketing Staff 1' => 'staff', 'Marketing - OIC' => 'team-leader'],
             'boxes' => [$box(3) => ['level' => 'team-leader', 'team' => ['name' => 'A', 'pages' => [self::I]]]], 'held' => []]];
         foreach (['company.incepxion.org_chart' => json_encode($chart), 'company.incepxion.org_chart_version' => '1', 'site_identity.enabled' => '1'] as $k => $v) {
             DB::table('app_settings')->updateOrInsert(['key' => $k], ['value' => $v]);
