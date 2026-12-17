@@ -16,6 +16,7 @@ use App\Services\SiteIdentity\People;
 use App\Services\SiteIdentity\SignInCheck;
 use App\Services\SiteIdentity\SiteMenu;
 use App\Support\AccountRoles;
+use App\Support\Company;
 use App\Support\PlatformAdmins;
 use App\Support\OrgChart\ChartEditor;
 use App\Support\OrgChart\ChartPeople;
@@ -24,6 +25,7 @@ use App\Support\OrgChart\OrgChartStore;
 use App\Support\OrgChart\TeamPages;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -379,6 +381,34 @@ class SiteIdentityController extends Controller
         }, signIn: true);
     }
 
+    /**
+     * Spec 425 POST signup/cancel (actor 0) {gmail, google_subject}: cancels the newest request of a Gmail the bot verified
+     * with Google, only while it waits and only for the Google account that sent it. {request}; 404 `not_found` when the
+     * Gmail has no request or the subject is not the request's; 409 `not_pending` once decided.
+     */
+    public function signupCancel(Request $request): Response
+    {
+        return $this->run($request, function (array $body) {
+            $gmail = GmailLinks::normalize($body['gmail'] ?? null);
+            $subject = $body['google_subject'] ?? null;
+            if ($gmail === null || !is_string($subject) || !preg_match('/\A[\x21-\x7E]{1,255}\z/', $subject)) {
+                throw IdentityError::invalid('Send gmail and google_subject, the verified Google account.');
+            }
+            // As the web cancel (30 a minute), counted per Gmail: every bot call comes from one address.
+            if (RateLimiter::tooManyAttempts('company-signup-cancel:' . sha1($gmail), 30)) throw new IdentityError('slow_down');
+            RateLimiter::hit('company-signup-cancel:' . sha1($gmail), 60);
+            $req = SignupRequests::latestFor($gmail);
+            if ($req === null || !hash_equals((string) ($req['subject'] ?? ''), $subject)) throw new IdentityError('not_found');
+            try {
+                $req = CompanySignup::cancel((int) $req['id']);
+            } catch (SignupRefused $e) {
+                throw new IdentityError($e->errorCode, $e->getMessage());
+            }
+
+            return ['request' => CompanySignup::shape($req)];
+        }, signIn: true);
+    }
+
     /** Spec 414 GET platform/companies (a platform admin; 404 for anyone else): {requests, companies, admins}. */
     public function platformCompanies(Request $request): Response
     {
@@ -450,7 +480,11 @@ class SiteIdentityController extends Controller
                 if ($actorId !== 0) throw new IdentityError('forbidden');
                 $data = $work($body);
             } else {
-                $data = $work($body, Actor::of($actorId));
+                $actor = Actor::of($actorId);
+                // Spec 425: the actor's company is the company of the work, so nothing reads another company's rows
+                // through Company::current() (no one is signed in on an identity call).
+                $data = config('site_identity.as_actor_company', true)
+                    ? Company::as($actor->company, fn () => $work($body, $actor)) : $work($body, $actor);
             }
 
             return $tagged ? IdentityResponse::tagged($request, $data) : IdentityResponse::json($data, $status);

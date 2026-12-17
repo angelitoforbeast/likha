@@ -117,6 +117,8 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         // Spec 414: a company sign-up from a Gmail the bot verified (actor 0), and the platform admins' approval.
         Route::post('/signup/company', 'signupCompany')->name('signup.company');
         Route::get('/signup/status', 'signupStatus')->name('signup.status');
+        // Spec 425: the bot's "Cancel request" for the Gmail it verified (actor 0).
+        Route::post('/signup/cancel', 'signupCancel')->name('signup.cancel');
         Route::get('/platform/companies', 'platformCompanies')->name('platform.companies');
         Route::post('/platform/companies/{id}/approve', 'platformApprove')->whereNumber('id')->name('platform.companies.approve');
         Route::post('/platform/companies/{id}/reject', 'platformReject')->whereNumber('id')->name('platform.companies.reject');
