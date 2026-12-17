@@ -520,7 +520,10 @@ class ChatbotController extends Controller
     public function column(Request $request)
     {
         $this->checkAccess();
-        $col = $this->fields->add($this->str($request, 'name', 100));
+        // Spec 424: what the column is used for (Orders, Appointments or Both); none = Both, as every column before.
+        $usedFor = $this->str($request, 'used_for', 20);
+        if ($usedFor !== '' && !isset(ChatbotFields::USED_FOR[$usedFor])) return response()->json(['error' => 'Used for: Orders, Appointments or Both.'], 422);
+        $col = $this->fields->add($this->str($request, 'name', 100), $usedFor === '' ? null : $usedFor);
         if ($col === null) return response()->json(['error' => 'Use letters or numbers (ACTIVE is taken); at most ' . ChatbotFields::MAX_ADDED . ' added columns.'], 422);
 
         return response()->json($col + ['kind' => ChatbotFields::kind($col['key'])]);

@@ -6,6 +6,7 @@ use App\Models\BookingService;
 use App\Models\BookingStaff;
 use App\Services\MetaAds\AdPages;
 use App\Support\Company;
+use App\Support\PageType;
 use App\Support\OrgChart\TeamPages;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -15,7 +16,8 @@ use Illuminate\Support\Facades\Schema;
  * page with no Facebook id works too: the company's page list (pages with a Facebook id), its pages with settings rows,
  * and the pages that already have services or staff. The page picker narrows them by the org chart's teams
  * (TeamPages::visibleTo, spec 389; null = every page). Spec 411 (org chart API and team pages) replaces that filter when
- * it lands: the one call to change is visibleTo() here.
+ * it lands: the one call to change is visibleTo() here. Spec 424: the picker and the flow API take Appointments pages
+ * only (PageType: the page's own type, else its company's).
  */
 class BookingPages
 {
@@ -43,10 +45,19 @@ class BookingPages
         return $out;
     }
 
-    /** @return array<string, string> the pages $userId may pick (their team's pages; every page for a CEO or Owner) */
-    public static function forUser(int $userId, string $co): array
+    /** @return array<string, string> page key => name of the company's Appointments pages (spec 424) */
+    public static function appointmentsOf(string $co): array
     {
         $all = self::ofCompany($co);
+        $types = PageType::ofPages(array_values($all), $co);
+
+        return array_filter($all, fn ($name) => ($types[$name] ?? null) === \App\Support\BusinessType::APPOINTMENTS);
+    }
+
+    /** @return array<string, string> the Appointments pages $userId may pick (their team's pages; every page for a CEO or Owner) */
+    public static function forUser(int $userId, string $co): array
+    {
+        $all = self::appointmentsOf($co);
         $visible = self::visibleTo($userId, $co);
         if ($visible === null) return $all;
         $keys = array_flip(array_map(fn ($n) => Company::pageKey($n), $visible));
@@ -76,6 +87,6 @@ class BookingPages
         if ($name === '' || mb_strlen($name) > 255 || str_starts_with(Company::pageKey($name), Company::ALL_PAGE)) return null;
         if (Company::ofPage($name) !== $co) return null;
 
-        return self::ofCompany($co)[Company::pageKey($name)] ?? null;
+        return self::appointmentsOf($co)[Company::pageKey($name)] ?? null;
     }
 }

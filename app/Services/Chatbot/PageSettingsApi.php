@@ -52,7 +52,7 @@ class PageSettingsApi
                 'page' => $this->withPage($params, fn (string $p) => [200, $this->screen->editor($p) + ['generate' => (bool) config('services.chatbot.generate', true)]]),
                 'values' => $this->withPage($params, fn (string $p) => [200, $this->screen->values($p)]),
                 'row' => $this->withPage($params, fn (string $p) => [200, $this->screen->row($p)]),
-                'save' => $this->withPage($params, fn (string $p) => $this->screen->save($p, $params['changes'] ?? [], $params['flow'] ?? null, (bool) ($params['force'] ?? false), array_key_exists('flow_was', $params) ? (string) ($params['flow_was'] ?? '') : null)),
+                'save' => $this->withPage($params, fn (string $p) => $this->screen->save($p, $params['changes'] ?? [], $params['flow'] ?? null, (bool) ($params['force'] ?? false), array_key_exists('flow_was', $params) ? (string) ($params['flow_was'] ?? '') : null, $params['page_type'] ?? null)),
                 'history' => $this->old('history', ['page_name' => $this->pageName($params), 'key' => self::str($params, 'key')]),
                 'preview' => $this->old('preview', ['page_name' => $this->pageName($params)]),
                 'changes' => $this->old('changes', array_intersect_key($params, array_flip(['page', 'field', 'user', 'from', 'to', 'p']))),
@@ -60,7 +60,7 @@ class PageSettingsApi
                 'active' => $this->old('active', ['page_name' => $this->pageName($params), 'on' => !empty($params['on']), 'confirm' => !empty($params['confirm'])], 'POST'),
                 'provider' => $this->old('provider', ['page_names' => $this->pageNames($params), 'provider' => self::str($params, 'provider'), 'confirm' => !empty($params['confirm'])], 'POST'),
                 'cells' => $this->old('cells', ['changes' => $params['changes'] ?? null, 'blanks_empty' => !empty($params['blanks_empty'])], 'POST'),
-                'column' => $this->old('column', ['name' => self::str($params, 'name', 100)], 'POST'),
+                'column' => $this->old('column', ['name' => self::str($params, 'name', 100), 'used_for' => self::str($params, 'used_for', 20)], 'POST'),
                 'ad-groups' => $this->adGroups($params),
                 'upload' => $this->withPage($params, fn (string $p) => $this->upload($p, $params)),
                 'generate' => $this->withPage($params, fn (string $p) => $this->generate($p, $params)),
@@ -143,11 +143,13 @@ class PageSettingsApi
     {
         if (!config('services.chatbot.generate', true)) return [403, ['error' => 'Generate is turned off.']];
         $form = is_array($params['form'] ?? null) ? $params['form'] : [];
-        if ($errors = PageGenerate::formErrors($form)) return [422, ['error' => 'Fill in the product first.', 'errors' => $errors]];
+        // Spec 424: the page's type decides the form (the product of an Orders page, the business of an Appointments page).
+        $type = \App\Support\PageType::of($page);
+        if ($errors = PageGenerate::formErrors($form, $type)) return [422, ['error' => $type === \App\Support\BusinessType::APPOINTMENTS ? 'Fill in the business first.' : 'Fill in the product first.', 'errors' => $errors]];
         $only = null;
         if (isset($params['only'])) {
             $plan = app(PageGenerate::class)->plan($page, null);
-            $known = array_merge($plan['texts'], $plan['images'], $plan['own_texts'], $plan['own_images'], ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'product_photos', 'selling_points', 'who_buys', 'promo']);
+            $known = array_merge($plan['texts'], $plan['images'], $plan['own_texts'], $plan['own_images'], ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'product_photos', 'selling_points', 'who_buys', 'promo', ...\App\Services\ChatbotFields::APPOINTMENT_INPUTS]);
             $only = is_array($params['only']) ? array_values(array_filter($params['only'], fn ($k) => is_string($k) && in_array($k, $known, true))) : [];
             if (!$only || count($only) > 60) return [422, ['error' => 'Pick a field that Generate writes.']];
         }

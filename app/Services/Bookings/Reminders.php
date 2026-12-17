@@ -33,7 +33,7 @@ class Reminders
     public function run(string $co): array
     {
         $out = ['sent' => 0, 'failed' => 0, 'skipped' => false];
-        if (!BusinessType::appointments($co)) return $out;
+        if (!\App\Support\PageType::companyHasAppointments($co)) return $out;
         $scoped = fn () => Company::scopeHost(Appointment::query(), 'host_scope', $co);
         $scoped()->where('reminder_status', 'sending')->where('updated_at', '<', now()->subMinutes(self::STUCK_MINUTES)->format('Y-m-d H:i:s'))
             ->update(['reminder_status' => 'failed', 'reminder_error' => 'The send did not finish; not sent again (one reminder per booking).', 'updated_at' => now()]);

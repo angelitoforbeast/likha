@@ -6,7 +6,9 @@ use App\Models\BotcakeChat;
 use App\Models\PageSetting;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\BusinessType;
 use App\Support\Company;
+use App\Support\PageType;
 use App\Support\OrgChart\OrgChartStore;
 use App\Support\OrgChart\TeamPages;
 use Illuminate\Support\Facades\Auth;
@@ -44,6 +46,20 @@ class PageSettingsScreen
         'main_flow' => 'Main flow', 'main_flow_2' => 'Main flow 2', 'fill_up_form' => 'Fill-up form', 'loop_3_form' => 'Loop 3 form',
         'comment_pm' => 'Comment PM', 'selling_points' => 'Selling points', 'who_buys' => 'Who buys', 'product_photos' => 'Product photos',
         'promo' => 'Promo', 'shop_details' => 'Shop details', 'product_name' => 'Product name',
+        'business_name' => 'Business name', 'business_services' => 'Services', 'business_location' => 'Location', 'business_hours' => 'Hours',
+    ];
+
+    /** Spec 424: the tabs of an Appointments page (the same groups, its own words). */
+    public const APPOINTMENT_GROUPS = ['product' => 'Services', 'after_order' => 'After booking'];
+
+    /** Spec 424: the hints of an Appointments page where they differ. */
+    private const APPOINTMENT_HINTS = [
+        'main_flow' => 'First reply to a new message: the services and a question that asks which one they want.',
+        'main_flow_2' => 'Asks for the booking details: name, mobile number, the service and the preferred date and time.',
+        'fill_up_form' => 'The booking form: name, mobile number, service, preferred date and time, notes.',
+        'loop_3_form' => 'Sent on the 3rd try if booking details are still missing.',
+        'picture' => 'Sent with the first message of the Main flow.',
+        'product_photos' => 'Up to 5 photos of the place or the services. Used by Generate and the AI replies.',
     ];
 
     private const HINTS = [
@@ -56,6 +72,10 @@ class PageSettingsScreen
         'selling_points' => 'One per line. Used by Generate and the AI replies.',
         'who_buys' => 'Who the product is for. Used by Generate.',
         'promo' => 'The promo running now. Used by Generate.',
+        'business_name' => 'The business as customers know it. Used by Generate.',
+        'business_services' => 'One per line: name - minutes - price. Used by Generate.',
+        'business_location' => 'The address or branch customers go to. Used by Generate.',
+        'business_hours' => 'The days and hours open. Used by Generate.',
         'main_flow' => 'First reply to a new message. Sent with the main image.',
         'main_flow_2' => 'Sent after the customer picks a quantity.',
         'fill_up_form' => 'Sent when the address is incomplete.',
@@ -111,18 +131,47 @@ class PageSettingsScreen
     {
         $out = [];
         $seen = [];
+        $map = $this->fields->usedForMap();
         foreach ($this->fields->columns() as $c) {
             $key = $c['key'];
             if ($key === 'flow' || PageSettings::isSystemKey(ChatbotFields::PROVIDER . '.' . $key)) continue;
-            $out[] = $this->field($key, $c['label']);
+            $out[] = $this->field($key, $c['label'], $map);
             $seen[$key] = true;
         }
-        foreach (self::EXTRA_KEYS as $key) if (!isset($seen[$key])) $out[] = $this->field($key, null);
+        foreach (self::EXTRA_KEYS as $key) if (!isset($seen[$key])) $out[] = $this->field($key, null, $map);
 
         return $out;
     }
 
-    private function field(string $key, ?string $own): array
+    /**
+     * Spec 424: the fields as a page of $type reads them: every field (used_for says which the editor shows), with the
+     * words of an Appointments page (After booking, the booking form). Orders: as fields().
+     */
+    public function typedFields(string $type): array
+    {
+        $out = $this->fields();
+        if ($type !== BusinessType::APPOINTMENTS) return $out;
+        foreach ($out as &$f) {
+            $k = $f['key'];
+            if (preg_match('/^after_order_img_(\d+)$/', $k, $m)) $f['label'] = 'After booking ' . $m[1] . ' image';
+            elseif (preg_match('/^after_order_(\d+)$/', $k, $m)) {
+                $f['label'] = 'After booking ' . $m[1] . ' text';
+                $f['hint'] = ['', 'Sent after the booking: the confirmation.', 'A reminder before the appointment.', 'A reminder on the day.', 'After the visit: thanks and a review.'][(int) $m[1]] ?? 'Sent after the booking.';
+            }
+            if (isset(self::APPOINTMENT_HINTS[$k])) $f['hint'] = self::APPOINTMENT_HINTS[$k];
+        }
+        unset($f);
+
+        return $out;
+    }
+
+    /** Spec 424: the tabs of a page of $type. */
+    public static function groups(string $type): array
+    {
+        return $type === BusinessType::APPOINTMENTS ? array_replace(self::GROUPS, self::APPOINTMENT_GROUPS) : self::GROUPS;
+    }
+
+    private function field(string $key, ?string $own, ?array $map = null): array
     {
         $group = self::group($key);
         $hint = self::HINTS[$key] ?? match ($group) {
@@ -136,7 +185,7 @@ class PageSettingsScreen
 
         return ['key' => $key, 'label' => self::label($key, $own), 'kind' => $kind, 'group' => $group, 'hint' => $hint,
             'max' => in_array($group, ['messages', 'followups', 'after_order', 'comments'], true) && $kind !== 'image' ? self::MESSAGE_LIMIT : ChatbotFields::MAX_VALUE,
-            'editable' => $key !== ShopDetails::KEY];
+            'editable' => $key !== ShopDetails::KEY, 'used_for' => $this->fields->usedFor($key, $map)];
     }
 
     /**
@@ -190,6 +239,7 @@ class PageSettingsScreen
         $problems = $this->problems();
         $teams = $this->teams();
 
+        $types = PageType::ofPages($pages);
         $out = [];
         foreach ($pages as $page) {
             $k = $this->settings->pageKey($page);
@@ -203,6 +253,8 @@ class PageSettingsScreen
                 'replies_via' => $via = $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::resolve($v['chatbot.' . Gateways::KEY] ?? null)) : 'Botcake',
                 // Spec 421b: the "Bot type" column, what answers for the page (the same value as Replies via).
                 'bot_type' => $via,
+                // Spec 424: Orders or Appointments.
+                'page_type' => $types[$page],
                 'flow' => $flow,
                 'status' => self::status($problems[$k] ?? [], $flow),
                 'product' => self::product($v['chatbot.product_name'] ?? '', $v['chatbot.price'] ?? '', $v['chatbot.item_name_in_jnt_dashboard'] ?? ''),
@@ -220,12 +272,12 @@ class PageSettingsScreen
 
         return ['pages' => self::filterPages($out, $filters), 'total' => count($out), 'filters' => $filters, 'facets' => $facets, 'teams' => $teamNames, 'levels' => array_keys(ProblemsPanel::LEVELS),
             'row_columns' => $this->rowColumns(), 'providers' => ['botcake' => 'Botcake'] + (ChatbotProvider::gatewayReady() ? ['gateway' => 'Forbeast gateway'] : []),
-            'can_set_up' => $this->canSetUp()];
+            'can_set_up' => $this->canSetUp(), 'page_types' => PageType::TYPES];
     }
 
     /** Spec 421b: the column filters a list call may carry (f_<name>), lists comma-joined with each item URL-encoded. */
     public const FILTER_LISTS = ['type', 'flow', 'team'];
-    public const FILTER_ONE = ['active', 'status', 'product', 'today_min', 'today_max', 'by', 'since'];
+    public const FILTER_ONE = ['active', 'page_type', 'status', 'product', 'today_min', 'today_max', 'by', 'since'];
     public const NONE = '(none)';
 
     /** The column filters of a list call, cleaned: unknown names, empty and malformed values left out. @return array<string, mixed> */
@@ -243,13 +295,14 @@ class PageSettingsScreen
             $v = mb_substr(trim($raw), 0, 200);
             $ok = match ($name) {
                 'active' => in_array($v, ['on', 'off'], true),
+                'page_type' => isset(PageType::TYPES[$v]),
                 'today_min', 'today_max' => ctype_digit($v),
                 'since' => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $v),
                 default => true,
             };
             if ($ok) $out[$name] = $v;
         }
-        $order = array_flip(['active', 'type', 'flow', 'status', 'product', 'team', 'today_min', 'today_max', 'by', 'since']);
+        $order = array_flip(['active', 'page_type', 'type', 'flow', 'status', 'product', 'team', 'today_min', 'today_max', 'by', 'since']);
         uksort($out, fn ($a, $b) => $order[$a] <=> $order[$b]);
 
         return $out;
@@ -281,6 +334,7 @@ class PageSettingsScreen
         return array_values(array_filter($rows, function (array $r) use ($f, $in, $low) {
             if (isset($f['active']) && ($f['active'] === 'on') !== (bool) $r['active']) return false;
             if (isset($f['type']) && !$in($r['bot_type'] ?? null, $f['type'])) return false;
+            if (isset($f['page_type']) && ($r['page_type'] ?? 'orders') !== $f['page_type']) return false;
             if (isset($f['flow']) && !$in($r['flow'] ?? null, $f['flow'])) return false;
             if (isset($f['team']) && !$in($r['team'] ?? null, $f['team'])) return false;
             if (isset($f['status'])) {
@@ -479,8 +533,9 @@ class PageSettingsScreen
     {
         $values = $this->settings->all($page, ChatbotFields::PROVIDER);
         $secret = $this->secretKeys($page);
+        $type = PageType::of($page);
         $fields = [];
-        foreach ($this->fields() as $f) {
+        foreach ($this->typedFields($type) as $f) {
             $isSecret = isset($secret[$f['key']]);
             $fields[] = $f + ['value' => $isSecret ? '' : (string) ($values[$f['key']] ?? ''), 'secret' => $isSecret]
                 + ($isSecret ? ['editable' => false] : []);
@@ -513,15 +568,34 @@ class PageSettingsScreen
                 'ai' => $this->safely(fn () => app(ChatbotAiSettings::class)->row($page), null),
                 'reply_mode' => $this->safely(fn () => app(AdGroups::class)->adBased($page), false) ? AdGroups::MODE_AD : 'page',
                 'can_set_up' => $canSetUp,
+                // Spec 424: the page's type, and its booking services (Generate's services of an Appointments page).
+                'page_type' => $type,
+                'booking_services' => $type === BusinessType::APPOINTMENTS ? $this->safely(fn () => $this->bookingServices($page), []) : [],
             ],
             'fields' => $fields,
-            'groups' => self::GROUPS,
+            'groups' => self::groups($type),
+            'page_types' => PageType::TYPES,
             'flows' => $flowNames->values()->all(),
             'providers' => ['botcake' => 'Botcake'] + (ChatbotProvider::gatewayReady() ? ['gateway' => 'Forbeast gateway'] : []),
             'row_columns' => $this->rowColumns(),
             'pages' => $others,
             'followup_timing' => (object) $this->followupTiming($page),
         ];
+    }
+
+    /** Spec 424: the page's active booking services, as Generate fills them in. @return array<int, array{name: string, minutes: int, price: string}> */
+    private function bookingServices(string $page): array
+    {
+        if (!Schema::hasTable('booking_services')) return [];
+        $co = Company::ofPage($page) ?? Company::current();
+        $out = [];
+        foreach (app(\App\Services\Bookings\BookingSetup::class)->services($co, $page) as $s) {
+            if (!$s->active) continue;
+            $price = $s->price === null ? '' : (fmod((float) $s->price, 1.0) === 0.0 ? (string) (int) $s->price : (string) $s->price);
+            $out[] = ['name' => (string) $s->name, 'minutes' => (int) $s->duration_min, 'price' => $price];
+        }
+
+        return $out;
     }
 
     /**
@@ -630,7 +704,7 @@ class PageSettingsScreen
      * none. Every write is PageSettings::set or deactivate with the person's id, so History has every version.
      * @return array{0: int, 1: array<string, mixed>}
      */
-    public function save(string $page, mixed $changes, mixed $flow, bool $force, mixed $flowWas = null): array
+    public function save(string $page, mixed $changes, mixed $flow, bool $force, mixed $flowWas = null, mixed $pageType = null): array
     {
         if (!is_array($changes) || array_is_list($changes) && $changes !== []) return [422, ['error' => 'The changes could not be read. Reload the page.']];
         if (count($changes) > self::MAX_CHANGES) return [422, ['error' => 'At most ' . self::MAX_CHANGES . ' fields per save.']];
@@ -673,6 +747,13 @@ class PageSettingsScreen
                 $conflicts[] = ['key' => 'flow', 'label' => 'Flow', 'current' => $hadName];
             }
         }
+        // Spec 424: the page's type from Overview (Orders or Appointments), saved with the rest.
+        $typeTo = null;
+        if ($pageType !== null) {
+            $typeTo = is_string($pageType) ? mb_strtolower(trim($pageType)) : '';
+            if (!isset(PageType::TYPES[$typeTo])) $errors['page_type'] = 'Pick Orders or Appointments.';
+            elseif ($typeTo === PageType::of($page)) $typeTo = null;
+        }
         if ($errors) {
             return [422, ['error' => count($errors) . (count($errors) === 1 ? ' field' : ' fields') . ' cannot be saved, so nothing was saved.',
                 'errors' => array_map(fn ($k, $e) => ['key' => (string) $k, 'label' => $byKey[$k]['label'] ?? (string) $k, 'error' => $e], array_keys($errors), $errors)]];
@@ -684,7 +765,11 @@ class PageSettingsScreen
 
         $saved = 0;
         // Amendment 421-4: the fields and the flow in one transaction, all or nothing.
-        DB::transaction(function () use ($page, $todo, &$saved, $flowName, $current) {
+        DB::transaction(function () use ($page, $todo, &$saved, $flowName, $current, $typeTo) {
+            if ($typeTo !== null) {
+                $this->settings->set($page, ChatbotFields::PROVIDER, PageType::KEY, $typeTo, false, Auth::id());
+                $saved++;
+            }
             foreach ($todo as $key => $value) {
                 if ($value === '') {
                     $actives = $this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->where('key', $key)->where('active', true)->get();
@@ -704,6 +789,7 @@ class PageSettingsScreen
         });
         PageSettings::forget($page);
         if ($saved) Cache::forget(ChatbotFields::LABELS_CACHE);
+        if ($typeTo !== null) BusinessType::syncNav();
 
         return [200, ['saved' => $saved, 'editor' => $this->editor($page)]];
     }

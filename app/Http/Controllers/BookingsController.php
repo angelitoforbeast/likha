@@ -51,7 +51,8 @@ class BookingsController extends Controller
     {
         [$uid, $role, $co] = $this->who();
         if (!BookingDesk::canSetup($role)) abort(404);
-        $appointments = BusinessType::appointments($co);
+        // Spec 424: the calendar and setup are for the company's Appointments pages (an Orders company with one counts).
+        $appointments = \App\Support\PageType::companyHasAppointments($co);
         $pages = $appointments ? $this->desk->pages($uid, $co) : [];
         $page = $this->initialPage($request, $pages);
 
