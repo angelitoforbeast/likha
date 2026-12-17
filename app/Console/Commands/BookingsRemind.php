@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 /**
  * Spec 412: send the due Messenger reminders of the bookings of every active Appointments company (Reminders). Scheduled
- * every 5 minutes, one run at a time.
+ * every minute (amendment 412-3), one run at a time.
  */
 class BookingsRemind extends Command
 {

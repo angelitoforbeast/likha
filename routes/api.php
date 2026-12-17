@@ -122,12 +122,6 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
 Route::any('/gateway/site/writes/{action}', [\App\Http\Controllers\SiteWriteController::class, 'handle'])
     ->where('action', '[a-z0-9][a-z0-9-]{0,63}')->middleware(\App\Http\Middleware\SiteWriteGuard::class)->name('site-write');
 
-// Spec 412: the booking API of the chatbot flow's table steps (internal API sources): the company's booking key
-// (X-Booking-Key), the page one of that company's, limited per page (BookingFlowApiController).
-Route::get('/bookings/flow/open-times', [\App\Http\Controllers\BookingFlowApiController::class, 'openTimes'])->name('bookings.flow.open-times');
-Route::post('/bookings/flow/book', [\App\Http\Controllers\BookingFlowApiController::class, 'book'])->name('bookings.flow.book');
-Route::match(['post', 'put', 'patch'], '/bookings/flow/change', [\App\Http\Controllers\BookingFlowApiController::class, 'change'])->name('bookings.flow.change');
-
 // Spec 412: the bookings of the identity API for the bot (spec 106 on the bot): the same signing and guard as the identity
 // routes, the actor's company and rights (BookingDesk).
 Route::prefix('/gateway/site/identity/bookings')->middleware(\App\Http\Middleware\SiteIdentityGuard::class)

@@ -7,14 +7,12 @@ use App\Support\Company;
 
 /**
  * Spec 412: the booking settings of a page, rows of the existing per-page store (page_settings, provider `booking`; the
- * Page | Key | Value precedent, so every change keeps a history row). A missing row is its default. The flow API key is
- * one per company: a secret row of the company's "all pages" page (Company::allPage()), because a table source serves
- * every page of the company.
+ * Page | Key | Value precedent, so every change keeps a history row). A missing row is its default. Amendment 412-3: there is
+ * no booking API key (the flow's booking steps read and write the booking tables directly).
  */
 class BookingSettings
 {
     public const PROVIDER = 'booking';
-    public const KEY_ROW = 'api_key';
     public const DEFAULTS = [
         'slot_step' => 15,
         'horizon_days' => 30,
@@ -117,36 +115,6 @@ class BookingSettings
             if (array_key_exists($k, $in)) $rows[$k] = filter_var($in[$k], FILTER_VALIDATE_BOOLEAN) ? 'on' : 'off';
         }
         return [$rows, $errors];
-    }
-
-    // ---- the company's flow API key ----
-
-    public function apiKey(string $co): string
-    {
-        return trim((string) Company::as($co, fn () => $this->settings->get(Company::allPage($co), self::PROVIDER, self::KEY_ROW)));
-    }
-
-    /** A new random key for the company (the old one stops working). @return string the new key (shown once) */
-    public function newApiKey(string $co, ?int $userId): string
-    {
-        $key = 'bk_' . bin2hex(random_bytes(24));
-        Company::as($co, fn () => $this->settings->set(Company::allPage($co), self::PROVIDER, self::KEY_ROW, $key, true, $userId, true));
-
-        return $key;
-    }
-
-    /** The company whose key this is (compared in constant time with every company's), or null. */
-    public function companyOfKey(#[\SensitiveParameter] string $key): ?string
-    {
-        $key = trim($key);
-        if ($key === '' || strlen($key) > 200) return null;
-        $found = null;
-        foreach (Company::several() ? Company::active() : [Company::default()] as $co) {
-            $own = $this->apiKey($co);
-            if ($own !== '' && hash_equals($own, $key)) $found ??= $co;
-        }
-
-        return $found;
     }
 
     /** The reminder text with the booking's values put in (each once, as plain text). */

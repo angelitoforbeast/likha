@@ -53,7 +53,7 @@
     #minimap { position: absolute; right: 8px; bottom: 8px; width: 180px; height: 120px; background: rgb(255 255 255 / .92); border: 1px solid #cbd5e1; border-radius: 8px; cursor: pointer; touch-action: none; }
     @media (max-width: 640px) { #minimap { width: 120px; height: 80px; } }
     .t-start .nd-h { background: #ecfdf5; } .t-condition .nd-h { background: #fef3c7; } .t-condition_set .nd-h { background: #fef3c7; } .t-send .nd-h { background: #eff6ff; }
-    .t-set .nd-h { background: #f5f3ff; } .t-ai .nd-h { background: #fdf2f8; } .t-clear_ai .nd-h { background: #fff1f2; } .t-sheet .nd-h { background: #f0fdf4; } .t-encode_order .nd-h { background: #ecfeff; } .t-upload_macro .nd-h { background: #ecfeff; } .t-encode_macro .nd-h { background: #cffafe; } .t-webhook .nd-h { background: #fef9c3; } .t-get_row .nd-h, .t-insert_row .nd-h, .t-update_row .nd-h, .t-upsert_row .nd-h { background: #e0f2fe; } .t-end .nd-h { background: #f1f5f9; }
+    .t-set .nd-h { background: #f5f3ff; } .t-ai .nd-h { background: #fdf2f8; } .t-clear_ai .nd-h { background: #fff1f2; } .t-sheet .nd-h { background: #f0fdf4; } .t-encode_order .nd-h { background: #ecfeff; } .t-upload_macro .nd-h { background: #ecfeff; } .t-encode_macro .nd-h { background: #cffafe; } .t-webhook .nd-h { background: #fef9c3; } .t-get_row .nd-h, .t-insert_row .nd-h, .t-update_row .nd-h, .t-upsert_row .nd-h { background: #e0f2fe; } .t-booking_open_times .nd-h, .t-booking_book .nd-h, .t-booking_change .nd-h { background: #dcfce7; } .t-end .nd-h { background: #f1f5f9; }
 </style>
 @endpush
 
@@ -120,6 +120,10 @@
         <button type="button" class="cb-btn cb-btn-sm" data-add="insert_row" title="Adds one row to a source.">Insert row</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="update_row" title="Changes the chosen cells of one row found by a column.">Update row</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="upsert_row" title="Updates the row found by a key column, or adds it when there is none.">Upsert</button>
+        {{-- Amendment 412-3: the booking steps, shown for an Appointments company (booking_steps.on). --}}
+        <button type="button" class="cb-btn cb-btn-sm hidden" data-add="booking_open_times" data-booking-add title="Reads the open times of a day for a service from this site's bookings: open, none or failed.">Booking: open times</button>
+        <button type="button" class="cb-btn cb-btn-sm hidden" data-add="booking_book" data-booking-add title="Books a time for this customer: booked, taken or failed.">Booking: book</button>
+        <button type="button" class="cb-btn cb-btn-sm hidden" data-add="booking_change" data-booking-add title="Reschedules, cancels or confirms this customer's booking: changed, taken, not found or failed.">Booking: change</button>
         {{-- Walang button para sa lumang Encode order (encode_order): tumatakbo at nae-edit pa sa mga naka-save na flow, pero hindi na idinadagdag. --}}
         <button type="button" class="cb-btn cb-btn-sm" data-add="sequence">Sequence</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="end">End</button>
@@ -209,9 +213,13 @@
     const cv = $('cv'), world = $('world'), svg = $('wires');
     const W = 220, NS = 'http://www.w3.org/2000/svg';
     const OPEN = String.fromCharCode(123, 123), CLOSE = String.fromCharCode(125, 125); // hindi isinusulat nang buo: may sariling echo ang Blade
-    const LABEL = {start: 'Start', condition: 'Condition', condition_set: 'Condition + Set field', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', get_row: 'Get row', insert_row: 'Insert row', update_row: 'Update row', upsert_row: 'Upsert', sequence: 'Sequence', end: 'End'};
-    const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', set: 'field set', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)', found: 'found', not_found: 'not found'};
+    const LABEL = {start: 'Start', condition: 'Condition', condition_set: 'Condition + Set field', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', get_row: 'Get row', insert_row: 'Insert row', update_row: 'Update row', upsert_row: 'Upsert', sequence: 'Sequence', end: 'End',
+        booking_open_times: 'Booking: open times', booking_book: 'Booking: book', booking_change: 'Booking: change'};
+    const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', set: 'field set', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)', found: 'found', not_found: 'not found',
+        open: 'open times', none: 'no open times', booked: 'booked', taken: 'time taken', changed: 'changed'};
     let graph = {nodes: [], edges: []}, variables = [], variableGroups = [], rules = {}, sequences = [], webhooks = [], tableSources = [];
+    // Amendment 412-3: the booking steps as the server describes them (BookingSteps::forEditor): inputs, outputs, exits.
+    let bookingSteps = {on: false, types: {}, find: {}, actions: {}, fields: []};
     let view = {x: 40, y: 40, z: 1}, selWire = null, saveTimer = null, lastField = null;
     // Ang draft: version (para sa check ng dalawang nag-e-edit), kalagayan, at kung may lokal na pagbabagong hindi pa naise-save.
     let version = 0, state = 'published', pages = [], dirty = false, conflict = false, leaving = false, pending = Promise.resolve();
@@ -243,6 +251,9 @@
             case 'encode_macro': return ['next', ...(c.wait_result ? ['timeout'] : []), 'failed'];
             case 'get_row': return ['found', 'not_found', 'failed'];
             case 'insert_row': case 'update_row': case 'upsert_row': return ['next', 'failed'];
+            case 'booking_open_times': return ['open', 'none', 'failed'];
+            case 'booking_book': return ['booked', 'taken', 'failed'];
+            case 'booking_change': return ['changed', 'taken', 'not_found', 'failed'];
             default: return [];
         }
     }
@@ -278,6 +289,7 @@
                 return c.destination ? (d ? 'Posts the order to ' + d.name + ' (' + d.format + ')' : 'Posts to a deleted destination') : 'Pick a destination';
             }
             case 'get_row': case 'insert_row': case 'update_row': case 'upsert_row': return tableSummary(n.type, c);
+            case 'booking_open_times': case 'booking_book': case 'booking_change': return bookingSummary(n.type, c);
             case 'condition': return (c.rows || []).length ? '' : 'Add rows to check';
             case 'condition_set': return ChatbotButtons.rowSummary(c.rows);
             default: return '';
@@ -603,7 +615,7 @@
     document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
         const next = 1 + Math.max(0, ...graph.nodes.map(n => parseInt(n.id.slice(1), 10) || 0));
         const r = cv.getBoundingClientRect(), c = toWorld(r.left + r.width / 2, r.top + r.height / 3);
-        const n = {id: 'n' + next, type: b.dataset.add, x: Math.round(c.x - W / 2), y: Math.round(c.y), config: JSON.parse(JSON.stringify(DEFAULTS[b.dataset.add]))};
+        const n = {id: 'n' + next, type: b.dataset.add, x: Math.round(c.x - W / 2), y: Math.round(c.y), config: b.dataset.add.startsWith('booking_') ? bookingDefaults(b.dataset.add) : JSON.parse(JSON.stringify(DEFAULTS[b.dataset.add]))};
         if (n.type === 'encode_order' || n.type === 'upload_macro') prefillEncode(n.config);
         if (n.type === 'condition_set') n.config.rows.forEach(r => r.id = ChatbotButtons.newId());
         graph.nodes.push(n); render(); changed(); openForm(n);
@@ -855,6 +867,7 @@
         if (n.type === 'encode_macro') encodeMacroForm(c, body);
         if (n.type === 'webhook') webhookForm(c, body);
         if (['get_row', 'insert_row', 'update_row', 'upsert_row'].includes(n.type)) tableForm(n, c, body);
+        if (n.type.startsWith('booking_')) bookingForm(n, c, body);
         if (n.type === 'sequence') {
             const pick = el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'});
             const fill = () => {
@@ -1098,6 +1111,66 @@
             opts.map(([id, t]) => el('option', {value: id, text: t, selected: id === (c.destination || '')}))), v => c.destination = v)));
         body.append(el('p', {class: 'text-xs text-slate-500', text: 'next: posted, or nothing to post (no order row, or posted before). failed: the post failed or was refused, or the destination was deleted. TeleSMS posts through the same send as the automatic TeleSMS calls, so an order is called once whichever comes first; on a page whose telesms.order_calls is off only this step posts it. Place it after Encode order with "Wait for the result" to post the encoded address. The Test tab never posts: it shows the order and the fields it would send.'}));
         body.append(el('p', {class: 'text-xs text-slate-500', text: 'Destinations (link, key, format) are added on Chatbot → Page settings → Webhooks, by the CEO.'}));
+    }
+    // ---- Booking steps (amendment 412-3): every input, every output and every exit, as BookingSteps describes them ----
+    function bookingDefaults(type) {
+        const t = bookingSteps.types[type] || {inputs: [], outputs: []}, c = {inputs: {}, outputs: {}};
+        t.inputs.forEach(i => c.inputs[i.key] = i.default);
+        t.outputs.forEach(o => c.outputs[o.key] = o.default);
+        if (type === 'booking_book') c.fields = bookingSteps.fields.map(f => ({key: f.key, value: OPEN + 'booking_' + f.key + CLOSE}));
+        if (type === 'booking_change') { c.find = 'next'; c.action = 'reschedule'; }
+        return c;
+    }
+    function bookingSummary(type, c) {
+        const t = bookingSteps.types[type];
+        if (!t) return '';
+        const ins = c.inputs || {}, outs = c.outputs || {};
+        const head = type === 'booking_change' ? (bookingSteps.actions[c.action] || c.action || '').split(' (')[0] + ' · ' + (c.find === 'id' ? 'by booking number' : 'next booking') + '\n' : '';
+        const lines = t.inputs.filter(i => (ins[i.key] || '').trim() !== '').map(i => i.label + ': ' + ins[i.key]);
+        const saved = t.outputs.filter(o => (outs[o.key] || '') !== '').map(o => o.key + ' → ' + outs[o.key].toUpperCase());
+        return head + lines.join('\n') + (saved.length ? '\nsaves ' + saved.join(', ') : '');
+    }
+    function bookingForm(n, c, body) {
+        const t = bookingSteps.types[n.type];
+        if (!t) { body.append(el('p', {class: 'text-red-700', text: 'Reload the page to edit this step.'})); return; }
+        c.inputs = c.inputs || {}; c.outputs = c.outputs || {};
+        t.inputs.forEach(i => { if (!(i.key in c.inputs)) c.inputs[i.key] = i.default; });
+        t.outputs.forEach(o => { if (!(o.key in c.outputs)) c.outputs[o.key] = o.default; });
+        const head = text => el('div', {class: 'border-t border-slate-200 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-600', text});
+        const sel = (opts, value) => el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'}, Object.entries(opts).map(([k, v]) => el('option', {value: k, text: v, selected: k === value})));
+        body.append(el('p', {class: 'rounded-md bg-green-50 px-2 py-1 text-xs text-green-900', text: t.help + ' It reads and writes the bookings of this site directly (no API).'}));
+        if (!bookingSteps.on) body.append(el('p', {class: 'rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900', role: 'alert', text: 'Your company is not an Appointments company: this step goes to "failed". Set the business type on Bookings setup.'}));
+        if (n.type === 'booking_change') {
+            c.find = c.find || 'next'; c.action = c.action || 'reschedule';
+            body.append(el('div', {class: 'grid gap-2 sm:grid-cols-2'}, [
+                label('Which booking', bind(sel(bookingSteps.find, c.find), v => c.find = v)),
+                label('Do', bind(sel(bookingSteps.actions, c.action), v => c.action = v)),
+            ]));
+        }
+        body.append(head('Inputs'));
+        body.append(el('div', {class: 'space-y-1 rounded-md bg-slate-50 px-2 py-1'}, t.fixed.map(f => el('div', {class: 'flex flex-wrap gap-x-2 text-xs'}, [
+            el('span', {class: 'font-medium text-slate-700', text: f.label}), el('span', {class: 'text-slate-500', text: f.value + ' (set by the chat)'})]))));
+        body.append(el('div', {class: 'grid gap-2 sm:grid-cols-2'}, t.inputs.map(i => el('div', {class: 'min-w-0'}, [
+            label(i.label + (i.required ? ' (required)' : ' (optional)'), bind(input({list: listId, maxlength: 2000, 'data-input': i.key, placeholder: i.default || ''}, c.inputs[i.key]), v => c.inputs[i.key] = v)),
+            el('p', {class: 'mt-0.5 text-xs text-slate-500', text: i.help + (i.default ? ' Default: ' + i.default : '')}),
+        ]))));
+        if (n.type === 'booking_book') {
+            const keys = 'booking-field-keys';
+            const make = r => el('div', {class: 'grid gap-2 sm:grid-cols-2'}, [
+                label('Custom field key (Bookings setup)', bind(input({list: keys, maxlength: 40, placeholder: 'e.g. preferred_branch'}, r.key), v => r.key = v.trim().toLowerCase())),
+                label('Value (variables allowed)', bind(input({list: listId, maxlength: 2000}, r.value), v => r.value = v)),
+            ]);
+            make.blank = () => ({key: '', value: ''});
+            const known = bookingSteps.fields.map(f => f.key + ' (' + f.label + ')').join(', ');
+            body.append(el('datalist', {id: keys}, bookingSteps.fields.map(f => el('option', {value: f.key, text: f.label}))),
+                el('p', {class: 'text-xs text-slate-500', text: 'Custom fields the service asks (optional input rows; a required one left empty goes to "failed"). ' + (known ? 'Your services ask: ' + known + '.' : 'Your services ask none yet.')}),
+                rowsEditor(c.fields = c.fields || [], make, 20, '+ Custom field'));
+        }
+        body.append(head('Outputs'), el('p', {class: 'text-xs text-slate-500', text: 'Each output is saved into the customer field named here, to use later as a variable (e.g. ' + OPEN + 'booking_times' + CLOSE + '). Empty = not saved.'}));
+        body.append(el('div', {class: 'grid gap-2 sm:grid-cols-2'}, t.outputs.map(o => label(o.label + ' · ' + o.key,
+            bind(input({list: listId, maxlength: 100, 'data-output': o.key, placeholder: 'not saved'}, c.outputs[o.key]), v => c.outputs[o.key] = v)))));
+        body.append(head('Exits'), el('ul', {class: 'space-y-1 text-xs text-slate-600'}, t.ports.map(p => el('li', {}, [el('span', {class: 'font-semibold', text: (PORT_LABEL[p.port] || p.port) + ': '}), p.help]))));
+        body.append(el('p', {class: 'text-xs text-slate-500', text: 'In Test it really reads the open times; book and change save nothing (they are tried and undone) and show the exit and the outputs they would give.'}));
     }
     // ---- Table steps (spec 355): ang source lang ang pinipili (ang link, key at sheet ay nasa Table steps, CEO); ang mga column ay ang pinapayagan lang ----
     const TABLE_HELP = {
@@ -1364,6 +1437,8 @@
 
     fetch(ed.dataset.graphUrl, {headers: {'Accept': 'application/json'}}).then(r => r.json()).then(data => {
         graph = data.graph; variables = data.variables || []; variableGroups = data.variable_groups || []; rules = data.rules || {}; sequences = data.sequences || []; webhooks = data.webhooks || []; tableSources = data.table_sources || [];
+        bookingSteps = data.booking_steps || bookingSteps;
+        document.querySelectorAll('[data-booking-add]').forEach(b => b.classList.toggle('hidden', !bookingSteps.on));
         graph.nodes.forEach(n => n.config = n.config && !Array.isArray(n.config) ? n.config : {});
         // Ang button na walang id (naka-save bago ang mga exit ng tap) ay binibigyan dito; naiimbak sa susunod na save.
         ChatbotButtons.withIds(graph);

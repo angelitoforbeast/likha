@@ -44,6 +44,9 @@ class BookingScreensTest extends BookingTestCase
     public function test_who_opens_the_screens(): void
     {
         $staff = $this->person('likha', 'Marketing');
+        // Amendment 412-3 (a): on for staff out of the box; the CEO can remove it per role.
+        $this->actingAs($staff)->get('/bookings')->assertOk();
+        $this->navDenies('Marketing');
         $this->actingAs($staff)->get('/bookings')->assertForbidden();
         $this->navAllows('Marketing');
         $this->actingAs($staff)->get('/bookings')->assertOk();
@@ -68,7 +71,9 @@ class BookingScreensTest extends BookingTestCase
         $keys = fn ($u, $role) => Company::as(Company::ofUser($u), fn () => NavMenu::links($role, (int) $u->id)->pluck('key')->all());
 
         $this->assertContains('bookings', $keys($ceo, 'CEO'));
-        $this->assertNotContains('bookings', $keys($staff, 'Marketing'), 'hidden until the CEO turns it on');
+        $this->assertContains('bookings', $keys($staff, 'Marketing'), 'amendment 412-3 (a): on for staff out of the box');
+        $this->navDenies('Marketing');
+        $this->assertNotContains('bookings', $keys($staff, 'Marketing'), 'the CEO removed it for the role');
         $this->navAllows('Marketing');
         $this->assertContains('bookings', $keys($staff, 'Marketing'));
 

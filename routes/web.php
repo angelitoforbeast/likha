@@ -1764,7 +1764,5 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('bookings')->controller(\App\H
     Route::put('/setup/staff/{id}/hours', 'hours')->whereNumber('id')->middleware('throttle:60,1,bookings-setup')->name('.hours');
     Route::put('/setup/settings', 'settings')->middleware('throttle:60,1,bookings-setup')->name('.settings');
     Route::post('/setup/business-type', 'businessType')->middleware('throttle:20,1,bookings-setup')->name('.business-type');
-    Route::post('/setup/api-key', 'apiKey')->middleware('throttle:10,1,bookings-setup')->name('.api-key');
-    Route::post('/setup/sources', 'sources')->middleware('throttle:10,1,bookings-setup')->name('.sources');
     Route::post('/setup/flow', 'flow')->middleware('throttle:10,1,bookings-setup')->name('.flow');
 });

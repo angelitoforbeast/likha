@@ -12,9 +12,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Spec 412: the Messenger reminders of a company's bookings (bookings:remind, every 5 minutes). A booking whose reminder
- * is scheduled, whose reminder time has come and that is still pending or confirmed is claimed with one conditional
- * UPDATE (scheduled -> sending): only one run ever gets it, so a reminder is sent once per booking, ever. Then sent or
+ * Spec 412: the Messenger reminders of a company's bookings (bookings:remind, every minute since amendment 412-3). A booking
+ * whose reminder is scheduled, whose reminder time has come and that is still pending or confirmed is claimed with one
+ * conditional UPDATE (scheduled -> sending): only one run ever gets it, so a reminder is sent once per start time (the
+ * start it was sent for is kept in reminded_starts; a moved booking gets one for its new time). Then sent or
  * failed with the reason. A claim that never finished (a worker died mid-send) becomes failed after STUCK_MINUTES and is
  * not sent again. While the chatbot's sends are switched off nothing is claimed. A booking whose time already passed is
  * failed, not sent.
@@ -47,15 +48,39 @@ class Reminders
             $claimed = Appointment::query()->whereKey($a->id)->where('reminder_status', 'scheduled')->whereIn('status', Appointment::ACTIVE)
                 ->update(['reminder_status' => 'sending', 'updated_at' => now()]);
             if ($claimed !== 1) continue; // another run, a cancel or a reschedule got there first
-            $r = $this->one($a->fresh());
-            Appointment::query()->whereKey($a->id)->where('reminder_status', 'sending')->update($r['status'] === 'sent'
-                ? ['reminder_status' => 'sent', 'reminder_sent_at' => now(), 'reminder_error' => null, 'updated_at' => now()]
-                : ['reminder_status' => 'failed', 'reminder_error' => mb_substr((string) $r['error'], 0, 250), 'updated_at' => now()]);
+            $a = $a->fresh();
+            $r = $this->one($a);
+            if ($r['status'] === 'sent') {
+                $this->sent($a);
+            } else {
+                Appointment::query()->whereKey($a->id)->where('reminder_status', 'sending')
+                    ->update(['reminder_status' => 'failed', 'reminder_error' => mb_substr((string) $r['error'], 0, 250), 'updated_at' => now()]);
+            }
             $out[$r['status'] === 'sent' ? 'sent' : 'failed']++;
         }
         if ($out['sent'] || $out['failed']) Log::info('bookings: reminders', ['company' => $co] + $out);
 
         return $out;
+    }
+
+    /**
+     * Amendment 412-3 (b): mark the reminder sent and keep the start it was sent for (never reminded twice for that time).
+     * A booking moved while its reminder was being sent keeps the reminder of its new time (the sent one named the time it
+     * had when read): only a row whose start is still the one sent for is marked.
+     */
+    private function sent(Appointment $sent): void
+    {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($sent) {
+            $a = Appointment::query()->whereKey($sent->id)->lockForUpdate()->first();
+            if ($a === null) return;
+            $starts = $a->remindedStarts();
+            if (!in_array($sent->startKey(), $starts, true)) $starts[] = $sent->startKey();
+            $row = ['reminded_starts' => json_encode(array_slice($starts, -20)), 'updated_at' => now()];
+            if ($a->startKey() === $sent->startKey() && in_array($a->reminder_status, ['sending', 'scheduled'], true)) {
+                $row += ['reminder_status' => 'sent', 'reminder_sent_at' => now(), 'reminder_error' => null];
+            }
+            Appointment::query()->whereKey($a->id)->update($row);
+        });
     }
 
     /** @return array{status: string, error: ?string} */

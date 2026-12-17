@@ -22,7 +22,7 @@ class Appointment extends Model
     protected $table = 'appointments';
 
     protected $fillable = ['host_scope', 'page_key', 'page_name', 'page_id', 'service_id', 'staff_id', 'psid', 'customer_name', 'phone', 'starts_at', 'ends_at',
-        'duration_min', 'status', 'source', 'notes', 'cancel_reason', 'reminder_at', 'reminder_status', 'reminder_error', 'reminder_sent_at', 'clash', 'slot_hold',
+        'duration_min', 'status', 'source', 'notes', 'cancel_reason', 'reminder_at', 'reminder_status', 'reminder_error', 'reminder_sent_at', 'reminded_starts', 'clash', 'slot_hold',
         'created_by', 'updated_by'];
 
     protected $casts = ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'reminder_at' => 'datetime', 'reminder_sent_at' => 'datetime', 'duration_min' => 'integer',
@@ -31,6 +31,23 @@ class Appointment extends Model
     public function fieldRows(): HasMany
     {
         return $this->hasMany(AppointmentField::class, 'appointment_id');
+    }
+
+    /**
+     * Amendment 412-3 (b): the start times ("Y-m-d H:i", Manila) the reminder was already sent for.
+     * @return list<string>
+     */
+    public function remindedStarts(): array
+    {
+        $list = json_decode((string) ($this->reminded_starts ?? ''), true);
+
+        return is_array($list) ? array_values(array_filter($list, 'is_string')) : [];
+    }
+
+    /** The start as the reminders key it ("Y-m-d H:i"). */
+    public function startKey(): string
+    {
+        return $this->starts_at instanceof \DateTimeInterface ? $this->starts_at->format('Y-m-d H:i') : substr((string) $this->starts_at, 0, 16);
     }
 
     public function active(): bool

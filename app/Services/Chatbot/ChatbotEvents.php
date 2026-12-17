@@ -214,6 +214,9 @@ class ChatbotEvents
             'table' => (TableStep::TYPES[$d['step'] ?? ''] ?? 'Table') . ' step ' . $node . ' → ' . str_replace('_', ' ', (string) ($d['result'] ?? ''))
                 . (($d['row'] ?? '') !== '' ? ' row ' . $d['row'] : '') . (($d['matches'] ?? '') !== '' ? ' (' . $d['matches'] . ' match' . ($d['matches'] === '1' ? '' : 'es') . ')' : '')
                 . (($d['source'] ?? '') !== '' ? ' in ' . $d['source'] : '') . (($d['error'] ?? '') !== '' ? ': ' . $d['error'] : ''),
+            // Amendment 412-3: a booking step's exit, the booking's number and the reason of a refusal (never the customer's values).
+            'booking' => (\App\Services\Bookings\BookingSteps::TYPES[$d['step'] ?? ''] ?? 'Booking') . ' step ' . $node . ' → ' . str_replace('_', ' ', (string) ($d['result'] ?? ''))
+                . (($d['booking'] ?? '') !== '' ? ' (booking ' . $d['booking'] . ')' : '') . (($d['error'] ?? '') !== '' ? ': ' . $d['error'] : ''),
             'upload_skipped' => 'Upload to macro step ' . $node . ' → skipped: no open row of the customer',
             // Spec 325: ang tanda ng Missed replies (/chatbot/speed/missed) bago ang takbo ng customer.
             MissedReplies::EVENT => 'Missed replies: the Main Flow ran again for this customer' . (($d['by'] ?? '') !== '' ? ' (started by ' . $d['by'] . ')' : ''),

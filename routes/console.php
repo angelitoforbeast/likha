@@ -506,8 +506,9 @@ Schedule::command('checker1:idle-warm')
     // ---- end of the per-company commands ----
 });
 
-// Spec 412: the Messenger reminders of bookings (Appointments companies), every 5 minutes, one run at a time.
+// Spec 412: the Messenger reminders of bookings (Appointments companies), one run at a time. Every minute (amendment 412-3):
+// a booking made or moved inside its reminder lead gets its reminder at once, i.e. at the next minute's run.
 Schedule::command('bookings:remind')
-    ->everyFiveMinutes()
+    ->everyMinute()
     ->withoutOverlapping(10)
     ->runInBackground();

@@ -194,6 +194,8 @@ class FlowEngine
             'webhook' => app(FlowWebhook::class)->run($run, $node['id'], $c),
             // Spec 355: Get row, Insert row, Update row and Upsert on a saved source (sheet, our table or API).
             'get_row', 'insert_row', 'update_row', 'upsert_row' => app(TableStep::class)->run($run, $node['id'], $node['type'], $c),
+            // Amendment 412-3: the booking steps, on the site's own booking tables.
+            'booking_open_times', 'booking_book', 'booking_change' => app(\App\Services\Bookings\BookingSteps::class)->run($run, $node['id'], $node['type'], $c),
             default => ['port' => null],
         };
     }

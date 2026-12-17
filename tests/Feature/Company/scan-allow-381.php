@@ -576,8 +576,6 @@ return [
     'app/Services/Bookings/BookingDesk.php::saveSettings@setting' => 'NO-READ: the answer field business_type from BusinessType::of (CompanySetting::readKey)',
     'app/Services/Bookings/BookingDesk.php::setupOf@setting' => 'NO-READ: the answer field business_type from BusinessType::of (CompanySetting::readKey)',
     'app/Services/PageSettingsGrid.php::build@setting' => 'NO-READ: the answer field business_type from BusinessType::appointments (CompanySetting::readKey)',
-    'app/Http/Controllers/BookingFlowApiController.php::row@BookingService' => 'SAFE-ROW: the service of a booking already read with Company::scopeHost (host_scope) for the key\'s company',
-    'app/Http/Controllers/BookingFlowApiController.php::row@BookingStaff' => 'SAFE-ROW: the staff member of a booking already read with Company::scopeHost for the key\'s company',
     'app/Http/Controllers/BookingsController.php::setup@appointments' => 'NO-READ: $appointments is the business type flag (BusinessType::appointments), not the table',
     'app/Services/Bookings/BookingFlow.php::graph@booking_staff' => 'NO-READ: booking_staff is the name of a chatbot customer field in the flow template, not the table',
     'app/Services/Bookings/BookingPages.php::ofCompany@BookingService' => 'SAFE-ROW: Company::scopeHost($q, \'host_scope\', $co) on the same query',
@@ -587,6 +585,10 @@ return [
     'app/Services/Bookings/Bookings.php::openStaff@BookingStaff' => 'SAFE-ROW: locks the ids of OpenTimes::eligible, which reads the company\'s staff with Company::scopeHost',
     'app/Services/Bookings/Reminders.php::one@BookingService' => 'SAFE-ROW: the service of a booking claimed from the company-scoped due list (Reminders::run, Company::scopeHost)',
     'app/Services/Bookings/Reminders.php::one@BookingStaff' => 'SAFE-ROW: the staff member of a booking claimed from the company-scoped due list',
+    // Amendment 412-3: the booking steps and the reminder's record of the start it was sent for.
+    'app/Services/Bookings/BookingSteps.php::row@BookingService' => 'SAFE-ROW: the service of a booking just read or written with Company::scopeHost for the run page\'s company (Bookings::appointment, nextOf, book, reschedule, setStatus)',
+    'app/Services/Bookings/BookingSteps.php::row@BookingStaff' => 'SAFE-ROW: the staff member of a booking just read or written with Company::scopeHost for the run page\'s company',
+    'app/Services/Bookings/Reminders.php::sent@Appointment' => 'SAFE-ROW: locks and updates by the id of a row claimed from the company-scoped due list (Reminders::run, Company::scopeHost)',
     // Spec 414 with spec 412: 'business_type' here is a request or answer field; the company's value is read and written only
     // through CompanyProfile / BusinessType (CompanySetting::readKey / writeKey, per company).
     'app/Http/Controllers/CompanyProfileController.php::update@setting' => 'NO-READ: the request field business_type, checked by CompanyProfile::check and saved per company',

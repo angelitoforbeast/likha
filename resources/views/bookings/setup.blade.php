@@ -35,7 +35,7 @@
       <div class="bk-sec-head">
         <div>
           <h3>Business type</h3>
-          <p>Orders: the site's order screens. Appointments: the Booking calendar, the booking API of the chatbot flow and the "Create booking flow" button; every page of the company can take bookings. One setting for the whole company.</p>
+          <p>Orders: the site's order screens. Appointments: the Booking calendar, the booking steps of the chatbot flow editor and the "Create booking flow" button; every page of the company can take bookings. One setting for the whole company.</p>
         </div>
       </div>
       <div class="bk-row-acts">
@@ -77,19 +77,15 @@
       </section>
 
       <section class="bk-card-box bk-sec" id="bks-flow">
-        <div class="bk-sec-head"><div><h3>Messenger booking flow</h3><p>The chatbot books through three API sources of this site (open times, book, change), with the company's booking key. "Create booking flow" makes a flow for this page from the existing steps; a page that already has a flow keeps it.</p></div></div>
+        <div class="bk-sec-head"><div><h3>Messenger booking flow</h3><p>The chatbot books with three steps of the flow editor: "Booking: open times", "Booking: book" and "Booking: change". They read and write this site's bookings directly; each shows its inputs and outputs in the editor. "Create booking flow" makes a ready flow for this page with them; a page that already has a flow keeps it.</p></div></div>
         <div class="bk-grid2">
-          <div><div class="bk-hint">Booking key</div><div id="bks-key-state" style="margin-top:4px">{!! $hasKey ? '<span class="bk-tag bk-tag-on">Set</span>' : '<span class="bk-tag">Not set</span>' !!}</div></div>
           <div><div class="bk-hint">This page's flow</div><div id="bks-flow-state" style="margin-top:4px"></div></div>
           <div><div class="bk-hint">Chatbot replies</div><div style="margin-top:4px">{!! $repliesOn ? '<span class="bk-tag bk-tag-on">On</span>' : '<span class="bk-tag">Off: no message or reminder is sent</span>' !!}</div></div>
         </div>
         <div class="bk-row-acts">
-          <button type="button" class="bk-btn-ghost bk-small" id="bks-key">New booking key</button>
-          <button type="button" class="bk-btn-ghost bk-small" id="bks-sources">Add booking API sources</button>
           <button type="button" class="bk-btn bk-small" id="bks-create-flow">Create booking flow</button>
           <span class="bk-hint" id="bks-flow-msg"></span>
         </div>
-        <div id="bks-key-once" hidden style="margin-top:10px"><div class="bk-hint">The new key, shown once. The sources already have it.</div><input class="bk-in bk-key" id="bks-key-value" readonly></div>
       </section>
     @endif
 
@@ -321,16 +317,6 @@
       $('bks-create-flow').title = f ? 'This page already has a flow.' : '';
     }
     const flowMsg = (t) => { $('bks-flow-msg').textContent = t; };
-    $('bks-key').onclick = async () => {
-      try {
-        const r = await api('POST', '/bookings/setup/api-key');
-        $('bks-key-once').hidden = false; $('bks-key-value').value = r.key;
-        $('bks-key-state').replaceChildren(el('span', 'bk-tag bk-tag-on', 'Set · ends ' + r.last4)); flowMsg('A new key is set. The old one stops working.');
-      } catch (e) { flowMsg(e.message); }
-    };
-    $('bks-sources').onclick = async () => {
-      try { await api('POST', '/bookings/setup/sources'); $('bks-key-state').replaceChildren(el('span', 'bk-tag bk-tag-on', 'Set')); flowMsg('The three booking sources are in Table steps.'); } catch (e) { flowMsg(e.message); }
-    };
     $('bks-create-flow').onclick = async () => {
       try { const r = await api('POST', '/bookings/setup/flow', { page: st.page }); flowMsg('Created "' + r.flow.name + '" and set it as this page’s flow.'); await load(); } catch (e) { flowMsg(e.message); }
     };

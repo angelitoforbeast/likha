@@ -5,9 +5,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Spec 412: nav link "Bookings" -> /bookings, visible to the CEO (and so the Owner); every other role found in
- * nav_link_role_visibility, plus the standard ones, gets a hidden row, so the CEO turns it on per role in
- * /owner/nav-settings (that is also what opens the page: NavAccess). Only an Appointments company shows it (NavMenu).
+ * Spec 412: nav link "Bookings" -> /bookings. Amendment 412-3 (a): staff may see the Booking calendar and add and change
+ * bookings by default, so every role found in nav_link_role_visibility, plus the standard ones, gets a visible row; the CEO
+ * removes it per role in /owner/nav-settings (that is also what opens the page: NavAccess). The setup stays the CEO's and
+ * the Owner's (BookingDesk::canSetup), whatever this map says. Only an Appointments company shows it (NavMenu).
  * When nav_links has a section column, the link goes in "Chat". The link is inactive until a company of the server is
  * an Appointments company (BusinessType::syncNav). Idempotent; down() removes the link and its rows.
  */
@@ -40,7 +41,7 @@ return new class extends Migration
 
         $roles = DB::table('nav_link_role_visibility')->distinct()->pluck('role')->map(fn ($r) => trim((string) $r))->filter()->merge(self::ROLES)->unique()->values();
         DB::table('nav_link_role_visibility')->insert($roles->map(fn ($role) => [
-            'nav_link_id' => $id, 'role' => $role, 'is_visible' => $role === 'CEO', 'created_at' => $now, 'updated_at' => $now,
+            'nav_link_id' => $id, 'role' => $role, 'is_visible' => true, 'created_at' => $now, 'updated_at' => $now,
         ])->all());
     }
 

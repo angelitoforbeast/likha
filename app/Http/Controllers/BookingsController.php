@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Services\Bookings\BookingDesk;
 use App\Services\Bookings\BookingError;
 use App\Services\Bookings\BookingFlow;
-use App\Services\Bookings\BookingSettings;
 use App\Services\Chatbot\BotcakeOutbox;
 use App\Support\BusinessType;
 use App\Support\Company;
@@ -24,7 +23,7 @@ use Throwable;
  */
 class BookingsController extends Controller
 {
-    public function __construct(private BookingDesk $desk, private BookingFlow $flow, private BookingSettings $settings)
+    public function __construct(private BookingDesk $desk, private BookingFlow $flow)
     {
     }
 
@@ -54,7 +53,7 @@ class BookingsController extends Controller
 
         return view('bookings.setup', [
             'pages' => $pages, 'company' => Company::name($co), 'page' => $page, 'businessType' => BusinessType::of($co), 'types' => BusinessType::TYPES,
-            'appointments' => $appointments, 'hasKey' => $appointments && $this->settings->apiKey($co) !== '',
+            'appointments' => $appointments,
             'flow' => $appointments && $page !== null ? $this->flowOf($page) : null, 'repliesOn' => BotcakeOutbox::enabled(),
         ]);
     }
@@ -119,27 +118,6 @@ class BookingsController extends Controller
         return $this->json(fn ($uid, $role, $co) => ['business_type' => $this->desk->setBusinessType($role, $co, $request->input('business_type'))]);
     }
 
-    /** A new flow API key for the company, shown once (the CEO pastes nothing: the sources take it on "Add sources"). */
-    public function apiKey(): JsonResponse
-    {
-        return $this->json(function ($uid, $role, $co) {
-            $this->desk->guard($co, $role, true);
-            $key = $this->settings->newApiKey($co, $uid);
-            $this->flowSourcesRefresh($co, $uid);
-
-            return ['key' => $key, 'last4' => substr($key, -4)];
-        });
-    }
-
-    public function sources(): JsonResponse
-    {
-        return $this->json(function ($uid, $role, $co) {
-            $this->desk->guard($co, $role, true);
-
-            return ['sources' => $this->flow->ensureSources($co, $uid)];
-        });
-    }
-
     public function flow(Request $request): JsonResponse
     {
         return $this->json(function ($uid, $role, $co) use ($request) {
@@ -149,20 +127,6 @@ class BookingsController extends Controller
 
             return ['flow' => ['id' => $flow->id, 'name' => $flow->name, 'url' => '/chatbot/flows/' . $flow->id]];
         }, 201);
-    }
-
-    /** After a new key, sources that exist take it (a source never keeps an old key). */
-    private function flowSourcesRefresh(string $co, int $uid): void
-    {
-        $names = array_values(BookingFlow::NAMES);
-        $any = Company::as($co, fn () => collect(app(\App\Services\Chatbot\TableSources::class)->all())->contains(fn ($s) => in_array($s['name'], $names, true)));
-        if ($any) {
-            try {
-                $this->flow->ensureSources($co, $uid);
-            } catch (BookingError) {
-                // the key is saved; "Add booking API sources" says what is missing
-            }
-        }
     }
 
     private function flowOf(string $page): ?array

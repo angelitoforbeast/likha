@@ -167,7 +167,7 @@ class NavLink extends Model
             ['key'=>'checklist_ai_followups','label'=>'Marketing Head',     'route_url'=>'/checklist/ai-followups',               'icon'=>'fa-solid fa-wand-magic-sparkles', 'active_pattern'=>'checklist/ai-followups*',     'visible'=>['CEO']],
             ['key'=>'accounts_create',       'label'=>'New Account',        'route_url'=>'/accounts/create',                      'icon'=>'fa-solid fa-user-plus',        'active_pattern'=>'accounts*',                      'visible'=>['CEO','Marketing - OIC']],
             // Spec 412: the Booking calendar; shown only in an Appointments company (ChatblastNav::mainLinks).
-            ['key'=>'bookings',              'label'=>'Bookings',           'route_url'=>'/bookings',                             'icon'=>'fa-solid fa-calendar-check',   'active_pattern'=>'bookings*',                      'visible'=>['CEO']],
+            ['key'=>'bookings',              'label'=>'Bookings',           'route_url'=>'/bookings',                             'icon'=>'fa-solid fa-calendar-check',   'active_pattern'=>'bookings*',                      'visible'=>['CEO','Admin','Marketing - OIC','Marketing','Data Encoder - OIC','Data Encoder']], // amendment 412-3: staff add and change bookings by default
         ]);
     }
 }

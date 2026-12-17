@@ -204,6 +204,8 @@ class ChatbotFlowController extends Controller
             'webhooks' => app(\App\Services\Chatbot\WebhookDestinations::class)->forEditor(),
             // Para sa mga table step (spec 355): ang id, pangalan, uri at mga pangalan ng column lang (walang link, key o sheet).
             'table_sources' => app(\App\Services\Chatbot\TableSources::class)->forEditor(),
+            // Amendment 412-3: the booking steps' inputs, outputs and exits, and the custom field keys of the company's services.
+            'booking_steps' => \App\Services\Bookings\BookingSteps::forEditor(\App\Support\Company::current()),
         ]);
     }
 
@@ -370,8 +372,9 @@ class ChatbotFlowController extends Controller
         $writers = []; // norm => pangalan at mga node na nagsusulat
         foreach ((array) ($flow->draft()['nodes'] ?? []) as $n) {
             $c = (array) ($n['config'] ?? []);
-            $label = ['send' => 'Send message', 'ai' => 'AI', 'set' => 'Set field', 'condition_set' => 'Condition + Set field'][$n['type'] ?? ''] ?? null;
+            $label = ['send' => 'Send message', 'ai' => 'AI', 'set' => 'Set field', 'condition_set' => 'Condition + Set field'][$n['type'] ?? ''] ?? \App\Services\Bookings\BookingSteps::TYPES[$n['type'] ?? ''] ?? null;
             $fields = [[$c['save_to'] ?? '', true]];
+            foreach (\App\Services\Bookings\BookingSteps::writes($n) as $f) $fields[] = [$f, true];
             foreach ((array) ($c['ops'] ?? []) as $op) $fields[] = [$op['field'] ?? '', in_array($op['op'] ?? 'set', ['set', 'append'], true)];
             foreach (FlowGraph::setRows($n) as $r) $fields[] = [$r['field'] ?? '', true];
             foreach ($fields as [$f, $writes]) {

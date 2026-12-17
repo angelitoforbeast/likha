@@ -65,7 +65,9 @@ class IdentityBookingsTest extends BookingTestCase
         $this->assertSame('10:00 AM', $card['time']);
         $this->assertSame('Dr. Sofia Reyes', $card['staff']['label']);
         $this->assertSame('/chatbot/inbox?page_id=5001&psid=7001', $card['conversation_url']);
-        $this->assertSame('off', $card['reminder']['status'], 'booked inside the reminder time');
+        // Amendment 412-3 (b): booked inside the reminder lead, so the reminder is due at once (the next bookings:remind run).
+        $this->assertSame('scheduled', $card['reminder']['status']);
+        $this->assertSame('2026-12-15 10:00', $card['reminder']['at']);
         $this->assertSame([['key' => 'preferred_branch', 'label' => 'Preferred branch', 'value' => 'Makati']], $day['cards'][1]['fields']);
 
         $open = $this->id('GET', '/open-times?page=Luna%20Dental&date=2026-12-16&service=' . $this->cleaning->id . '&staff=' . $this->reyes->id, $this->ceo)->assertOk()->json();
@@ -106,11 +108,13 @@ class IdentityBookingsTest extends BookingTestCase
         $staff = $this->person('likha', 'Marketing');
         $admin = $this->person('likha', 'Admin');
 
-        // Without the permission map's row a role sees nothing.
+        // Amendment 412-3 (a): on for staff out of the box; once the CEO removes the role's row it sees nothing.
+        $this->id('GET', '/calendar?page=Luna%20Dental', $staff)->assertOk();
+        $this->navDenies('Marketing');
         $this->assertError($this->id('GET', '/calendar?page=Luna%20Dental', $staff), 403, 'forbidden');
         $this->assertError($this->id('PATCH', '/' . $a->id, $staff, ['action' => 'confirm']), 403, 'forbidden');
 
-        // The CEO turns Bookings on for Marketing: view and use, no setup writes.
+        // The CEO turns Bookings back on for Marketing: view and use, no setup writes.
         $this->navAllows('Marketing');
         $this->id('GET', '/calendar?page=Luna%20Dental', $staff)->assertOk();
         $this->id('PATCH', '/' . $a->id, $staff, ['action' => 'confirm'])->assertOk();
@@ -119,6 +123,9 @@ class IdentityBookingsTest extends BookingTestCase
         $this->assertError($this->id('PUT', '/setup/services', $staff, ['page' => 'Luna Dental', 'services' => []]), 403, 'forbidden');
         $this->assertError($this->id('PUT', '/setup/settings', $staff, ['page' => 'Luna Dental', 'slot_step' => 30]), 403, 'forbidden');
         $this->assertError($this->id('PUT', '/setup/staff/' . $this->reyes->id . '/hours', $staff, ['page' => 'Luna Dental', 'weekly' => []]), 403, 'forbidden');
+        // Admin: on by default too (amendment 412-3 (a)), until the CEO removes it.
+        $this->id('GET', '/calendar?page=Luna%20Dental', $admin)->assertOk();
+        $this->navDenies('Admin');
         $this->assertError($this->id('GET', '/calendar?page=Luna%20Dental', $admin), 403, 'forbidden');
 
         // The Owner, like the CEO, changes the setup.

@@ -141,7 +141,8 @@ class Bookings
             $staffId = $this->openStaff($co, $page, $service, $staff, $day, $start, $a->id, $staff === null ? $a->staff_id : null);
             $a->fill(['starts_at' => $start->format('Y-m-d H:i:s'), 'ends_at' => $start->addMinutes((int) $a->duration_min)->format('Y-m-d H:i:s'),
                 'staff_id' => $staffId, 'clash' => false, 'updated_by' => $userId]);
-            if ($a->reminder_status !== 'sent') $this->schedule($a, $this->settings->of($page), $a->reminder_status === 'off' && $a->reminder_error === 'off by staff');
+            // Amendment 412-3 (b): a sent reminder was for the old time; the new time gets its own (never twice for one time).
+            $this->schedule($a, $this->settings->of($page), $a->reminder_status === 'off' && $a->reminder_error === 'off by staff');
             try {
                 $a->save();
             } catch (QueryException $e) {
@@ -251,16 +252,28 @@ class Bookings
         return $out;
     }
 
-    /** Set the reminder of a new or moved booking (the caller saves). $keepOff: staff turned it off; it stays off. */
+    /**
+     * Set the reminder of a new or moved booking (the caller saves). $keepOff: staff turned it off; it stays off.
+     * Amendment 412-3 (b): a start nearer than the reminder lead gets its reminder at once (reminder time = now, sent by the
+     * next bookings:remind run, every minute); otherwise at the lead, as before. A start the reminder was already sent for
+     * is not reminded again (status sent); a moved booking gets one reminder for its new time.
+     */
     private function schedule(Appointment $a, array $cfg, bool $keepOff = false): void
     {
         if ($keepOff) return;
         $start = CarbonImmutable::parse(($a->starts_at instanceof \DateTimeInterface ? $a->starts_at->format('Y-m-d H:i:s') : (string) $a->starts_at), OpenTimes::TZ);
         $at = $start->subMinutes($cfg['reminder_lead_min']);
+        if ($at->lt(now())) $at = CarbonImmutable::now(OpenTimes::TZ)->startOfMinute();
+        if (in_array($start->format('Y-m-d H:i'), $a->remindedStarts(), true)) {
+            $a->reminder_status = 'sent';
+            $a->reminder_error = null;
+
+            return;
+        }
         $why = match (true) {
             $a->psid === null || $a->psid === '' => 'no Messenger customer',
             $cfg['reminder_lead_min'] <= 0 => 'reminders are off for the page',
-            $at->lte(now()) => 'booked inside the reminder time',
+            $start->lte(now()) => 'the booking time has passed',
             default => null,
         };
         $a->reminder_at = $at->format('Y-m-d H:i:s');

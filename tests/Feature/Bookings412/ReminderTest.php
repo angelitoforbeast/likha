@@ -9,8 +9,8 @@ use App\Support\Company;
 use Illuminate\Support\Facades\Artisan;
 
 /**
- * Spec 412 "Reminder": bookings:remind sends a due reminder once ever (a fake Messenger: no network), moves it on a
- * reschedule, never sends it after a cancel, records a failure, and leaves Orders companies alone.
+ * Spec 412 "Reminder": bookings:remind sends a due reminder once per start time (a fake Messenger: no network; amendment
+ * 412-3: a moved booking gets one for its new time), moves it on a reschedule, never sends it after a cancel, records a failure, and leaves Orders companies alone.
  */
 class ReminderTest extends BookingTestCase
 {
@@ -47,11 +47,14 @@ class ReminderTest extends BookingTestCase
         $this->remind();
         $this->assertCount(1, $this->sent, 'never twice');
 
-        // A reschedule after it was sent does not send it again.
+        // Amendment 412-3 (b): a reschedule after it was sent gets one reminder for its new time (never twice for one time).
         Company::as('likha', fn () => app(Bookings::class)->reschedule('likha', $a, '2026-12-18', '3:00 PM'));
+        $this->assertSame('scheduled', $a->fresh()->reminder_status);
         $this->travelTo(\Carbon\Carbon::parse('2026-12-17 15:05:00', 'Asia/Manila'));
         $this->remind();
-        $this->assertCount(1, $this->sent);
+        $this->remind();
+        $this->assertCount(2, $this->sent);
+        $this->assertStringContainsString('Friday, Dec 18 at 3:00 PM', $this->sent[1]['text']);
         $this->assertSame('sent', $a->fresh()->reminder_status);
     }
 

@@ -48,6 +48,7 @@ abstract class BookingTestCase extends Org389TestCase
             'database/migrations/2026_10_24_100000_add_draft_to_chatbot_flows.php',
             'database/migrations/2026_11_14_100000_add_template_code_to_chatbot_flows.php',
             'database/migrations/2026_12_17_412000_create_booking_tables.php',
+            'database/migrations/2026_12_17_418000_add_reminded_starts_to_appointments.php',
         ]]);
         Cache::flush();
         $test = $this;
@@ -96,9 +97,12 @@ abstract class BookingTestCase extends Org389TestCase
         return Company::as($co, fn () => app(Bookings::class)->book($co, $page, $in + ['customer_name' => 'Isabel Mendoza', 'psid' => '7001', 'service' => 'Cleaning'], $source));
     }
 
-    protected function key(string $co = 'likha'): string
+    /** Amendment 412-3 (a): the CEO removes the Bookings permission of $role (the permission map, /owner/nav-settings). */
+    protected function navDenies(string $role): void
     {
-        return app(BookingSettings::class)->newApiKey($co, null);
+        $id = \Illuminate\Support\Facades\DB::table('nav_links')->where('key', 'bookings')->value('id');
+        $this->assertNotNull($id, 'the Bookings nav link is there');
+        \Illuminate\Support\Facades\DB::table('nav_link_role_visibility')->updateOrInsert(['nav_link_id' => $id, 'role' => $role], ['is_visible' => false]);
     }
 
     /** Open the /bookings link of the nav for $role (the permission map). */
