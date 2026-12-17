@@ -79,3 +79,15 @@ docs/specs/419-chart-easy.result.md and 108-chart-easy.result.md beside the spec
 Done-when additions: tests for the rename (profiles keep their role, nav settings still match), the seeded roles
 (idempotent), and the team filter (narrows only, never widens); screenshots of the Team filter on CPP and the chat inbox,
 both apps.
+
+## Amendment 419-3 (owner, 2026-12-17): who may change people and roles, logs, and one Save on Assign roles
+| Change | Why |
+|---|---|
+| Who edits: the CEO/Owner edits everything (as now). Anyone who has boxes under them in the chart (Manager, OIC/Team Leader) may edit only their own branch: place/move/remove people in the boxes under them, add/remove boxes under them, lines inside their branch. Team pages stay set by higher-ups only (an OIC cannot change their own team's pages; a Manager can for teams under them). Same rule on the bot. | Owner: "ceo, tapos ... yung under na team niya, pwede yun galawin diba?" |
+| Assign roles (/assign-roles, today CEO/Owner only, each change saves at once, no log): also open it to people with boxes under them, listing only the people in their branch; they may give only roles of their own department ranked below their own (e.g. a Marketing - OIC gives Marketing Staff 1-3 / Senior Marketing; a Marketing Manager may also give Marketing - OIC). Never CEO, Admin, Owner or another department's roles. Store each role's department and rank with the role (reuse the roles table: columns or the existing access_level; say what you chose), filled for the 419-2 list. CEO/Owner unchanged. | Same; reviewer's safety rule: nobody raises someone to their own rank or above. |
+| One "Save" on Assign roles: changes are collected on the page and saved together; leaving with unsaved changes asks first. | Owner: "may save button sana". |
+| Logs: every org chart change (box add/remove/move, person placed/removed, line drawn/deleted, team made/changed/removed, pages changed, switch on/off) and every role change records who, when, the company, what, before -> after. Reuse an existing log table if one fits, else one small append-only table (say why). A "History" view on /org-chart and on Assign roles: CEO/Owner see all; others see their branch. Same History on the bot (read from the site). | Owner: "basta may logs dapat". |
+
+Done-when additions: tests that a branch editor cannot edit outside their branch or give a role at/above their rank or
+of another department; the batch Save; every listed change writes one log row; History visibility. Screenshots of Assign
+roles with Save and the History view, both apps.
