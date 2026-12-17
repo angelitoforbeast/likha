@@ -405,7 +405,7 @@ class ImageViaFlowTest extends ChatblastTestCase
     public function test_s_274_5_loading_the_pages_calls_no_botcake(): void
     {
         $this->okPage();
-        $this->get('/chatbot/pages')->assertOk();
+        $this->get('/chatbot/pages/table')->assertOk();
         $this->getJson('/chatbot/data')->assertOk();
         $this->get('/chatblast/page-settings')->assertOk();
 
@@ -424,7 +424,7 @@ class ImageViaFlowTest extends ChatblastTestCase
         $this->assertTrue($rows['Page Uno']['image_flow']['ok']);
         $this->assertSame(['ok' => false, 'reasons' => ['No flow named SEND IMAGE']], array_diff_key($rows['Page Dos']['image_flow'], ['at' => 1]));
 
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertStringContainsString("'Image: via flow'", $html);
         $this->assertStringContainsString("'Image: send_content'", $html);
         $this->assertSame(1, preg_match('~shippingBadgeEl\(r\), imageBadgeEl\(r\),~', $html), 'the badge next to the shipping badge');

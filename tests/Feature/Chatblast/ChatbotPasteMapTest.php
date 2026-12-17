@@ -254,7 +254,7 @@ class ChatbotPasteMapTest extends ChatblastTestCase
     public function test_S_141_12_the_edit_modal_has_the_ai_preview_with_apply_and_the_old_mapping_wrapping_at_phone_width(): void
     {
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         foreach (['id="pe-map"', 'id="pe-map-list"', '>Apply</button>', '>Use header/position instead</button>', 'data-paste-map-url="' . route('chatbot.paste-map') . '"',
             'ChatbotPaste.aiRow(', 'ChatbotPaste.applyMapping(', 'ChatbotPaste.mapConflicts('] as $part) {
@@ -364,10 +364,11 @@ class ChatbotPasteMapTest extends ChatblastTestCase
     public function test_S_152_9_the_preview_sends_the_guesses_lists_missing_seq_with_an_add_button_and_warns_on_another_item_at_phone_width(): void
     {
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $js = substr($html, strpos($html, 'function peAiPaste'));
 
-        foreach (['const guesses = ChatbotPaste.positionKeys(', 'header: row.header, guesses}', 'ChatbotPaste.missingText(', 'ChatbotPaste.itemMismatch(', 'url.columnUrl',
+        // Amendment 421-4: the guesses read the paste as "Starting at field" (Auto first) gives it (peStart).
+        foreach (['const guesses = [...Array(from.cut).fill(null), ...ChatbotPaste.positionKeys(from.text, botCols(), from.startKey)]', 'header: row.header, guesses}', 'ChatbotPaste.missingText(', 'ChatbotPaste.itemMismatch(', 'url.columnUrl',
             'only the empty columns', "Check you copied the right row."] as $part) {
             $this->assertStringContainsString($part, $js);
         }

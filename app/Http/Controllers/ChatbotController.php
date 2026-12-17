@@ -56,8 +56,11 @@ class ChatbotController extends Controller
     // Ang mga key ng Botcake at Forbeast na nasa Changes: ID at token (huling 4 lang), ang resulta ng bawat Test, ang chat block at ang keywords.
     private const SETUP_LABELS = ['botcake.page_id' => 'Botcake ID', 'botcake.token' => 'Botcake token', 'botcake.token_status' => 'Botcake test',
         'botcake.chat_block' => 'Botcake chat block', 'botcake.keywords' => 'Botcake keywords', 'forbeast.token' => 'Forbeast token', 'forbeast.token_status' => 'Forbeast test'];
-    /** Besides a CEO and the Owner (AccountRoles::isCeoOrOwner). */
-    private const SETUP_ROLES = ['Marketing - OIC', 'Marketing', 'Marketing Staff 1'];
+    /**
+     * Besides a CEO and the Owner (AccountRoles::isCeoOrOwner). Note 421-5: spec 419 renames "Marketing" to "Marketing
+     * Staff 1"; both names are accepted, so it works before and after the rename (no other new role).
+     */
+    public const SETUP_ROLES = ['Marketing - OIC', 'Marketing', 'Marketing Staff 1'];
 
     public function __construct(private PageSettings $settings, private ChatbotFields $fields)
     {
@@ -963,7 +966,9 @@ class ChatbotController extends Controller
         $page = $this->listedPage($this->str($request, 'page_name'));
         $key = strtolower($this->str($request, 'key'));
         if ($page === null) return response()->json(['error' => 'This page is not on the chatbot list.'], 422);
-        if (!$this->fields->isColumn($key) && !in_array($key, ['active', 'flow'], true)) return response()->json(['error' => 'Unknown column.'], 422);
+        // Spec 421: the new Product fields have a history before any page uses them (an empty one); 'flow' reads flow_id.
+        $known = $this->fields->isColumn($key) || in_array($key, ['active', 'flow', ...\App\Services\Chatbot\PageSettingsScreen::EXTRA_KEYS], true);
+        if (!$known || \App\Services\PageSettings::isSystemKey(ChatbotFields::PROVIDER . '.' . $key) && !in_array($key, ['active'], true)) return response()->json(['error' => 'Unknown column.'], 422);
 
         $rows = $this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->where('key', $key)->orderByDesc('id')->limit(self::HISTORY_LIMIT)->get();
         $names = $this->userNames($rows->pluck('created_by'));
@@ -1014,9 +1019,15 @@ class ChatbotController extends Controller
             if (Company::isDefault($co)) Company::scope($q, 'page_name', $co);
             else $q->where(fn ($w) => $w->whereIn('page_name', Company::pages($co))->orWhere('page_name', Company::allPage($co)));
         }
+        // Spec 421: another team's pages are not shown while the org chart switch is on (the "all pages" rows stay).
+        if (($team = \App\Support\OrgChart\TeamScope::byChart()) !== null) {
+            $q->where(fn ($w) => \App\Support\OrgChart\TeamScope::narrow($w, 'page_name', $team)->orWhereIn('page_name', \App\Support\Company::allPages()));
+        }
         $q->where(fn ($s) => $s->whereNotIn('page_name', \App\Support\Company::allPages())
                 ->orWhere(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereIn('key', ChatbotAiSettings::keys())))
-            ->where(fn ($w) => $w->where(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereNotIn('key', self::HIDDEN_KEYS))
+            // Spec 421: nor the problem acks and the restriction marks (system keys).
+            ->where(fn ($w) => $w->where(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereNotIn('key', [...self::HIDDEN_KEYS, 'restricted_until', 'restricted_by'])
+                    ->where('key', 'not like', 'problem_ack.%'))
                 ->orWhere(function ($b) {
                     foreach (collect(array_keys(self::SETUP_LABELS))->map(fn ($k) => explode('.', $k, 2))->groupBy(0) as $provider => $keys) {
                         $b->orWhere(fn ($c) => $c->where('provider', $provider)->whereIn('key', $keys->pluck(1)->all()));
@@ -1150,24 +1161,13 @@ class ChatbotController extends Controller
             && !in_array($s->key, ChatbotFields::RESERVED, true) && $this->fields->isColumn($s->key);
     }
 
-    /** @return array<int, string> ang mga page na may Botcake ID at token, ayon sa pangalan */
+    /**
+     * @return array<int, string> ang mga page na may Botcake ID at token, ayon sa pangalan. Spec 368b: the company's pages
+     * only; spec 421: kept to the viewer's team pages while the org chart switch is on (ChatbotPageList).
+     */
     private function pages(): array
     {
-        $pages = $this->settings->pagesWith('botcake', ['page_id', 'token']);
-        // Ang page na kinuha mula sa gateway (Owners) ay walang Botcake token: Meta page ID at token ng gateway lang
-        // (forbeast, o incepxionbot).
-        $listed = array_map(fn ($p) => $this->settings->pageKey($p), $pages);
-        $withId = array_map(fn ($p) => $this->settings->pageKey($p), $this->settings->pagesWith('botcake', ['page_id']));
-        foreach (Gateways::ALL as $gw) {
-            foreach ($this->settings->pagesWith($gw, ['token']) as $p) {
-                $key = $this->settings->pageKey($p);
-                if (in_array($key, $withId, true) && !in_array($key, $listed, true)) { $pages[] = $p; $listed[] = $key; }
-            }
-        }
-        usort($pages, 'strcasecmp');
-
-        // Spec 368b: the list, every action through listedPage() and the parts of extra() see the company's pages only.
-        return array_values(array_filter($pages, fn ($p) => Company::ofPage((string) $p) === Company::current()));
+        return app(\App\Services\Chatbot\ChatbotPageList::class)->pages();
     }
 
     /** Ang lookup ng pangalan sa Facebook pagkatapos ng Save o Test: ang pagkabigo nito ay hindi sumisira sa sagot. */

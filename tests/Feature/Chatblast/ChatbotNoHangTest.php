@@ -32,7 +32,7 @@ class ChatbotNoHangTest extends ChatblastTestCase
     {
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// ' . $marker . ':start(.*?)// ' . $marker . ':end~s', $html, $m), $marker . ' is in the page');
         $file = tempnam(sys_get_temp_dir(), 'nohang') . '.mjs';
         file_put_contents($file, html_entity_decode($m[1], ENT_QUOTES) . "\n" . $script);

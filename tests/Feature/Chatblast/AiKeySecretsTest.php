@@ -73,7 +73,7 @@ class AiKeySecretsTest extends AiKeyPoolTestCase
         $this->keep($this->getJson('/chatbot/ai-keys/data'))->assertOk();
         $this->keep($this->get('/chatbot/ai-keys'))->assertOk();
         $this->keep($this->getJson('/chatbot/data'))->assertOk();
-        $this->keep($this->get('/chatbot/pages'))->assertOk();
+        $this->keep($this->get('/chatbot/pages/table'))->assertOk();
         $this->keep($this->deleteJson('/chatbot/ai-keys/' . $ids['pool-2']))->assertOk();
 
         $all = $this->everywhere();

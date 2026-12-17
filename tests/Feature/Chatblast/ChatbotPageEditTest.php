@@ -68,7 +68,7 @@ class ChatbotPageEditTest extends ChatblastTestCase
     public function test_S_096_3_each_row_has_an_edit_button_and_the_global_paste_modal_is_gone(): void
     {
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         foreach (['id="pe"', 'Paste a row copied from Google Sheets (with or without the header line)', 'id="pe-start"', 'id="pe-blanks"',
             'id="pe-save"', 'id="pe-cancel"', "'aria-label': 'Edit ' + r.page", 'firstRowOnly: true'] as $part) {

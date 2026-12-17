@@ -33,7 +33,7 @@ class AiKeySettingsTest extends AiKeyPoolTestCase
             $this->postJson('/chatbot/ai', ['page_name' => 'Page Uno'] + $bad)->assertStatus(422)
                 ->assertJsonPath('error', isset($bad['provider']) ? 'Pick OpenAI, Claude, DeepSeek or Local.' : 'Pick OpenAI, Claude, DeepSeek or Local (or None), in order.');
         }
-        $this->get('/chatbot/pages')->assertOk()->assertSee('anthropic_model', false)->assertSee('deepseek_model', false)->assertSee('AI keys');
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('anthropic_model', false)->assertSee('deepseek_model', false)->assertSee('AI keys');
     }
 
     public function test_S_210_2_6_claude_and_deepseek_use_the_model_of_the_site_default_or_the_page_and_openai_keeps_the_nodes(): void

@@ -531,7 +531,7 @@ class ForbeastAutoSwitchTest extends ChatblastTestCase
         $changes = collect($this->getJson('/chatbot/changes')->assertOk()->json('entries'));
         $this->assertSame('auto-switch', $changes->firstWhere('key', 'provider')['by']);
         $this->assertStringStartsWith('Switched to Botcake · Meta connection error', $changes->firstWhere('key', 'auto_switch')['new']);
-        $this->assertStringContainsString("'Auto-switched'", $this->get('/chatbot/pages')->assertOk()->getContent());
+        $this->assertStringContainsString("'Auto-switched'", $this->get('/chatbot/pages/table')->assertOk()->getContent());
 
         app(PageSettings::class)->set('Page Uno', 'forbeast', 'token', 'fbp_test_token_PageUno', true, null, true); app(PageSettings::class)->set('Page Uno', 'forbeast', 'token_status', 'ok · Forbeast connected', false, null, true);
         $this->postJson('/chatbot/provider', ['page_name' => 'Page Uno', 'provider' => 'gateway'])->assertOk();

@@ -109,7 +109,7 @@ class BotcakeClearTest extends ChatblastTestCase
         Http::fake();
         $res = $this->clear(self::DUP)->assertOk();
         $before = $this->getJson('/chatbot/connections?page_name=' . rawurlencode(self::REAL))->assertOk();
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         foreach ([$res->getContent(), $before->getContent(), $html] as $body) {
             foreach ([self::TOKEN, self::DUP_TOKEN, 'real-chat-key-1111', 'dup-chat-key-2222'] as $secret) $this->assertStringNotContainsString($secret, $body);
@@ -120,7 +120,7 @@ class BotcakeClearTest extends ChatblastTestCase
     /** Ang helper ng popup (botcake-clear, mula sa rendered HTML) sa Node. */
     private function popup(string $js): mixed
     {
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// botcake-clear:start(.*?)// botcake-clear:end~s', $html, $m), 'the helper is on the page');
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
@@ -138,7 +138,7 @@ class BotcakeClearTest extends ChatblastTestCase
 
     public function test_S_206_4_the_confirm_names_the_page_and_the_id_and_says_when_the_bot_is_on(): void
     {
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~<form class="conn-card[^"]*" data-provider="botcake".*?</form>~s', $html, $card));
         $this->assertStringContainsString('class="conn-clear cb-btn cb-btn-sm">Clear</button>', $card[0], 'same look as the Forbeast Clear');
 

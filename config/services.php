@@ -217,6 +217,11 @@ return [
     // lang: false = tumatakbo ang mga flow pero walang padala sa Botcake at walang sheet row (itinatala bilang skipped).
     'chatbot' => [
         'replies_enabled' => (bool) env('CHATBOT_REPLIES_ENABLED', true),
+        // Spec 421 Generate on Page settings: false hides it (rollback without a deploy); the model when the page uses OpenAI;
+        // the peso rate of the shown AI cost.
+        'generate' => (bool) env('CHATBOT_GENERATE', true),
+        'generate_model' => env('CHATBOT_GENERATE_MODEL', 'gpt-4.1-mini'),
+        'usd_php' => (float) env('CHATBOT_USD_PHP', 58),
         // Ang customer na sinabi ng Meta na hindi maabot (#551, #10 ng window): walang padalang hindi sagot hanggang sumulat
         // siya (CustomerReach). false = walang bagong marka at walang laktaw, pang-rollback nang walang deploy.
         'stop_unreachable' => (bool) env('CHATBOT_STOP_UNREACHABLE', true),
@@ -416,8 +421,15 @@ return [
     // forbeast_site sa itaas; walang URL = hindi naka-set up. Ang mga bilang ng kusang lipat at echo ay ang sa gateway.
     // app_id: ang Meta app ng incepxionbot, para makilala ang echo nito (Bot Health). Ang mga event nito ay sa
     // /api/gateway/events/incepxionbot (ang webhook na inilalagay ng Likha kada page).
-    'incepxionbot' => [
-        'url' => rtrim((string) env('INCEPXIONBOT_URL', ''), '/'),
+    // Spec 421: the Image Host (botcake.pro) upload API (spec 162 contract part A). The key is per company: the
+    // app setting image_host.api_key (encrypted, per company through CompanySetting) wins over IMAGE_HOST_KEY.
+    'image_host' => [
+        'url' => rtrim((string) env('IMAGE_HOST_URL', 'https://botcake.pro'), '/'),
+        'key' => env('IMAGE_HOST_KEY'),
+        'timeout' => (int) env('IMAGE_HOST_TIMEOUT', 20),
+    ],
+
+    'incepxionbot' => [        'url' => rtrim((string) env('INCEPXIONBOT_URL', ''), '/'),
         'key' => env('INCEPXIONBOT_KEY'),
         'webhook_secret' => env('INCEPXIONBOT_WEBHOOK_SECRET'),
         'timeout' => (int) env('INCEPXIONBOT_TIMEOUT', 10),

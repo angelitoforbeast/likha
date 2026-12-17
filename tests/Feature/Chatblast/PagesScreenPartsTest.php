@@ -173,7 +173,7 @@ class PagesScreenPartsTest extends PagesScreenTestCase
 
         // Ang mga hintay ng totoong page laban sa lock ng server: kapag 25 s o mas maikli ang kabuuan, ang page na naiwan ang
         // lock ay magiging Unavailable.
-        $this->assertSame(1, preg_match('/\bWAITS: \[([\d, ]+)\]/', $this->get('/chatbot/pages')->getContent(), $m), 'WAITS is in the page');
+        $this->assertSame(1, preg_match('/\bWAITS: \[([\d, ]+)\]/', $this->get('/chatbot/pages/table')->getContent(), $m), 'WAITS is in the page');
         $waits = array_map('intval', explode(',', $m[1]));
         $this->assertCount(5, $waits, '6 tries');
         $this->assertGreaterThan(PagesNewAds::LOCK_SECONDS * 1000, array_sum($waits));
@@ -619,7 +619,7 @@ class PagesScreenPartsTest extends PagesScreenTestCase
     {
         $view = (string) file_get_contents(resource_path('views/chatbot/index.blade.php'));
         $this->assertStringNotContainsString("route('chatbot.data.extra')", $view, 'an old route cache has no such name, and the whole screen would fail');
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('/data-extra-url="([^"]+)"/', $html, $m));
         $this->assertSame(route('chatbot.data.extra'), $m[1]);
 

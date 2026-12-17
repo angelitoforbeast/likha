@@ -141,7 +141,7 @@ class ChatbotAiCompareTest extends ChatbotAiProviderTestCase
 
     public function test_S_150_D14_the_comparison_screen_is_on_the_pages_screen_and_fits_a_phone(): void
     {
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
 
         $this->assertStringContainsString('data-ai-compare-url="' . route('chatbot.ai.compare') . '"', $html);
         // Ang table ay nasa sariling kahon na naii-scroll (hindi ang buong page) sa makitid na screen.

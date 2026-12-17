@@ -63,7 +63,7 @@ abstract class PagesScreenTestCase extends ChatblastTestCase
     {
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
-        $html ??= $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html ??= $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $files = [];
         foreach (['html' => $html, 'json' => $this->getJson('/chatbot/data?first=1')->assertOk()->getContent()] as $ext => $content) {
             $files[$ext] = tempnam(sys_get_temp_dir(), 'scr') . '.' . $ext;

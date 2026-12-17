@@ -262,7 +262,7 @@ class CommentPermissionTest extends ChatblastTestCase
         $this->assertSame(['no_permission', 'incepxion', 'gateway'], [$rows['Page Uno']['comment_permission'], $rows['Page Uno']['comment_route'], $rows['Page Uno']['provider']]);
         $this->assertArrayNotHasKey('comment_permission', $rows['Page Dos'], 'not known: the row JSON is as before');
 
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertStringContainsString('function commentPermissionNote(r)', $html);
         $this->assertStringContainsString("r.comment_permission !== 'no_permission'", $html);
         $this->assertStringContainsString("text: 'Walang comment permission'", $html);

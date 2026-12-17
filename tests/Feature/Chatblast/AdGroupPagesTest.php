@@ -160,7 +160,7 @@ class AdGroupPagesTest extends ChatblastTestCase
         $this->actingAs($this->user('Marketing', 'mkt@example.test'));
         $this->getJson('/chatbot/ad-groups?page=Page%20P')->assertOk();
         $this->postJson('/chatbot/ad-groups', ['page' => 'Page P', 'name' => 'Item B', 'ads' => '222'])->assertOk();
-        $this->get('/chatbot/pages')->assertOk()->assertSee('data-ag-url', false)->assertSee('js/chatbot-adgroups.js', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('data-ag-url', false)->assertSee('js/chatbot-adgroups.js', false);
     }
 
     // ---- Spec 212: ang uri ng bawat ID, ang roll-up, ang "Ads not in a group yet" na walang sakop na ad, at ang tahimik ----

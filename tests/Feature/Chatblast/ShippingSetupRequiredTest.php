@@ -302,7 +302,7 @@ class ShippingSetupRequiredTest extends ChatblastTestCase
         $this->check('Page Uno', ['ok' => false, 'x' => [self::NO_FLOW, '2 custom fields named message in Botcake — keep only one']]);
         $this->check('Page Dos', ['ok' => true, 'x' => []]);
 
-        $this->warmProblems()->get('/chatbot/pages')->assertOk();
+        $this->warmProblems()->get('/chatbot/pages/table')->assertOk();
         $rows = collect($this->getJson('/chatbot/data')->assertOk()->json('rows'))->keyBy('page');
         $this->assertSame([self::NO_FLOW, '2 custom fields named message in Botcake — keep only one'], $rows['Page Uno']['no_shipping_setup']);
         $this->assertNull($rows['Page Dos']['no_shipping_setup']);
@@ -313,7 +313,7 @@ class ShippingSetupRequiredTest extends ChatblastTestCase
     /** Pinapatakbo ang mga helper ng badge at ng tinanggihang "+ Page" (shipping-badge:start/end) sa Node. */
     private function node(string $expr): mixed
     {
-        $html = $this->warmProblems()->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// shipping-badge:start(.*?)// shipping-badge:end~s', $html, $m), 'the helpers are on the page');
         $node = (new ExecutableFinder)->find('node');
         if ($node === null) {
@@ -338,7 +338,7 @@ class ShippingSetupRequiredTest extends ChatblastTestCase
             null, null, null,
         ], $this->node('[['.json_encode(self::NO_FLOW).', '.json_encode(self::NO_FIELD).'], [], null, "x"].map(shippingBadge)'));
 
-        $html = $this->warmProblems()->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match("~\[pickBox\(r\), r\.page, fbAnchor\(r\), shippingBadgeEl\(r\),~", $html), 'the badge right after the name');
         // Bumubukas sa tap o click (details) para sa phone, at may title.
         $this->assertSame(1, preg_match("~el\('details', \{[^}]*'data-no-shipping'~", $html));
@@ -358,7 +358,7 @@ class ShippingSetupRequiredTest extends ChatblastTestCase
             $this->node('pageRefusalLines('.json_encode($data).')'));
         $this->assertNull($this->node('pageRefusalLines({error: "The page name is required."})'), 'other errors keep the plain line');
 
-        $html = $this->warmProblems()->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~<div id="page-refused" class="[^"]*border-red-300 bg-red-50[^"]*" role="alert">\s*<p id="page-refused-text"[^>]*></p>\s*<ul id="page-missing"~', $html));
         $this->assertSame(1, preg_match('~<button id="page-again" type="button" class="cb-btn hidden">Check again</button>~', $html));
         $this->assertStringContainsString("\$('page-again').addEventListener('click', () => \$('page-form').requestSubmit());", $html);

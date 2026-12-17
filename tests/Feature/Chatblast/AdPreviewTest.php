@@ -103,7 +103,7 @@ class AdPreviewTest extends ChatblastTestCase
         $this->preview('12a')->assertStatus(422);
         $this->preview('111', 'No Such Page')->assertNotFound();
         $this->preview('999', 'Page Q')->assertOk();
-        $this->get('/chatbot/pages')->assertOk()->assertSee('data-ag-ad-url', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('data-ag-ad-url', false);
 
         $this->actingAs($this->user('Data Encoder', 'enc@example.test'));
         $this->preview('111')->assertForbidden();

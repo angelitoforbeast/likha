@@ -79,7 +79,7 @@ PRICE: ₱1"],
         $col = collect($data['columns'])->firstWhere('key', 'shop_details');
         $this->assertSame(['SHOP DETAILS', 'auto'], [$col['label'], $col['kind']]);
         $this->assertSame("PAGE: Alexa Angeles\nITEM: GLOW TAPE\nPRICE: ₱198\nQUANTITY: 2", $data['rows'][0]['cells']['shop_details']);
-        $this->get('/chatbot/pages')->assertOk()->assertSee(ShopDetails::NOTE);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee(ShopDetails::NOTE);
 
         $this->postJson('/chatbot/cell', ['page_name' => 'Alexa Angeles', 'key' => 'shop_details', 'value' => 'typed'])
             ->assertStatus(422)->assertJsonPath('error', ShopDetails::READ_ONLY);

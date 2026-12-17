@@ -101,6 +101,8 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['GET', 'platform/companies', 'site-identity.platform.companies'],
         ['POST', 'platform/companies/{id}/approve', 'site-identity.platform.companies.approve'],
         ['POST', 'platform/companies/{id}/reject', 'site-identity.platform.companies.reject'],
+        // Spec 421: the bot's Page settings screens (list, editor, Generate) through one route, the action in the path.
+        ['GET', 'page-settings/{action}', 'site-identity.page-settings'],
     ];
 
     /** The chart edit bodies agreed with the bot (every write carries `version`, an add carries `add_key`). */
@@ -187,14 +189,14 @@ class IdentityContractTest extends SiteIdentityTestCase
         $ceo = $this->person('likha', 'CEO');
         $this->identityOn(false);
         foreach (self::ROUTES as [$method, $path]) {
-            $p = str_replace(['{id}', '{box}'], [(string) $ceo->id, 'aaaaaaaaaaaa'], $path);
+            $p = str_replace(['{id}', '{box}', '{action}'], [(string) $ceo->id, 'aaaaaaaaaaaa', 'list'], $path);
             $this->assertError($this->api($method, $p, $method === 'GET' ? null : [], $ceo), 404, 'not_found');
         }
         DB::table('app_settings')->insert(['key' => 'site_identity.enabled', 'value' => '0', 'created_at' => now(), 'updated_at' => now()]);
         $this->assertError($this->api('GET', 'roles', null, $ceo), 404, 'not_found');
         $this->identityOn(true);
         foreach (self::ROUTES as [$method, $path]) {
-            $p = str_replace(['{id}', '{box}'], [(string) $ceo->id, 'aaaaaaaaaaaa'], $path);
+            $p = str_replace(['{id}', '{box}', '{action}'], [(string) $ceo->id, 'aaaaaaaaaaaa', 'list'], $path);
             $this->assertError($this->send($method, self::PREFIX . $p, ['Content-Type' => 'application/json'], ''), 401, 'unauthorized');
         }
     }

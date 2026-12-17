@@ -432,7 +432,13 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatbot')->name('chatb
     Route::post('/test/reset', [\App\Http\Controllers\ChatbotTabsController::class, 'testReset'])->middleware('throttle:30,1,chatbot-test')->name('test.reset');
     Route::post('/test/skip', [\App\Http\Controllers\ChatbotTabsController::class, 'testSkip'])->middleware('throttle:60,1,chatbot-test-skip')->name('test.skip');
 
-    Route::get('/pages', [\App\Http\Controllers\ChatbotController::class, 'index'])->name('pages.index');
+    // Spec 421: the list of pages and one page's editor; the old grid is "Table view" (/pages/table). The screens read
+    // and write through /pages-api/{action} (PageSettingsApi, the same actions the bot calls through the identity API).
+    Route::get('/pages', [\App\Http\Controllers\ChatbotPagesController::class, 'list'])->name('pages.index');
+    Route::get('/pages/table', [\App\Http\Controllers\ChatbotController::class, 'index'])->name('pages.table');
+    Route::get('/pages/{page}', [\App\Http\Controllers\ChatbotPagesController::class, 'editor'])->where('page', '[^/]{1,255}')->name('pages.editor');
+    Route::match(['GET', 'POST'], '/pages-api/{action}', [\App\Http\Controllers\ChatbotPagesController::class, 'api'])->where('action', '[a-z-]{1,30}')
+        ->middleware('throttle:240,1,chatbot-pages-api')->name('pages.api');
     Route::get('/data', [\App\Http\Controllers\ChatbotController::class, 'data'])->name('data');
     Route::get('/data/extra', [\App\Http\Controllers\ChatbotController::class, 'extra'])->middleware('throttle:240,1,chatbot-data-extra')->name('data.extra');
     Route::post('/cell', [\App\Http\Controllers\ChatbotController::class, 'cell'])->middleware('throttle:120,1,chatbot-cell')->name('cell');

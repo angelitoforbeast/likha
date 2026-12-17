@@ -1,0 +1,256 @@
+<?php
+
+namespace Tests\Feature\Chatblast;
+
+use App\Services\Chatbot\PageGenerateAi;
+use App\Services\PageSettings;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+
+/**
+ * Spec 421 phase 2: Generate on the page editor. The AI is a fake (no AI is called), the Image Host is faked over HTTP;
+ * the result is Was / New per field and nothing is saved until the editor's Save.
+ */
+class PageGenerate421Test extends ChatblastTestCase
+{
+    private const PHOTO = 'https://botcake.pro/i/product-1.png';
+    private const OUTSIDE_PHOTO = 'https://photos.example.com/p.png';
+
+    /** @var array<int, array{page: string, system: string, user: string}> */
+    public array $asked = [];
+    public bool $aiFails = false;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Queue::fake();
+        $this->page('Page Uno', '1001');
+        $s = app(PageSettings::class);
+        $s->set('Page Uno', 'chatbot', 'main_flow', 'Hi po {name}! Old main flow.');
+        $s->set('Page Uno', 'chatbot', 'seq_1', 'Old follow-up one');
+        $s->set('Page Uno', 'chatbot', 'seq_img_1', 'https://botcake.pro/i/old-step-1.png');
+        $s->set('Page Uno', 'chatbot', 'seq_3', 'Old follow-up three');
+
+        $test = $this;
+        $this->app->instance(PageGenerateAi::class, new class($test) extends PageGenerateAi {
+            public function __construct(private PageGenerate421Test $test)
+            {
+            }
+
+            public function choice(string $page): array
+            {
+                return ['openai', 'gpt-4.1-mini'];
+            }
+
+            public function ask(string $page, string $system, string $user): array
+            {
+                $this->test->asked[] = compact('page', 'system', 'user');
+                $base = ['provider' => 'openai', 'model' => 'gpt-4.1-mini', 'tokens_in' => 3000, 'tokens_out' => 5000];
+                if ($this->test->aiFails) return $base + ['ok' => false, 'error' => 'OpenAI has no credit on this key.'];
+                [$texts, $pics] = array_pad(explode("Pictures to word:", $user), 2, '');
+                preg_match_all('/^- ([a-z0-9_]+):/m', $texts, $t);
+                preg_match_all('/^- ([a-z0-9_]+):/m', $pics, $p);
+
+                return $base + ['ok' => true, 'answer' => [
+                    'texts' => array_combine($t[1], array_map(fn ($k) => 'New ' . $k . ' for {name}', $t[1])),
+                    'images' => array_combine($p[1], array_map(fn ($k) => ['title' => 'Title ' . $k, 'sub' => 'Sub ' . $k], $p[1])),
+                ]];
+            }
+        });
+        Http::swap(new Factory());
+        Http::preventStrayRequests();
+        $n = 0;
+        Http::fake([
+            self::PHOTO => Http::response($this->png(), 200, ['Content-Type' => 'image/png']),
+            'https://botcake.pro/api/v1/images' => function () use (&$n) {
+                $n++;
+
+                return Http::response(['id' => $n, 'url' => 'https://botcake.pro/i/gen-' . $n . '.png', 'folder' => ['id' => 3, 'name' => '1001'],
+                    'width' => 1080, 'height' => 1080, 'bytes' => 1000], 201);
+            },
+        ]);
+        config(['services.image_host.key' => 'ih_test_key']);
+    }
+
+    private function png(): string
+    {
+        $im = imagecreatetruecolor(300, 200);
+        imagefill($im, 0, 0, imagecolorallocate($im, 200, 120, 40));
+        ob_start();
+        imagepng($im);
+
+        return (string) ob_get_clean();
+    }
+
+    private function form(array $over = []): array
+    {
+        return $over + [
+            'product_name' => 'Collagen Coffee', 'prices' => [['label' => '1 box', 'price' => '499'], ['label' => '2 boxes', 'price' => '899']],
+            'quantity' => '1 / 2', 'item_name' => 'COLLAGEN COFFEE', 'product_photos' => [self::PHOTO, self::OUTSIDE_PHOTO],
+            'selling_points' => "Sugar-free\nWith collagen", 'who_buys' => 'Women 30+', 'promo' => 'Free shipping', 'language' => 'Taglish',
+        ];
+    }
+
+    private function generated(array $body): array
+    {
+        $token = $this->postJson('/chatbot/pages-api/generate', $body + ['page' => '1001'])->assertOk()->json('token');
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{32}$/', $token);
+
+        return $this->getJson('/chatbot/pages-api/generate-status?token=' . $token)->assertOk()->json();
+    }
+
+    private function byKey(array $result): array
+    {
+        return collect($result['fields'])->keyBy('key')->all();
+    }
+
+    public function test_generate_writes_every_text_and_picture_as_was_and_new_and_saves_nothing(): void
+    {
+        $this->actingAs($this->user());
+        $r = $this->generated(['form' => $this->form()]);
+
+        $this->assertSame('done', $r['state']);
+        $f = $this->byKey($r);
+        // Texts: the messages, the follow-ups the page uses (up to step 3), after order 1-4, comments and the AI prompts.
+        foreach (['main_flow', 'main_flow_2', 'fill_up_form', 'loop_3_form', 'seq_1', 'seq_2', 'seq_3', 'after_order_1', 'after_order_4', 'comment_reply_1', 'comment_pm', 'prompt_1', 'prompt_3'] as $k) {
+            $this->assertSame('New ' . $k . ' for {name}', $f[$k]['new'], $k);
+            $this->assertSame('text', $f[$k]['kind']);
+        }
+        $this->assertArrayNotHasKey('seq_4', $f);
+        $this->assertSame('Hi po {name}! Old main flow.', $f['main_flow']['was']);
+        $this->assertSame('messages', $f['main_flow']['group']);
+        $this->assertSame('followups', $f['seq_2']['group']);
+        // The product as typed.
+        $this->assertSame('Collagen Coffee', $f['product_name']['new']);
+        $this->assertSame('1 box - 499 / 2 boxes - 899', $f['price']['new']);
+        $this->assertSame("Sugar-free\nWith collagen", $f['selling_points']['new']);
+        // Pictures: main, one per follow-up and after order, made here and uploaded into the page's folder.
+        foreach (['picture', 'seq_img_1', 'seq_img_3', 'after_order_img_2'] as $k) {
+            $this->assertSame('image', $f[$k]['kind'], $k);
+            $this->assertNull($f[$k]['error'], $k);
+            $this->assertMatchesRegularExpression('#^https://botcake\.pro/i/gen-\d+\.png$#', $f[$k]['new']);
+        }
+        $this->assertSame('https://botcake.pro/i/old-step-1.png', $f['seq_img_1']['was']);
+        $uploads = Http::recorded(fn ($req) => $req->url() === 'https://botcake.pro/api/v1/images');
+        $this->assertCount(8, $uploads); // picture + 3 follow-ups + 4 after order
+        foreach ($uploads as [$req]) {
+            $this->assertTrue($req->hasHeader('Authorization', 'Bearer ih_test_key'));
+            $this->assertTrue(collect($req->data())->contains(fn ($p) => ($p['name'] ?? '') === 'folder' && ($p['contents'] ?? '') === '1001'));
+            $file = collect($req->data())->firstWhere('name', 'file');
+            $this->assertSame([1080, 1080], array_slice(getimagesizefromstring($file['contents']), 0, 2));
+        }
+        // The photo on the Image Host was read; a photo on any other address never is.
+        Http::assertSent(fn ($req) => $req->url() === self::PHOTO);
+        Http::assertNotSent(fn ($req) => str_contains($req->url(), 'photos.example.com'));
+        // The cost of the run, from the model's price.
+        $this->assertSame('gpt-4.1-mini', $r['cost']['model']);
+        $this->assertSame(3000, $r['cost']['tokens_in']);
+        $this->assertGreaterThan(0, $r['cost']['usd']);
+        // One question, in the company's language choice, with the product facts.
+        $this->assertCount(1, $this->asked);
+        $this->assertStringContainsString('Taglish', $this->asked[0]['system']);
+        $this->assertStringContainsString('1 box = PHP 499; 2 boxes = PHP 899', $this->asked[0]['user']);
+        // Nothing saved: the editor's draft takes what is picked, Save keeps it.
+        $s = app(PageSettings::class);
+        $this->assertSame('Hi po {name}! Old main flow.', $s->get('Page Uno', 'chatbot', 'main_flow'));
+        $this->assertNull($s->get('Page Uno', 'chatbot', 'seq_2'));
+        $this->assertNull($s->get('Page Uno', 'chatbot', 'product_name'));
+    }
+
+    public function test_without_an_image_host_key_the_texts_are_still_written_and_the_pictures_say_why(): void
+    {
+        config(['services.image_host.key' => null]);
+        $this->actingAs($this->user());
+        $r = $this->generated(['form' => $this->form()]);
+
+        $this->assertSame('done', $r['state']);
+        $f = $this->byKey($r);
+        $this->assertSame('New main_flow for {name}', $f['main_flow']['new']);
+        $this->assertSame('Not uploaded: Image Host key missing', $f['picture']['error']);
+        $this->assertSame('', $f['seq_img_1']['new']);
+        Http::assertNotSent(fn ($req) => str_contains($req->url(), '/api/v1/images'));
+        // The estimate says so before it runs.
+        $e = $this->postJson('/chatbot/pages-api/generate-estimate', ['page' => '1001', 'form' => $this->form()])->assertOk()->json();
+        $this->assertFalse($e['image_host']);
+        $this->assertSame('gpt-4.1-mini', $e['model']);
+        $this->assertGreaterThan(0, $e['usd']);
+        $this->assertSame(8, $e['images']);
+    }
+
+    public function test_regenerate_writes_only_the_fields_asked(): void
+    {
+        $this->actingAs($this->user());
+        $r = $this->generated(['form' => $this->form(), 'only' => ['seq_2']]);
+
+        $this->assertSame(['seq_2'], array_keys($this->byKey($r)));
+        $this->assertStringContainsString('- seq_2:', $this->asked[0]['user']);
+        $this->assertStringNotContainsString('- main_flow:', $this->asked[0]['user']);
+        Http::assertNotSent(fn ($req) => str_contains($req->url(), '/api/v1/images'));
+        // A picture alone: no text asked of the AI beyond its words, one upload.
+        $r = $this->generated(['form' => $this->form(), 'only' => ['seq_img_3']]);
+        $this->assertSame(['seq_img_3'], array_keys($this->byKey($r)));
+        $this->assertCount(1, Http::recorded(fn ($req) => str_contains($req->url(), '/api/v1/images')));
+        // A field Generate does not write, or a system key, is refused.
+        $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $this->form(), 'only' => ['restricted_until']])->assertStatus(422);
+        $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $this->form(), 'only' => []])->assertStatus(422);
+    }
+
+    public function test_the_form_is_checked_the_result_is_for_its_owner_only_and_an_ai_failure_is_said(): void
+    {
+        $this->actingAs($this->user());
+        $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $this->form(['product_name' => ''])])
+            ->assertStatus(422)->assertJsonPath('errors.product_name', 'Type the product name.');
+        $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $this->form(['prices' => [['label' => '1 box', 'price' => '']]])])
+            ->assertStatus(422)->assertJsonStructure(['errors' => ['prices']]);
+        $this->postJson('/chatbot/pages-api/generate', ['page' => '9999', 'form' => $this->form()])->assertNotFound();
+        $this->getJson('/chatbot/pages-api/generate')->assertStatus(405);
+        $this->assertSame([], $this->asked);
+
+        $token = $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $this->form()])->json('token');
+        $this->getJson('/chatbot/pages-api/generate-status?token=' . $token)->assertOk();
+        // Someone else (same company) cannot read it; a made-up token is gone.
+        $this->actingAs($this->user('CEO', 'other-ceo@example.test'));
+        $this->getJson('/chatbot/pages-api/generate-status?token=' . $token)->assertNotFound();
+        $this->getJson('/chatbot/pages-api/generate-status?token=' . str_repeat('a', 32))->assertNotFound();
+
+        $this->aiFails = true;
+        $uploads = count(Http::recorded(fn ($req) => str_contains($req->url(), '/api/v1/images')));
+        $r = $this->generated(['form' => $this->form()]);
+        $this->assertSame('failed', $r['state']);
+        $this->assertSame('OpenAI has no credit on this key.', $r['error']);
+        $this->assertCount($uploads, Http::recorded(fn ($req) => str_contains($req->url(), '/api/v1/images')));
+
+        // Turned off: refused, and the editor shows no Generate.
+        config(['services.chatbot.generate' => false]);
+        $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $this->form()])->assertForbidden();
+        $this->get('/chatbot/pages/1001')->assertOk()->assertSee('data-generate="0"', false);
+        // The API says so too (the bot's screens read it there).
+        $this->getJson('/chatbot/pages-api/page?page=1001')->assertOk()->assertJsonPath('generate', false);
+        $this->getJson('/chatbot/pages-api/list')->assertOk()->assertJsonPath('generate', false);
+        config(['services.chatbot.generate' => true]);
+        $this->get('/chatbot/pages/1001')->assertOk()->assertSee('data-generate="1"', false)->assertSee('chatbot-page-generate.js', false);
+    }
+
+    /**
+     * Amendment 421-4 item 9: a product photo over 24 million pixels or 10 MB is never decoded (the size is read from
+     * its header first), and a run that dies without an answer is said as failed, not left "running".
+     */
+    public function test_421_4_9_a_huge_photo_is_never_decoded_and_a_dead_run_is_failed(): void
+    {
+        $header = fn (int $w, int $h) => "\x89PNG\r\n\x1a\n".pack('N', 13).'IHDR'.pack('NN', $w, $h)."\x08\x06\x00\x00\x00".pack('N', 0);
+        $this->assertFalse(\App\Services\Chatbot\PageImages::decodable($header(6000, 5000)), '30 million pixels');
+        $this->assertFalse(\App\Services\Chatbot\PageImages::decodable($header(1000, 1000).str_repeat("\0", 10 * 1024 * 1024)), 'over 10 MB');
+        $this->assertTrue(\App\Services\Chatbot\PageImages::decodable($header(4000, 6000)), '24 million pixels');
+        $this->assertFalse(\App\Services\Chatbot\PageImages::decodable('not a picture'));
+
+        // A run whose process died (no answer written) is failed once it is past the run's time limit.
+        $this->actingAs($ceo = $this->user());
+        $gen = app(\App\Services\Chatbot\PageGenerate::class);
+        $key = (new \ReflectionMethod(\App\Services\Chatbot\PageGenerate::class, 'key'))->invoke(null, \App\Support\Company::current(), str_repeat('d', 32));
+        \Illuminate\Support\Facades\Cache::put($key, ['state' => 'running', 'page' => 'Page Uno', 'user' => $ceo->id, 'at' => now()->subSeconds(\App\Services\Chatbot\PageGenerate::RUN_SECONDS + 5)->toIso8601String()], 600);
+        $this->assertSame('failed', $gen->status(str_repeat('d', 32))['state']);
+        \Illuminate\Support\Facades\Cache::put($key, ['state' => 'running', 'page' => 'Page Uno', 'user' => $ceo->id, 'at' => now()->subSeconds(30)->toIso8601String()], 600);
+        $this->assertSame('running', $gen->status(str_repeat('d', 32))['state']);
+    }
+}

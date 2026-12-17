@@ -84,7 +84,7 @@ class AiLoadTest extends AiKeyPoolTestCase
         $rows = collect($this->getJson('/chatbot/data')->assertOk()->json('rows'))->keyBy('page');
         $this->assertSame(['stopped', self::STOPPED_NOTE], [$rows['Page Uno']['ai_load']['state'], $rows['Page Uno']['ai_load']['note']]);
         // Ang page ay may sariling lugar sa row at sa AI dialog para sa note.
-        $this->get('/chatbot/pages')->assertOk()->assertSee('ai-load-note', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('ai-load-note', false);
     }
 
     public function test_S_210_6_4_the_state_is_cached_60_seconds_so_a_top_up_resumes_the_ai_within_a_minute(): void

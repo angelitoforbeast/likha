@@ -351,7 +351,7 @@ class PromoAiTest extends ChatblastTestCase
         Http::fake(['api.openai.com/*' => fn () => $this->fail('the page called the AI')]);
         $this->actingAs($this->user());
 
-        $this->get('/chatbot/pages')->assertOk()->assertSee('Re-analyse promos');
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('Re-analyse promos');
         $data = $this->getJson('/chatbot/data')->assertOk()->json();
         $this->getJson('/chatbot/data?first=1')->assertOk();
         foreach (['stats', 'checks'] as $part) $this->getJson('/chatbot/data/extra?part=' . $part)->assertOk();
@@ -434,7 +434,7 @@ class PromoAiTest extends ChatblastTestCase
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
         if (!auth()->check()) $this->actingAs($this->user());
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// ' . $marker . ':start(.*?)// ' . $marker . ':end~s', $html, $m), $marker . ' is on the page');
         $file = tempnam(sys_get_temp_dir(), 'pa') . '.mjs';
         file_put_contents($file, $m[1] . "\n" . $script);
@@ -514,7 +514,7 @@ class PromoAiTest extends ChatblastTestCase
         $this->assertSame("Analysis failed\nTried 2026-12-13 03:10", $out['failed']);
 
         // The page's whole script still parses (one syntax error would break the whole page).
-        $html = $this->get('/chatbot/pages')->getContent();
+        $html = $this->get('/chatbot/pages/table')->getContent();
         $script = collect(explode('<script>', $html))->first(fn ($part) => str_contains($part, 'pages-sort:start'));
         $file = tempnam(sys_get_temp_dir(), 'pap') . '.js';
         file_put_contents($file, explode('</script>', $script)[0]);

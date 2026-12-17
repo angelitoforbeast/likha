@@ -28,7 +28,7 @@ class ChatbotConnectedFilterTest extends ChatblastTestCase
     {
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// connected-filter:start(.*?)// connected-filter:end~s', $html, $m), 'the helper is on the page');
         $file = tempnam(sys_get_temp_dir(), 'cf') . '.mjs';
         file_put_contents($file, $m[1] . "\n" . $script);
@@ -74,7 +74,7 @@ class ChatbotConnectedFilterTest extends ChatblastTestCase
 
         $this->assertSame([['Botcake', 'Forbeast'], ['Botcake', 'Forbeast', 'Zeta'], ['Botcake', 'Forbeast']], $out);
 
-        $html = $this->get('/chatbot/pages')->getContent();
+        $html = $this->get('/chatbot/pages/table')->getContent();
         // Ang buong script ng page ay buo pa rin (isang syntax error ay sisira sa buong page).
         $script = collect(explode('<script>', $html))->first(fn ($part) => str_contains($part, 'connected-filter:start'));
         $this->assertNotNull($script);

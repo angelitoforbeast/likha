@@ -417,7 +417,7 @@ class GatewayPerPageTest extends ChatblastTestCase
         $this->postJson('/chatbot/gateway', ['page_name' => 'Page Uno', 'gateway' => 'pancake'])->assertStatus(422);
         $this->assertSame('forbeast', Gateways::active('Page Dos'));
         $this->assertNotNull(PageSetting::where('provider', 'chatbot')->where('key', 'gateway')->where('active', true)->value('created_by'));
-        $this->get('/chatbot/pages')->assertOk()->assertSee('data-gateway-url', false);
+        $this->get('/chatbot/pages/table')->assertOk()->assertSee('data-gateway-url', false);
         // Ang Connections: may card ang incepxionbot, at ang Test nito ay sa sariling URL at token.
         $card = $this->getJson('/chatbot/connections?page_name=Page%20Uno')->assertOk()->json('incepxionbot');
         $this->assertSame(['••••oken', true], [$card['token'], $card['connected']]);

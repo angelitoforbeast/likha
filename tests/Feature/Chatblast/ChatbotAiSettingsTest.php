@@ -183,7 +183,7 @@ class ChatbotAiSettingsTest extends ChatbotAiProviderTestCase
         $this->assertNotSame('', (string) $res->json('error'));
         $this->assertSame('qwen3:14b', $this->shown()[self::TECH]['local_model']);
         // Ang screen: ang AI control ng page at ang site default ay nasa markup, at ang palyang save ay ibinabalik ang dati.
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertStringContainsString('data-ai-url="' . route('chatbot.ai') . '"', $html);
         $this->assertStringContainsString('data-ai-site-url="' . route('chatbot.ai.site') . '"', $html);
         $this->assertStringContainsString('aiRevert', $html);
@@ -273,7 +273,7 @@ class ChatbotAiSettingsTest extends ChatbotAiProviderTestCase
         $this->says('hello');
 
         $out = $this->getJson('/chatbot/data')->getContent() . $this->getJson('/chatbot/changes')->getContent()
-            . $this->getJson('/chatbot/ai/compare?page=' . urlencode(self::TECH))->getContent() . $this->get('/chatbot/pages')->getContent();
+            . $this->getJson('/chatbot/ai/compare?page=' . urlencode(self::TECH))->getContent() . $this->get('/chatbot/pages/table')->getContent();
         $db = collect(['chatbot_ai_requests', 'chatbot_events', 'page_settings', 'app_settings'])->map(fn ($t) => json_encode(DB::table($t)->get()))->implode(' ');
         foreach (['local-secret-value', 'sk-test-not-real'] as $key) {
             $this->assertStringNotContainsString($key, $out, $key);

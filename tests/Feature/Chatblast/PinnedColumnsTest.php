@@ -13,7 +13,7 @@ class PinnedColumnsTest extends ChatblastTestCase
     {
         $this->actingAs($this->user());
 
-        return $this->get('/chatbot/pages')->assertOk()->getContent();
+        return $this->get('/chatbot/pages/table')->assertOk()->getContent();
     }
 
     public function test_S_225_2_1_each_pinned_column_has_one_fixed_width(): void

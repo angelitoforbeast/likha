@@ -88,7 +88,7 @@ class ChatbotCheckCacheTest extends ChatblastTestCase
     {
         $node = (new ExecutableFinder())->find('node');
         if ($node === null) $this->markTestSkipped('Node is not installed.');
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// ' . $marker . ':start(.*?)// ' . $marker . ':end~s', $html, $m), $marker . ' is in the page');
         $file = tempnam(sys_get_temp_dir(), 'chk') . '.mjs';
         file_put_contents($file, html_entity_decode($m[1], ENT_QUOTES) . "\n" . $script);
@@ -248,7 +248,7 @@ class ChatbotCheckCacheTest extends ChatblastTestCase
         $this->assertSame(['PICTURE: link broken (404)'], $checks['Page Uno']['reasons'], 'the next load shows the forced result');
         $this->assertSame([], $checks['Page Dos']['reasons'], 'the other row is not re-checked');
 
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $this->assertStringContainsString("again.addEventListener('click', ev => { ev.stopPropagation(); runCheck(page, true); });", $html);
     }
 }

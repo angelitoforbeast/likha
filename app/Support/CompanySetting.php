@@ -42,6 +42,8 @@ final class CompanySetting
         'breakdown_cols', 'breakdown_col_format', 'astra_encoder_api_key', 'order_encode_model_extract',
         // Spec 412 (amendment 412-1): the company's business type (orders, appointments; BusinessType).
         'business_type',
+        // Spec 421: the company's Image Host (botcake.pro) API key, encrypted (Chatbot\ImageHost).
+        'image_host.api_key',
     ];
 
     /** Keys made of a prefix and a name or id (each such key is per company). */
