@@ -66,3 +66,16 @@ docs/specs/419-chart-easy.result.md and 108-chart-easy.result.md beside the spec
 |---|---|
 | "Sees all pages" covers only which Facebook Pages' data a user sees (chats, orders, CPP rows, etc.). It never opens routes or nav items: what screens a role can open stays exactly as today (Nav Settings / role permissions unchanged). Test that a role with "Sees all pages" still gets 403/hidden nav on screens its role cannot open. | Owner: "lahat ng page a, pero di lahat ng route. as is pa din yung mga viewable". |
 | HOLD the QA role seeding and any new roles: do not add roles in a migration yet. The owner is choosing a role list (marketing, encoding, QA levels); it will come in amendment 419-2. Build the "Sees all pages" setting and its defaults for existing roles as specified; keep the role-seeding code path ready to take a list. | Owner asked for a role recommendation first. |
+
+## Amendment 419-2 (owner, 2026-12-17): role list and a team filter
+| Change | Why |
+|---|---|
+| Roles (global `roles` table, shared by both companies). Rename "Marketing" to "Marketing Staff 1" and update every employee_profiles.role that holds it (3 profiles live) and every code/nav-setting reference to the old name, in one idempotent migration. Add if missing: "Marketing Staff 2", "Marketing Staff 3", "Senior Marketing", "Marketing Manager" (keep "Marketing - OIC"). These marketing roles: "Sees all pages" OFF (team pages only). | Owner: "marketing Staff nor marketing"; "yes gamitin mo" to the ladder Marketing, 2, 3, Senior, OIC, Manager. |
+| Add "Marketing Assistant 1", "Marketing Assistant 2", "Marketing Assistant 3", "Marketing Assistant - OIC": these are the encoding department under the term Marketing Assistant, "Sees all pages" ON. Keep "Data Encoder" and "Data Encoder - OIC" as they are (10 profiles hold the OIC); also add "Senior Data Encoder" and "Data Encoder 2", "Sees all pages" ON. | Owner: "iadd mo din marketing assistant, sa encoding din to, pero marketing assistant na term, marketing assistant 1 to 3, tsaka oic". |
+| Add "QA", "Senior QA", "QA - OIC" with "Sees all pages" ON. CEO and Admin ON. | Owner yes to the list. |
+| New roles get no screen access by default beyond what the role-permission system gives a new role today (Nav Settings decide); do not copy permissions. Say in the result what a new role can open by default. | Amendment 419-1: routes as is. |
+| Team filter: on every screen scoped by team (CPP, Marketing Summary, chat inbox, macro orders, Chatblast, sequences, order-encode final, bookings) a user whose visible pages span more than one team (Manager over two teams, CEO, sees-all roles) gets a "Team" filter: "All teams" (default, together) or pick one or more teams to see them separately. It only narrows what the user can already see. Same on the bot screens that show these. Remember the choice per user per screen in the browser (no new table). | Owner: "may team na dalawa under ako, may filter din ako para maview ko as team ... makita ko ng hiwalay, pero pwede ding magkasama". |
+
+Done-when additions: tests for the rename (profiles keep their role, nav settings still match), the seeded roles
+(idempotent), and the team filter (narrows only, never widens); screenshots of the Team filter on CPP and the chat inbox,
+both apps.
