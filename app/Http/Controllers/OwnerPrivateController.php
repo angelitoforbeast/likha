@@ -166,7 +166,7 @@ class OwnerPrivateController extends Controller
     private function checkActionWriteAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing'], true)) abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing Staff 1', 'Marketing'], true)) abort(403);
     }
 
     /**

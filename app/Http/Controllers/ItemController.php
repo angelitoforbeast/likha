@@ -44,7 +44,7 @@ class ItemController extends Controller
     private function checkAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing'], true)) {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing Staff 1', 'Marketing'], true)) {
             abort(404);
         }
     }
@@ -73,7 +73,7 @@ class ItemController extends Controller
         if (!in_array($viewAs, ['ceo', 'marketing'], true)) $viewAs = 'ceo';
         $effectiveIsCEO = $isCEO && $viewAs === 'ceo';
 
-        $viewRoleForCols = ($isCEO && $viewAs === 'marketing') ? 'Marketing' : $role;
+        $viewRoleForCols = ($isCEO && $viewAs === 'marketing') ? \App\Support\AccountRoles::MARKETING : $role;
         $colsCtrl = new \App\Http\Controllers\OwnerColumnSettingsController();
         $ownerPrivateColsConfig  = $colsCtrl->loadConfig('owner_private', $viewRoleForCols);
         $campaignsColsConfig     = $colsCtrl->loadConfig('campaigns', $viewRoleForCols);

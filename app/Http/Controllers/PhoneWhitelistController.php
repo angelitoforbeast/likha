@@ -24,7 +24,7 @@ class PhoneWhitelistController extends Controller
     private function canAccess(): bool
     {
         $role = $this->userRole();
-        return \App\Support\AccountRoles::isCeoOrOwner($role) || preg_match('/^(marketing|marketing\s*[-–—]\s*oic)$/iu', $role) === 1;
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || preg_match('/^(marketing(\s+staff\s+1)?|marketing\s*[-–—]\s*oic)$/iu', $role) === 1;
     }
 
     private function canDelete(): bool

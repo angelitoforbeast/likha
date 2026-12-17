@@ -23,20 +23,59 @@ class AccountRoles
     public const ADMIN = 'Admin';
     public const MARKETING_OIC = 'Marketing - OIC';
     public const DATA_ENCODER_OIC = 'Data Encoder - OIC';
-    public const MARKETING = 'Marketing';
+    /** Spec 419 amendment 2: the role once called "Marketing" (MARKETING_BEFORE_419), renamed by migration 419200. */
+    public const MARKETING = 'Marketing Staff 1';
     public const DATA_ENCODER = 'Data Encoder';
+
+    /** Spec 419 amendment 2: the old spelling of MARKETING. canonical() reads it as MARKETING, so a stale value still works. */
+    public const MARKETING_BEFORE_419 = 'Marketing';
+
+    // Spec 419 amendment 2: the role list (marketing ladder, marketing assistants = encoding, data encoders, QA).
+    public const MARKETING_MANAGER = 'Marketing Manager';
+    public const SENIOR_MARKETING = 'Senior Marketing';
+    public const MARKETING_STAFF_2 = 'Marketing Staff 2';
+    public const MARKETING_STAFF_3 = 'Marketing Staff 3';
+    public const MARKETING_ASSISTANT_OIC = 'Marketing Assistant - OIC';
+    public const MARKETING_ASSISTANT_1 = 'Marketing Assistant 1';
+    public const MARKETING_ASSISTANT_2 = 'Marketing Assistant 2';
+    public const MARKETING_ASSISTANT_3 = 'Marketing Assistant 3';
+    public const SENIOR_DATA_ENCODER = 'Senior Data Encoder';
+    public const DATA_ENCODER_2 = 'Data Encoder 2';
+    public const QA_OIC = 'QA - OIC';
+    public const SENIOR_QA = 'Senior QA';
+    public const QA = 'QA';
 
     /** Spec 385: the roles that pass every CEO check. */
     public const TOP = [self::OWNER, self::CEO];
 
-    /** Highest first. Data Encoder is last, below Marketing, as every nav seed lists it after Marketing. */
-    public const ALL = [self::OWNER, self::CEO, self::ADMIN, self::MARKETING_OIC, self::DATA_ENCODER_OIC, self::MARKETING, self::DATA_ENCODER];
+    /**
+     * Highest first within each department. Spec 419 amendment 2: the marketing ladder (Manager, OIC, Senior, Staff 1-3),
+     * the marketing assistants (encoding), the data encoders, then QA.
+     */
+    public const ALL = [
+        self::OWNER, self::CEO, self::ADMIN,
+        self::MARKETING_MANAGER, self::MARKETING_OIC, self::SENIOR_MARKETING, self::MARKETING, self::MARKETING_STAFF_2, self::MARKETING_STAFF_3,
+        self::MARKETING_ASSISTANT_OIC, self::MARKETING_ASSISTANT_1, self::MARKETING_ASSISTANT_2, self::MARKETING_ASSISTANT_3,
+        self::DATA_ENCODER_OIC, self::SENIOR_DATA_ENCODER, self::DATA_ENCODER_2, self::DATA_ENCODER,
+        self::QA_OIC, self::SENIOR_QA, self::QA,
+    ];
 
-    /** Spec 379: the role list in the order of the bot's API contract (GET roles). Spec 385: Owner first. */
-    public const CONTRACT_ORDER = [self::OWNER, self::CEO, self::ADMIN, self::MARKETING_OIC, self::MARKETING, self::DATA_ENCODER_OIC, self::DATA_ENCODER];
+    /** Spec 379: the role list in the order of the bot's API contract (GET roles). Spec 385: Owner first. Spec 419: = ALL. */
+    public const CONTRACT_ORDER = self::ALL;
 
-    /** The accounts a Marketing - OIC may reset, edit or deactivate: never an Owner, a CEO, an Admin or a peer OIC. */
-    public const MARKETING_OIC_TARGETS = [self::MARKETING, self::DATA_ENCODER_OIC, self::DATA_ENCODER];
+    /**
+     * The accounts a Marketing - OIC may reset, edit or deactivate: never an Owner, a CEO, an Admin, a peer OIC or the
+     * Marketing Manager above it. Spec 419 amendment 2: the marketing staff below it (Senior, Staff 1-3), the marketing
+     * assistants and the data encoders (as Marketing, Data Encoder - OIC and Data Encoder before); not QA.
+     */
+    public const MARKETING_OIC_TARGETS = [
+        self::SENIOR_MARKETING, self::MARKETING, self::MARKETING_STAFF_2, self::MARKETING_STAFF_3,
+        self::MARKETING_ASSISTANT_OIC, self::MARKETING_ASSISTANT_1, self::MARKETING_ASSISTANT_2, self::MARKETING_ASSISTANT_3,
+        self::DATA_ENCODER_OIC, self::SENIOR_DATA_ENCODER, self::DATA_ENCODER_2, self::DATA_ENCODER,
+    ];
+
+    /** Spec 419 amendment 2: the roles a Marketing - OIC may not give (on top of Owner, CEO and Admin). */
+    public const MARKETING_OIC_NOT_CREATABLE = [self::MARKETING_MANAGER, self::QA_OIC, self::SENIOR_QA, self::QA];
 
     /** The answers of mayActOn(). */
     public const CEO_PROTECTED = 'ceo_protected';
@@ -50,10 +89,14 @@ class AccountRoles
         self::FORBIDDEN => "You can't do this.",
     ];
 
-    /** The canonical spelling of a role in the list, or null when it is not one of them. */
+    /**
+     * The canonical spelling of a role in the list, or null when it is not one of them. Spec 419 amendment 2: the old
+     * spelling "Marketing" reads as "Marketing Staff 1".
+     */
     public static function canonical(?string $role): ?string
     {
         $key = self::key($role);
+        if ($key === self::key(self::MARKETING_BEFORE_419)) return self::MARKETING;
         foreach (self::ALL as $name) {
             if (self::key($name) === $key) {
                 return $name;
@@ -61,6 +104,24 @@ class AccountRoles
         }
 
         return null;
+    }
+
+    /** Spec 419 amendment 2: "Marketing Staff 1", or its old spelling "Marketing" (any case and spacing). */
+    public static function isMarketingStaff1(?string $role): bool
+    {
+        return self::canonical($role) === self::MARKETING;
+    }
+
+    /**
+     * Spec 419 amendment 2: the spellings under which rows of this role may be stored (nav visibility): "Marketing Staff 1"
+     * and its old "Marketing" for either of them, else the role as given. Migration 419200 renamed every stored row; the
+     * old spelling is read too so a row or a profile left with it (or written before the migration ran) still works.
+     *
+     * @return list<string>
+     */
+    public static function rowSpellings(string $role): array
+    {
+        return self::isMarketingStaff1($role) ? [self::MARKETING, self::MARKETING_BEFORE_419] : [$role];
     }
 
     /**
@@ -102,7 +163,8 @@ class AccountRoles
     /**
      * The roles the actor may give a new account, highest first: an Owner any of them, a CEO every one but Owner, an
      * Admin every one but Owner and CEO, a Marketing - OIC every one but Owner, CEO and Admin (only a CEO makes another
-     * CEO, only an Owner makes an Owner), anyone else none.
+     * CEO, only an Owner makes an Owner) and, since spec 419 amendment 2, but Marketing Manager and the QA roles; anyone
+     * else none.
      *
      * @return string[]
      */
@@ -112,7 +174,7 @@ class AccountRoles
             self::OWNER => self::ALL,
             self::CEO => array_values(array_diff(self::ALL, [self::OWNER])),
             self::ADMIN => array_values(array_diff(self::ALL, [self::OWNER, self::CEO])),
-            self::MARKETING_OIC => array_values(array_diff(self::ALL, [self::OWNER, self::CEO, self::ADMIN])),
+            self::MARKETING_OIC => array_values(array_diff(self::ALL, [self::OWNER, self::CEO, self::ADMIN, ...self::MARKETING_OIC_NOT_CREATABLE])),
             default => [],
         };
         // Switch off: the lists of before 379 (no Admin offered; an Admin left from an earlier "on" makes nothing). The
@@ -154,7 +216,8 @@ class AccountRoles
      * - Owner: anyone of the company.
      * - CEO: anyone of the company but the Owner.
      * - Admin: anyone but the Owner and a CEO.
-     * - Marketing - OIC: only Marketing, Data Encoder - OIC and Data Encoder.
+     * - Marketing - OIC: only MARKETING_OIC_TARGETS (the marketing staff below it, the marketing assistants and the
+     *   data encoders; before spec 419: Marketing, Data Encoder - OIC and Data Encoder).
      * - Anyone else: no one.
      * A target role outside the list (an old spelling) counts as neither Owner, CEO nor Admin.
      */

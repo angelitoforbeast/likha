@@ -23,23 +23,52 @@ class NavSettingsController extends Controller
     /**
      * Roles supported in the matrix. Matches employee_profiles.role values. Spec 385: no Owner column: the Owner reads the
      * CEO's column (AccountRoles::rowRole), so it always sees what a CEO sees.
+     *
+     * Spec 419 amendment 2: "Marketing" is "Marketing Staff 1"; the new roles of the role list have a column too, unticked
+     * (they have no visibility row, so they open no nav-guarded page until the CEO ticks a link for them here).
      */
     public const ROLES = [
         'CEO',
         'Admin', // spec 379
+        'Marketing Manager',
         'Marketing - OIC',
-        'Marketing',
+        'Senior Marketing',
+        'Marketing Staff 1',
+        'Marketing Staff 2',
+        'Marketing Staff 3',
+        'Marketing Assistant - OIC',
+        'Marketing Assistant 1',
+        'Marketing Assistant 2',
+        'Marketing Assistant 3',
         'Data Encoder - OIC',
+        'Senior Data Encoder',
+        'Data Encoder 2',
         'Data Encoder',
+        'QA - OIC',
+        'Senior QA',
+        'QA',
     ];
 
     /** The matrix as before spec 379: Admin is left out while the identity switch is off. */
     public const ROLES_BEFORE_379 = [
         'CEO',
+        'Marketing Manager',
         'Marketing - OIC',
-        'Marketing',
+        'Senior Marketing',
+        'Marketing Staff 1',
+        'Marketing Staff 2',
+        'Marketing Staff 3',
+        'Marketing Assistant - OIC',
+        'Marketing Assistant 1',
+        'Marketing Assistant 2',
+        'Marketing Assistant 3',
         'Data Encoder - OIC',
+        'Senior Data Encoder',
+        'Data Encoder 2',
         'Data Encoder',
+        'QA - OIC',
+        'Senior QA',
+        'QA',
     ];
 
     /**

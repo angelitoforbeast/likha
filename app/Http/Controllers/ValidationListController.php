@@ -26,7 +26,7 @@ class ValidationListController extends Controller
 
     private function canAccess(): bool
     {
-        return \App\Support\AccountRoles::isCeoOrOwner($this->userRole()) || preg_match('/^(marketing|marketing\s*[-–—]\s*oic)$/iu', $this->userRole()) === 1;
+        return \App\Support\AccountRoles::isCeoOrOwner($this->userRole()) || preg_match('/^(marketing(\s+staff\s+1)?|marketing\s*[-–—]\s*oic)$/iu', $this->userRole()) === 1;
     }
 
     private function canDelete(): bool

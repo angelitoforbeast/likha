@@ -31,7 +31,7 @@ class OwnerPrivateRead
     public function checkAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing'], true)) {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing Staff 1', 'Marketing'], true)) {
             abort(404);
         }
     }
@@ -153,7 +153,7 @@ class OwnerPrivateRead
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
         if (\App\Support\AccountRoles::isCeoOrOwner($norm)) return \App\Support\AccountRoles::canonical($norm);
         if (preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm)) return 'Marketing - OIC';
-        if (preg_match('/^marketing$/iu', $norm)) return 'Marketing';
+        if (preg_match('/^marketing(\s+staff\s+1)?$/iu', $norm)) return 'Marketing Staff 1';
         return $norm;
     }
 
@@ -433,7 +433,7 @@ class OwnerPrivateRead
         // CEO in "view_as=marketing" simulates Marketing's column visibility too —
         // so it's truly mirrors what Marketing sees (not just the cogs_ceo column).
         // Effective role for column config = 'Marketing' when CEO previews as one.
-        $viewRoleForCols = ($isCEO && $viewAs === 'marketing') ? 'Marketing' : $role;
+        $viewRoleForCols = ($isCEO && $viewAs === 'marketing') ? \App\Support\AccountRoles::MARKETING : $role;
         $colsCtrl = new \App\Http\Controllers\OwnerColumnSettingsController();
         $ownerPrivateColsConfig = $colsCtrl->loadConfig('owner_private', $viewRoleForCols);
         $campaignsColsConfig    = $colsCtrl->loadConfig('campaigns', $viewRoleForCols);
@@ -3315,7 +3315,7 @@ class OwnerPrivateRead
         $isCEO  = \App\Support\AccountRoles::isCeoOrOwner($role);
         $viewAs = strtolower(trim((string) $request->input('view_as', 'ceo')));
         if (!in_array($viewAs, ['ceo', 'marketing'], true)) $viewAs = 'ceo';
-        $viewRoleForCols = ($isCEO && $viewAs === 'marketing') ? 'Marketing' : $role;
+        $viewRoleForCols = ($isCEO && $viewAs === 'marketing') ? \App\Support\AccountRoles::MARKETING : $role;
 
         $colsCtrl       = new \App\Http\Controllers\OwnerColumnSettingsController();
         // Sariling 'breakdown' column-settings section (per-role, role-aware) —

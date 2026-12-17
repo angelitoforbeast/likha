@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\DB;
  * - The team box: the box whose team has the company's name, else a new box with that name on the team level, team
  *   "all pages", under the first box of an active CEO or Owner of the company (else the first box on the top level,
  *   else the top of the chart). Refused when another team already holds all pages.
- * - People: every active Marketing - OIC and Marketing person of the company, lowest user id first. The first OIC in no
+ * - People: every active Marketing - OIC and Marketing Staff 1 person of the company, lowest user id first. The first OIC in no
  *   box sits in the team box when it is vacant; everyone else gets a box on the level below the team level under it.
  *   Anyone already in the team is left there; anyone in a box elsewhere is not moved (printed, to place by hand).
  * `--dry-run` prints the plan and writes nothing; a second run says "Nothing to do." The whole change is one write of
@@ -33,7 +33,7 @@ class OrgSeedOneTeam extends Command
         {--company= : the company (its slug)}
         {--dry-run : print the plan and write nothing}';
 
-    protected $description = 'Spec 389: one team holding all pages of a company, with its Marketing - OIC and Marketing people';
+    protected $description = 'Spec 389: one team holding all pages of a company, with its Marketing - OIC and Marketing Staff 1 people';
 
     /** At most this many people read (bounded). */
     private const PEOPLE = 2000;
@@ -54,7 +54,7 @@ class OrgSeedOneTeam extends Command
         } catch (ChartRefused $e) {
             return $this->refuse($e->getMessage() . ' Nothing was written.');
         }
-        $this->line("Company {$co}: " . count($pages) . ' pages, ' . count($people['oic']) . ' Marketing - OIC, ' . count($people['marketing']) . ' Marketing.');
+        $this->line("Company {$co}: " . count($pages) . ' pages, ' . count($people['oic']) . ' Marketing - OIC, ' . count($people['marketing']) . ' Marketing Staff 1.');
         foreach ($lines as $line) $this->line('- ' . $line);
         if ($next->toArray() === $chart->toArray()) {
             $this->info('Nothing to do.');
@@ -160,7 +160,7 @@ class OrgSeedOneTeam extends Command
                 $placed++;
             }
         }
-        if ($placed === 0 && $taken === []) $lines[] = 'Every Marketing - OIC and Marketing person is already placed.';
+        if ($placed === 0 && $taken === []) $lines[] = 'Every Marketing - OIC and Marketing Staff 1 person is already placed.';
 
         return [$c, $lines];
     }

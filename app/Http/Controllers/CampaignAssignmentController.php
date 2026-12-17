@@ -27,7 +27,7 @@ class CampaignAssignmentController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        $allowed = ['marketing\s*[-–—]\s*oic', 'marketing'];
+        $allowed = ['marketing\s*[-–—]\s*oic', 'marketing(\s+staff\s+1)?'];
         $ok = \App\Support\AccountRoles::isCeoOrOwner($norm);
         foreach ($allowed as $pat) {
             if (preg_match('/^' . $pat . '$/iu', $norm) === 1) { $ok = true; break; }
@@ -140,7 +140,7 @@ class CampaignAssignmentController extends Controller
             }
             // Soft enforcement of role filter (matches dropdown logic)
             $roleNorm = preg_replace('/\s+/u', ' ', trim((string) $ep->role));
-            $isAllowedRole = \App\Support\AccountRoles::isCeoOrOwner($roleNorm) || preg_match('/^(marketing\s*[-–—]\s*oic|marketing)$/iu', $roleNorm) === 1;
+            $isAllowedRole = \App\Support\AccountRoles::isCeoOrOwner($roleNorm) || preg_match('/^(marketing\s*[-–—]\s*oic|marketing(\s+staff\s+1)?)$/iu', $roleNorm) === 1;
             if (!$isAllowedRole) {
                 return response()->json(['ok' => false, 'message' => 'Employee role not allowed for campaign assignment'], 422);
             }
@@ -327,7 +327,7 @@ class CampaignAssignmentController extends Controller
             if (Schema::hasTable('employee_profiles')) {
                 // Spec 368c (#9): the company's employees (one company: no clause).
                 $allEmployees = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
-                    ->whereRaw("LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP '^(owner|ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing)$'")
+                    ->whereRaw("LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP '^(owner|ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing|marketing staff 1)$'")
                     ->orderBy('name')
                     ->get(['id', 'name', 'role']);
             }
@@ -374,7 +374,7 @@ class CampaignAssignmentController extends Controller
         $rows = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
             ->whereRaw("
                 LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP
-                '^(owner|ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing)$'
+                '^(owner|ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing|marketing staff 1)$'
             ")
             ->orderByRaw("
                 CASE

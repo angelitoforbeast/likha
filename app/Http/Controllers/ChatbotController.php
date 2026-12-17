@@ -57,7 +57,7 @@ class ChatbotController extends Controller
     private const SETUP_LABELS = ['botcake.page_id' => 'Botcake ID', 'botcake.token' => 'Botcake token', 'botcake.token_status' => 'Botcake test',
         'botcake.chat_block' => 'Botcake chat block', 'botcake.keywords' => 'Botcake keywords', 'forbeast.token' => 'Forbeast token', 'forbeast.token_status' => 'Forbeast test'];
     /** Besides a CEO and the Owner (AccountRoles::isCeoOrOwner). */
-    private const SETUP_ROLES = ['Marketing - OIC', 'Marketing'];
+    private const SETUP_ROLES = ['Marketing - OIC', 'Marketing Staff 1', 'Marketing'];
 
     public function __construct(private PageSettings $settings, private ChatbotFields $fields)
     {

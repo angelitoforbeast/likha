@@ -27,7 +27,7 @@ class MetaAdsController extends Controller
     public const NAV_URL = '/ads_manager/report';
     /** Ang mga role na pumipili ng ad account (ang write mode ay CEO lang). */
     /** Besides a CEO and the Owner (AccountRoles::isCeoOrOwner, mayChooseAccounts). */
-    public const ACCOUNT_ROLES = ['Marketing', 'Marketing - OIC'];
+    public const ACCOUNT_ROLES = ['Marketing Staff 1', 'Marketing', 'Marketing - OIC'];
 
     /** Spec 385: a CEO, the Owner or an ACCOUNT_ROLES role chooses the ad accounts that Sync and Compare read. */
     private static function mayChooseAccounts(string $role): bool

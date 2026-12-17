@@ -23,7 +23,7 @@ class ChatbotOwnersController extends Controller
 {
     public const CONFIRMED = ['take', 'move', 'ask', 'accept'];
     /** Ang mga role na puwedeng mag-claim (take) ng page na walang may-ari, gaya ng sa Connections ng isang page. */
-    public const MARKETING = ['Marketing', 'Marketing - OIC'];
+    public const MARKETING = ['Marketing Staff 1', 'Marketing', 'Marketing - OIC'];
     /** Ang take, move o ask na kapapadala lang para sa isang page (cache, 2 minuto): ang action at ang transfer id. */
     private const BUSY = 'chatbot-owners:busy:';
 

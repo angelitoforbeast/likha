@@ -1412,10 +1412,10 @@ class ChecklistController extends Controller
         return $this->canManageTask($task) || $isCreator;
     }
 
-    /** "Marketing" o "Marketing - OIC" (kahit anong espasyo sa paligid ng dash). */
+    /** "Marketing Staff 1" (dating "Marketing", spec 419) o "Marketing - OIC" (kahit anong espasyo sa paligid ng dash). */
     private function isMarketing(): bool
     {
-        return (bool) preg_match('/^MARKETING(\s*-\s*OIC)?$/', $this->checklistRole());
+        return (bool) preg_match('/^MARKETING(\s+STAFF\s+1|\s*-\s*OIC)?$/', $this->checklistRole());
     }
 
     /**

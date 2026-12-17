@@ -315,7 +315,7 @@ final class OrgChart
         ['id' => 'staff', 'name' => 'Marketing Staff'],
     ];
     public const DEFAULT_TEAM_LEVEL = 'team-leader';
-    public const DEFAULT_ROLES = ['CEO' => 'ceo', 'Marketing - OIC' => 'team-leader', 'Marketing' => 'staff'];
+    public const DEFAULT_ROLES = ['CEO' => 'ceo', 'Marketing - OIC' => 'team-leader', 'Marketing Staff 1' => 'staff'];
     public const ALL_PAGES = 'all';
 
     public const MIN_LEVELS = 2;

@@ -27,7 +27,7 @@ class JntUploadController extends Controller
         $norm = $this->normalizedRole();
         $isCEO       = \App\Support\AccountRoles::isCeoOrOwner($norm);
         $isMOIC      = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
-        $isMarketing = preg_match('/^marketing$/iu', $norm) === 1;
+        $isMarketing = preg_match('/^marketing(\s+staff\s+1)?$/iu', $norm) === 1;
         return $isCEO || $isMOIC || $isMarketing;
     }
 

@@ -34,13 +34,13 @@ class PlaybookController extends Controller
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
         if (\App\Support\AccountRoles::isCeoOrOwner($norm)) return \App\Support\AccountRoles::canonical($norm);
         if (preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm)) return 'Marketing - OIC';
-        if (preg_match('/^marketing$/iu', $norm)) return 'Marketing';
+        if (preg_match('/^marketing(\s+staff\s+1)?$/iu', $norm)) return 'Marketing Staff 1';
         return $norm;
     }
     /** View + create + edit — CEO + Marketing-OIC + Marketing. */
     private function checkAccess(): void
     {
-        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role()) && !in_array($this->role(), ['Marketing - OIC', 'Marketing'], true)) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role()) && !in_array($this->role(), ['Marketing - OIC', 'Marketing Staff 1', 'Marketing'], true)) abort(404);
     }
     /** Delete — CEO + Marketing-OIC only. */
     private function checkDeleteAccess(): void

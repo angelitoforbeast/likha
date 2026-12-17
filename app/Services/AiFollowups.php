@@ -141,10 +141,10 @@ class AiFollowups
 
     // ── Sino at ano ──────────────────────────────────────────────────────────
 
-    /** Ang rule ng isMarketing() ng ChecklistController: "Marketing" o "Marketing - OIC". Hindi kasama ang Marketing Assistant at CEO. */
+    /** Ang rule ng isMarketing() ng ChecklistController: "Marketing Staff 1" (dating "Marketing", spec 419) o "Marketing - OIC". Hindi kasama ang Marketing Assistant at CEO. */
     public static function isMarketingRole(?string $role): bool
     {
-        return (bool) preg_match('/^MARKETING(\s*-\s*OIC)?$/', strtoupper(trim((string) $role)));
+        return (bool) preg_match('/^MARKETING(\s+STAFF\s+1|\s*-\s*OIC)?$/', strtoupper(trim((string) $role)));
     }
 
     /** @return list<int> aktibong staff na Marketing o Marketing - OIC */

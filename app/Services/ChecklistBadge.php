@@ -150,6 +150,8 @@ class ChecklistBadge
         $dept = trim((string) $department);
         if ($dept === '') {
             $dept = trim((string) preg_replace('/\s*-\s*OIC\b.*$/i', '', trim((string) $role)));
+            // Spec 419 amendment 2: "Marketing Staff 1" (the old "Marketing") is still of the "marketing" department.
+            if (\App\Support\AccountRoles::isMarketingStaff1($dept)) $dept = \App\Support\AccountRoles::MARKETING_BEFORE_419;
         }
 
         return mb_strtolower($dept);

@@ -166,7 +166,8 @@ final class RolePageAccess
             $changed = !DB::table('app_settings')->where('key', self::rowKey($co))->exists();
             foreach ($roles as $role => $on) {
                 if (array_key_exists(self::key($role), $stored)) continue;
-                if (($current[$role] ?? null) !== $on) $changed = true;
+                // A role the row doesn't name yet is written (even at its default), so the row records the seeded list.
+                $changed = true;
                 $current[$role] = self::fixed($role) ? true : $on;
             }
             if ($changed) self::write($co, $current);

@@ -41,7 +41,7 @@ class OwnerColumnSettingsController extends Controller
      * positive-list of visible columns sa `visible_by_role`.
      * CEO is implicit — sees everything regardless of `visible_by_role`.
      */
-    public const NON_CEO_ROLES = ['Marketing - OIC', 'Marketing'];
+    public const NON_CEO_ROLES = ['Marketing - OIC', 'Marketing Staff 1']; // spec 419: "Marketing" renamed (migration 419200 moved the saved lists)
     // Breakeven CPP target % (single integer/decimal stored as string).
     // Default = 5 (i.e. 5% Proj.% target). Used by /owner/private to label
     // and compute the "Breakeven CPP (N%)" column.

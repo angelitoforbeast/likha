@@ -928,7 +928,7 @@ class MacroOutputController extends Controller
         // ✅ Whitelist access: CEO, Marketing, Marketing OIC
         $canAccessWhitelist = false;
         $userRole = preg_replace('/\s+/u', ' ', trim((string)(Auth::user()?->employeeProfile?->role ?? '')));
-        if (\App\Support\AccountRoles::isCeoOrOwner($userRole) || preg_match('/^(marketing|marketing\s*[-–—]\s*oic)$/iu', $userRole)) {
+        if (\App\Support\AccountRoles::isCeoOrOwner($userRole) || preg_match('/^(marketing(\s+staff\s+1)?|marketing\s*[-–—]\s*oic)$/iu', $userRole)) {
             $canAccessWhitelist = true;
         }
 

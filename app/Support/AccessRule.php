@@ -113,9 +113,14 @@ class AccessRule
             return self::UNMAPPED;
         }
 
-        $role = mb_strtolower(self::normalizeRole($role));
+        $role = self::normalizeRole($role);
+        if ($role === '') return self::WOULD_BLOCK;
+        // Spec 419: "Marketing Staff 1" is allowed by a row of its old spelling "Marketing" too.
+        foreach (AccountRoles::rowSpellings($role) as $spelling) {
+            if (in_array(mb_strtolower($spelling), $link['roles'], true)) return self::ALLOW;
+        }
 
-        return $role !== '' && in_array($role, $link['roles'], true) ? self::ALLOW : self::WOULD_BLOCK;
+        return self::WOULD_BLOCK;
     }
 
     /** Counts one would-block or unmapped view: one row per user, pattern, decision and Manila day. */

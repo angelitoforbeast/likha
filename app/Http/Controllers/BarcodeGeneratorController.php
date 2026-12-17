@@ -34,7 +34,7 @@ class BarcodeGeneratorController extends Controller
     {
         $n  = $this->getNormalizedRole();
         $ok = \App\Support\AccountRoles::isCeoOrOwner($n)
-            || preg_match('/^marketing$/iu', $n)
+            || preg_match('/^marketing(\s+staff\s+1)?$/iu', $n)
             || preg_match('/^marketing\s*[-–—]\s*oic$/iu', $n)
             || preg_match('/^encoder\s*[-–—]\s*oic$/iu', $n);
         if (!$ok) abort(404);

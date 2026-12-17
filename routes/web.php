@@ -1311,7 +1311,7 @@ Route::post('/task/update-team-task', [TaskController::class, 'updateTeamTask'])
     
     Route::get('/cpp', function () {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing', 'Marketing - OIC']))) abort(403);
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing Staff 1', 'Marketing', 'Marketing - OIC']))) abort(403);
     return app(\App\Http\Controllers\CPPReportController::class)->index();
 });
 
