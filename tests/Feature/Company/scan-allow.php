@@ -350,4 +350,8 @@ return [
     'app/Services/AnalystRts.php::save' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
     'app/Services/RtsProjection.php::lastSetBy' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
     'app/Services/RtsProjection.php::setRts' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
+    // Spec 424.
+    'app/Services/ChatbotFields.php::usedFor' => 'no read: "appointments" is the page type word (a field used for Appointments pages), not the appointments table; reads only the app setting chatbot.columns_used_for',
+    'app/Services/ChatbotFields.php::usedForMap' => 'no read: "appointments" is the page type word, not the appointments table; reads only the app setting chatbot.columns_used_for',
+    'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page); an exists() check, no row is read or shown',
 ];
