@@ -58,8 +58,9 @@ idle-summary (encoder reports by date, not page data); `/psid-coverage`, `/order
 name-only fallback (no PSID, no page match) can still match another page's chat (in PancakeChat, as before).
 
 Amendment 419-4: the role rename had changed one line of `ChatbotController` (SETUP_ROLES gained "Marketing Staff 1");
-it was reverted (f0ab5bea). Spec 421 must add "Marketing Staff 1" there, or a Marketing Staff 1 person loses the setup
-columns on /chatbot/pages once the rename migration runs.
+it was reverted (f0ab5bea). The 419-5 addendum (419 released on its own) put that one line back (51c00c8a:
+SETUP_ROLES = Marketing - OIC, Marketing, Marketing Staff 1; test tests/Feature/Roles4195/ChatbotSetupRoleTest.php);
+nothing else of ChatbotController or /chatbot/pages is touched. Spec 421 makes the same one-line change.
 
 ## Team filter (amendment 419-2)
 
@@ -99,7 +100,38 @@ existing `PATCH users/{id}` role change follows the same rule (a Marketing - OIC
 an OIC with no boxes under can no longer change roles). Every role change writes one history row. /roles/index shows
 Department, Rank and "Sees all pages".
 What a new role can open by default: nothing the menu controls (no nav rows are copied; it is refused on menu-guarded
-pages until ticked in Nav Settings); hard-coded role checks don't include it.
+pages until ticked in Nav Settings). Since 419-5 the hard-coded role checks follow the role's department (below).
+
+## Amendment 419-5 (review rulings)
+
+- Item 2, one rule for fixed role lists (e0e559ff): `App\Support\Roles` (`accessAs`, `isMarketing`, `isMarketingOic`,
+  `isEncoding`, `isEncodingOic`, `isEncodingStaff`, `departmentOf`). A role gets the access of the pre-419 role of its
+  department: Marketing - OIC (also Marketing Manager and any Marketing "- OIC"), Marketing Staff 1 (old "Marketing",
+  Staff 2/3, Senior Marketing, any Marketing role), Data Encoder - OIC (also Marketing Assistant - OIC), Data Encoder
+  (Marketing Assistant 1-3, Data Encoder 2, Senior Data Encoder); none for Owner/CEO/Admin/QA roles. The code's roles
+  take their department from RoleList (no SQL); only a name outside that list reads `roles.department` once per process.
+  Changed: the role normalizers of OwnerPrivateRead/Playbook/Item (covers OwnerPrivateController, column settings),
+  OrderEncode, OrderEncodeFinal, MetaAds, ChatbotOwners, AiCheckerAccess, CPPController, Jnt sync/upload, Barcode,
+  PromptGenerator, PhoneWhitelist, ValidationList, MacroOutput (+ its view), /cpp route, Checklist, AiFollowups,
+  Checker1Access, CampaignAssignment (now filtered in PHP; its two routes left route-allow-381 and ceo-allow-385),
+  ChecklistBadge, the OIC-only routes (task create/team tasks, queue manager, JntUploadV2, AdsManagerCampaigns, download
+  all, summary flag, allowed IPs). Left on purpose: account management (creatableBy/mayActOn, MARKETING_OIC_TARGETS:
+  Marketing Manager gets no account powers without a decision), nav rows, per-role data/config lists, display labels,
+  the generic "OIC" checklist checks (new "- OIC" roles already match), ChatbotController SETUP_ROLES (addendum above).
+  Tests: tests/Feature/Roles4195 (RolesTest, FixedListScreensTest 26 checks). OIC choice: Marketing Manager and the
+  "- OIC" roles of a department get its OIC checks; no staff role gets OIC rights. Flag: Marketing Manager and
+  Marketing Assistant - OIC can now add allowed IPs (OIC route); one line to revert if too wide.
+- Item 3 (1a9a3478): ChatbotInboxController::target() uses TeamScope::byChart() for one-conversation calls (thread,
+  panel, send, pause, sequence); the Team filter narrows only the lists (test TeamFilter419/InboxActionsIgnoreFilterTest).
+- Item 4, behaviour changes:
+  - An OIC outside the chart (no box, or no boxes under it) can no longer change anyone's role through PATCH users/{id}
+    (bot) — 403 forbidden. The site's Users page (/owner/users, OwnerUsersController::update) calls the same
+    People::update, so it refuses the same way; but that page still offers the role select to such an OIC (its options
+    follow the pre-419 creatableBy/mayActOn), so the refusal shows only on save. Name and email edits are unchanged.
+    Not changed here: say if the page should hide the role select for them.
+  - A Marketing - OIC can no longer move people to Data Encoder roles through the API (another department).
+  - `roles.department` and `roles.rank` are global: the `roles` table is shared by both companies on a server, so a
+    change on /roles/index applies to Likha and Incepxion alike ("Sees all pages" stays per company).
 
 ## Migrations (plain, all idempotent; nothing in migrations/later)
 
@@ -136,7 +168,12 @@ Fixed after the head run: CompanyScanTest (three reviewed "by row" reasons in sc
 on macro orders and the AI checker, 0c68ca11); 368i/368l one-company SQL re-pinned (413dfbef): exactly one added
 statement, site_identity.enabled, on the CPP and Marketing Summary pages (the Team filter checks whether the chart's
 teams count); nothing else changed. OwnerRouteWalkTest fixed in 73ea6a14. Re-run alone after the fixes: CompanyScanTest,
-368i, 368l, OwnerRouteWalkTest, BigBroadcastTest all OK. JS: tests/js/org-chart.test.cjs 28/28. 
+368i, 368l, OwnerRouteWalkTest, BigBroadcastTest all OK.
+
+After amendment 419-5 (head 51c00c8a, 10 processes): 431 units, 11,452 tests; failing units: ExampleTest, Item,
+OwnerPrivate (the same tests as base), NightRun/AstraReplayCommandTest and Chatblast/SequencePoolThroughputTest (load;
+both pass alone, 19/19 and 18/18). Every other unit, including Roles4195, Roles419, Scope419, TeamFilter419, Chart419,
+AssignRoles419, Company/368i, 368l, 381, CompanyScanTest, Owner385, passes. JS: tests/js/org-chart.test.cjs 28/28. 
 pm run build passes.
 
 ## Screenshots
@@ -155,8 +192,10 @@ page on the site and a Users tab on the bot; date format comma ("Dec 17, 2026 7:
 
 1. Access mode "enforce": a branch editor whose role has no nav row for /assign-roles or /org-chart is blocked before
    the page; tick those rows in Nav Settings, or add them to the open list in config/access.php.
-2. /chatbot/pages SETUP_ROLES needs "Marketing Staff 1" (spec 421, amendment 419-4).
+2. /owner/users still offers the role select to an OIC whose role changes are now refused (item 4 above).
 3. The site's read APIs don't take `teams[]`, so the bot's CPP timeline and Macro Orders have no Team filter yet, and
    the bot's CPP filter drops team pages without a Facebook id.
 4. Admin sees the whole history (it manages every box); the spec named only CEO/Owner for "all".
 5. A box removed while it holds a person is still refused (only boxes under it were asked for).
+6. Marketing Manager and Marketing Assistant - OIC now pass the OIC-only allowed-IPs route (419-5 item 2); revert if
+   that is too wide. Marketing Manager has no account-management powers (creatableBy/mayActOn unchanged).
