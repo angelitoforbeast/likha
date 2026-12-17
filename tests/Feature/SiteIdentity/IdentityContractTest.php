@@ -98,6 +98,8 @@ class IdentityContractTest extends SiteIdentityTestCase
         // Spec 414: company sign-up and the platform admins' approval.
         ['POST', 'signup/company', 'site-identity.signup.company'],
         ['GET', 'signup/status', 'site-identity.signup.status'],
+        // Spec 425: the bot's Cancel request.
+        ['POST', 'signup/cancel', 'site-identity.signup.cancel'],
         ['GET', 'platform/companies', 'site-identity.platform.companies'],
         ['POST', 'platform/companies/{id}/approve', 'site-identity.platform.companies.approve'],
         ['POST', 'platform/companies/{id}/reject', 'site-identity.platform.companies.reject'],
