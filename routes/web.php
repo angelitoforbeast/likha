@@ -1721,3 +1721,24 @@ Route::middleware(['web', 'auth'])->prefix('chat')->name('chat.')->group(functio
     Route::post  ('/push',                                     [$push, 'store'])        ->middleware('throttle:20,1')->name('push.store');
     Route::delete('/push',                                     [$push, 'destroy'])      ->middleware('throttle:20,1')->name('push.destroy');
 });
+
+// Spec 412: the Booking calendar and its setup, for an Appointments company (amendment 412-1). BookingDesk decides who
+// sees and changes what (the permission map of /bookings; setup writes CEO/Owner only); JSON for the page's actions.
+Route::middleware(['auth', 'allowed_ip'])->prefix('bookings')->controller(\App\Http\Controllers\BookingsController::class)->name('bookings')->group(function () {
+    Route::get('/', 'index');
+    Route::get('/setup', 'setup')->name('.setup');
+    Route::get('/data/calendar', 'calendar')->middleware('throttle:240,1,bookings-read')->name('.calendar');
+    Route::get('/data/day', 'day')->middleware('throttle:240,1,bookings-read')->name('.day');
+    Route::get('/data/open-times', 'openTimes')->middleware('throttle:240,1,bookings-read')->name('.open-times');
+    Route::get('/data/setup', 'setupData')->middleware('throttle:240,1,bookings-read')->name('.setup-data');
+    Route::post('/appointments', 'create')->middleware('throttle:60,1,bookings-write')->name('.create');
+    Route::patch('/appointments/{id}', 'patch')->whereNumber('id')->middleware('throttle:120,1,bookings-write')->name('.patch');
+    Route::put('/setup/services', 'services')->middleware('throttle:60,1,bookings-setup')->name('.services');
+    Route::put('/setup/staff', 'staff')->middleware('throttle:60,1,bookings-setup')->name('.staff');
+    Route::put('/setup/staff/{id}/hours', 'hours')->whereNumber('id')->middleware('throttle:60,1,bookings-setup')->name('.hours');
+    Route::put('/setup/settings', 'settings')->middleware('throttle:60,1,bookings-setup')->name('.settings');
+    Route::post('/setup/business-type', 'businessType')->middleware('throttle:20,1,bookings-setup')->name('.business-type');
+    Route::post('/setup/api-key', 'apiKey')->middleware('throttle:10,1,bookings-setup')->name('.api-key');
+    Route::post('/setup/sources', 'sources')->middleware('throttle:10,1,bookings-setup')->name('.sources');
+    Route::post('/setup/flow', 'flow')->middleware('throttle:10,1,bookings-setup')->name('.flow');
+});

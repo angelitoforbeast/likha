@@ -41,6 +41,7 @@ class NavSections
         '/prompt-generator' => 'Marketing',
         '/chatbot' => 'Chat', '/chatblast' => 'Chat', '/chatblast/page-settings' => 'Chat', '/page-settings' => 'Chat',
         '/chatbot/botcake-accounts' => 'Chat', '/pancake/page-id-mapping' => 'Chat',
+        '/bookings' => 'Chat', // spec 412: the Booking calendar (Appointments companies)
         '/checklist/ai-followups' => 'AI', '/astra' => 'AI', '/boardroom' => 'AI',
         '/finance' => 'Money', '/finance/supply' => 'Money',
         '/assign-roles' => 'Settings', '/owner/users' => 'Settings', '/owner/nav-settings' => 'Settings',

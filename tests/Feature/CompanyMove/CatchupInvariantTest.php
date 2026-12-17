@@ -30,6 +30,7 @@ class CatchupInvariantTest extends MoveTestCase
         'astraAttachments' => '[{"id": 5000, "meta": {}}]',
         'agentsSnapshot' => '[{"agent_id": 5000, "handle": "fx-agent"}]',
         'agentIds' => '[5000]',
+        'bookingServiceIds' => '[5000]',
         'reactionKeys' => '{"5000": "like"}',
         'userIdList' => '[1, 5000]',
         'forbeastRow' => '{"ref": "LK-5000", "row": 5000, "meta": {}, "tries": 1}',

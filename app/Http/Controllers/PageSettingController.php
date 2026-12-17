@@ -281,6 +281,11 @@ class PageSettingController extends Controller
 
         $errors = $this->settings->validate($page, $provider, $key, $value);
         if ($errors) return response()->json(['error' => reset($errors)], 422);
+        // Spec 412 (amendment 412-2): a booking cell holds what /bookings/setup would save (BookingSettings).
+        if ($provider === \App\Services\Bookings\BookingSettings::PROVIDER) {
+            [$problem, $value] = \App\Services\Bookings\BookingSettings::cell($key, $value);
+            if ($problem !== null) return response()->json(['error' => $problem], 422);
+        }
 
         // Spec 343: ang kopya ng mga value ng page o ad group ay hindi value (ito lang ang idinagdag na tuntunin dito).
         if (in_array(strtolower(trim($provider)), [\App\Services\ChatbotFields::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER], true) && \App\Services\ChatbotFields::isCopy($value)) {

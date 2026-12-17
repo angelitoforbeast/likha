@@ -166,6 +166,8 @@ class NavLink extends Model
             ['key'=>'ads_daily_output',      'label'=>'Ads Daily Output',   'route_url'=>'/ads_manager/daily-output',             'icon'=>'fa-solid fa-calendar-day',     'active_pattern'=>'ads_manager/daily-output*',      'visible'=>['CEO','Marketing','Marketing - OIC']],
             ['key'=>'checklist_ai_followups','label'=>'Marketing Head',     'route_url'=>'/checklist/ai-followups',               'icon'=>'fa-solid fa-wand-magic-sparkles', 'active_pattern'=>'checklist/ai-followups*',     'visible'=>['CEO']],
             ['key'=>'accounts_create',       'label'=>'New Account',        'route_url'=>'/accounts/create',                      'icon'=>'fa-solid fa-user-plus',        'active_pattern'=>'accounts*',                      'visible'=>['CEO','Marketing - OIC']],
+            // Spec 412: the Booking calendar; shown only in an Appointments company (ChatblastNav::mainLinks).
+            ['key'=>'bookings',              'label'=>'Bookings',           'route_url'=>'/bookings',                             'icon'=>'fa-solid fa-calendar-check',   'active_pattern'=>'bookings*',                      'visible'=>['CEO']],
         ]);
     }
 }

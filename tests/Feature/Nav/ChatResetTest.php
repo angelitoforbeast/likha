@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 class ChatResetTest extends NavTestCase
 {
     private const BEFORE = __DIR__ . '/fixtures/reset-before-309.json';
+    /** Links a later spec added (not in the 308 snapshot): left out of the comparison. Spec 412: Bookings. */
+    private const LATER = ['bookings'];
 
     /** What Reset leaves: each role's sidebar (section => urls), the links in sidebar order, and each link's fields. */
     protected function resetState(): array
@@ -44,6 +46,19 @@ class ChatResetTest extends NavTestCase
         ksort($links);
 
         return ['sidebar' => $sidebar, 'order' => $order, 'links' => $links];
+    }
+
+    /** The state without the links of LATER (their urls, keys and rows). */
+    private function withoutLater(array $state): array
+    {
+        $urls = array_map(fn ($k) => $state['links'][$k]['route_url'] ?? null, self::LATER);
+        foreach ($state['sidebar'] as $role => $sections) {
+            foreach ($sections as $section => $list) $state['sidebar'][$role][$section] = array_values(array_diff($list, $urls));
+        }
+        foreach ($state['order'] as $section => $keys) $state['order'][$section] = array_values(array_diff($keys, self::LATER));
+        foreach (self::LATER as $k) unset($state['links'][$k]);
+
+        return $state;
     }
 
     /** The state without the Chat link. */
@@ -81,7 +96,7 @@ class ChatResetTest extends NavTestCase
     {
         $before = json_decode(file_get_contents(self::BEFORE), true);
         unset($before['defaults']);
-        $after = $this->resetState();
+        $after = $this->withoutLater($this->resetState());
 
         // The base put Chat in the Chat section; everything else must match, link by link and role by role.
         $this->assertSame('Chat', $before['links']['chat']['section']);
@@ -99,7 +114,7 @@ class ChatResetTest extends NavTestCase
         $now = NavLink::defaultData();
 
         $this->assertSame('chat', $now[0]['key'], 'Chat is the first row of the catalogue');
-        $strip = fn (array $rows) => array_values(array_filter($rows, fn ($d) => $d['key'] !== 'chat'));
+        $strip = fn (array $rows) => array_values(array_filter($rows, fn ($d) => $d['key'] !== 'chat' && !in_array($d['key'], self::LATER, true)));
         $this->assertSame($strip($before), $strip($now));
         $chatBefore = collect($before)->firstWhere('key', 'chat');
         $chatNow = $now[0];

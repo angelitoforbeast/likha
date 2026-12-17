@@ -1,0 +1,182 @@
+<?php
+
+namespace App\Services\Bookings;
+
+use App\Models\Appointment;
+use App\Support\AccountRoles;
+use App\Support\BusinessType;
+use App\Support\NavAccess;
+
+/**
+ * Spec 412: the person's booking actions, the one place for the rights, shared by the site's screens (/bookings,
+ * /bookings/setup) and the bot's identity API. Every call names the person (user id, role as the site has it) and their
+ * company:
+ * - the company must be an Appointments company (amendment 412-1), else not_found;
+ * - view and use (calendar, day, open times, add, change a booking): the site's permission map for /bookings
+ *   (NavAccess: the role's Bookings link; the CEO and the Owner always), and the page among the person's pages (the org
+ *   chart's teams, BookingPages);
+ * - setup writes (services, staff, hours, settings, business type, key, sources, flow): the CEO and the Owner only.
+ */
+class BookingDesk
+{
+    public const URL = '/bookings';
+
+    public function __construct(private Bookings $bookings, private BookingView $view, private BookingSetup $setup, private BookingSettings $settings)
+    {
+    }
+
+    public static function canView(?string $role): bool
+    {
+        return NavAccess::allows($role, self::URL);
+    }
+
+    public static function canSetup(?string $role): bool
+    {
+        return AccountRoles::isCeoOrOwner($role);
+    }
+
+    /** The company is an Appointments one and the person may view: else BookingError (not_found / forbidden). */
+    public function guard(string $co, ?string $role, bool $setup = false): void
+    {
+        if (!BusinessType::appointments($co)) throw new BookingError('not_found', 'Bookings are for Appointments companies.');
+        if ($setup ? !self::canSetup($role) : !self::canView($role)) throw new BookingError('forbidden', "You can't do this.");
+    }
+
+    /** The page name among the person's pages, else not_found. */
+    public function page(int $userId, string $co, mixed $page): string
+    {
+        $name = BookingPages::pick($userId, $co, $page);
+        if ($name === null) throw new BookingError('not_found', 'Pick one of your pages.');
+
+        return $name;
+    }
+
+    /** @return list<array{key: string, name: string}> */
+    public function pages(int $userId, string $co): array
+    {
+        $out = [];
+        foreach (BookingPages::forUser($userId, $co) as $key => $name) $out[] = ['key' => (string) $key, 'name' => $name];
+
+        return $out;
+    }
+
+    public function calendar(int $userId, ?string $role, string $co, array $q): array
+    {
+        $this->guard($co, $role);
+        $page = $this->page($userId, $co, $q['page'] ?? null);
+        $service = isset($q['service']) && $q['service'] !== '' && $q['service'] !== null ? $this->bookings->service($co, $page, $q['service'], false)->id : null;
+
+        return $this->view->calendar($co, $page, (string) ($q['month'] ?? ''), $service) + ['pages' => $this->pages($userId, $co)];
+    }
+
+    public function day(int $userId, ?string $role, string $co, array $q): array
+    {
+        $this->guard($co, $role);
+
+        return $this->view->day($co, $this->page($userId, $co, $q['page'] ?? null), (string) ($q['date'] ?? ''));
+    }
+
+    public function openTimes(int $userId, ?string $role, string $co, array $q): array
+    {
+        $this->guard($co, $role);
+        $page = $this->page($userId, $co, $q['page'] ?? null);
+        $service = $this->bookings->service($co, $page, $q['service'] ?? null);
+        $staff = $this->bookings->staff($co, $page, $q['staff'] ?? null);
+        $ignore = isset($q['booking']) && ctype_digit((string) $q['booking']) ? (int) $q['booking'] : null;
+
+        return $this->view->openTimes($co, $page, (string) ($q['date'] ?? ''), $service, $staff, $ignore);
+    }
+
+    /** Add booking (manual): {page, service, staff, date, time, customer_name, phone, notes, fields}. */
+    public function create(int $userId, ?string $role, string $co, array $in): array
+    {
+        $this->guard($co, $role);
+        $page = $this->page($userId, $co, $in['page'] ?? null);
+        $a = $this->bookings->book($co, $page, ['psid' => null] + $in, 'manual', $userId);
+
+        return ['booking' => $this->view->cards($co, $page, [$a])[0]];
+    }
+
+    /**
+     * Change a booking: {action: confirm | cancel | no_show | done | reschedule | reminder, reason, date, time, staff,
+     * reminder_at, reminder_off}.
+     */
+    public function patch(int $userId, ?string $role, string $co, int $id, array $in): array
+    {
+        $this->guard($co, $role);
+        $a = $this->bookings->appointment($co, $id);
+        $page = $this->page($userId, $co, (string) $a->page_name); // a booking of a page the person can't see: not found
+        $action = is_string($in['action'] ?? null) ? $in['action'] : '';
+        $a = match ($action) {
+            'reschedule' => $this->bookings->reschedule($co, $a, $in['date'] ?? null, $in['time'] ?? null, $in['staff'] ?? null, $userId),
+            'reminder' => $this->bookings->setReminder($a, $in['reminder_at'] ?? null, !empty($in['reminder_off']), $userId),
+            default => $this->bookings->setStatus($a, $action, $in['reason'] ?? null, $userId),
+        };
+
+        return ['booking' => $this->view->cards($co, $page, [$a])[0], 'clashes' => $this->view->clashCount($co, $page)];
+    }
+
+    public function setupOf(int $userId, ?string $role, string $co, array $q): array
+    {
+        $this->guard($co, $role);
+        $page = $this->page($userId, $co, $q['page'] ?? null);
+
+        return $this->view->setupOf($co, $page) + ['business_type' => BusinessType::of($co), 'business_types' => BusinessType::TYPES, 'can_edit' => self::canSetup($role),
+            'pages' => $this->pages($userId, $co)];
+    }
+
+    public function saveServices(int $userId, ?string $role, string $co, array $in): array
+    {
+        $this->guard($co, $role, true);
+        $page = $this->page($userId, $co, $in['page'] ?? null);
+        $this->setup->saveServices($co, $page, $in['services'] ?? null, $userId);
+
+        return $this->view->setupOf($co, $page);
+    }
+
+    public function saveStaff(int $userId, ?string $role, string $co, array $in): array
+    {
+        $this->guard($co, $role, true);
+        $page = $this->page($userId, $co, $in['page'] ?? null);
+        $this->setup->saveStaff($co, $page, $in['staff'] ?? null, $userId);
+
+        return $this->view->setupOf($co, $page);
+    }
+
+    /** {page, weekly, dates, confirm}: an hours change that leaves bookings outside is refused (clashes) until confirmed. */
+    public function saveHours(int $userId, ?string $role, string $co, int $staffId, array $in): array
+    {
+        $this->guard($co, $role, true);
+        $page = $this->page($userId, $co, $in['page'] ?? null);
+        $staff = $this->setup->oneStaff($co, $page, $staffId);
+        $r = $this->setup->saveHours($co, $staff, $in, !empty($in['confirm']));
+
+        return ['hours' => $this->setup->hours($staff), 'clashes_marked' => $r['clashes'], 'clashes' => $this->view->clashCount($co, $page)];
+    }
+
+    /** {page, slot_step, horizon_days, min_notice_min, reminder_lead_min, reminder_text, enabled, auto_confirm, business_type?} */
+    public function saveSettings(int $userId, ?string $role, string $co, array $in): array
+    {
+        $this->guard($co, $role, true);
+        $page = $this->page($userId, $co, $in['page'] ?? null);
+        $errors = $this->settings->save($page, $in, $userId);
+        if ($errors) throw new BookingError('invalid', (string) reset($errors), ['fields' => $errors]);
+        if (array_key_exists('business_type', $in) && ($e = BusinessType::set($co, $in['business_type']))) throw BookingError::invalid($e);
+
+        return ['settings' => $this->settings->of($page), 'business_type' => BusinessType::of($co)];
+    }
+
+    /** The CEO/Owner sets the company's business type (works while the company is Orders, so it can be switched on). */
+    public function setBusinessType(?string $role, string $co, mixed $type): string
+    {
+        if (!self::canSetup($role)) throw new BookingError('forbidden', "You can't do this.");
+        if ($e = BusinessType::set($co, $type)) throw BookingError::invalid($e);
+
+        return BusinessType::of($co);
+    }
+
+    public static function active(Appointment $a): bool
+    {
+        return $a->active();
+    }
+}

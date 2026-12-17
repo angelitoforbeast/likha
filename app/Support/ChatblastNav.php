@@ -84,8 +84,13 @@ class ChatblastNav
         $isPageSettings = fn ($link) => in_array($path($link), self::PAGE_SETTINGS, true);
         $hasChatblast = $links->contains(fn ($link) => $path($link) === '/chatblast');
 
+        // Spec 412 (amendment 412-1): Bookings only in an Appointments company (the request's company). Read only when the
+        // link is in the list.
+        $bookingsOff = $links->contains(fn ($link) => $path($link) === '/bookings') && !BusinessType::appointments(Company::current());
+
         $shown = false;
-        return $links->filter(function ($link) use ($isPageSettings, $hasChatblast, $path, &$shown) {
+        return $links->filter(function ($link) use ($isPageSettings, $hasChatblast, $path, &$shown, $bookingsOff) {
+            if ($bookingsOff && $path($link) === '/bookings') return false;
             // Ang Chatbot ay para lang sa may /chatblast (gaya ng mga route ng /chatbot).
             if ($path($link) === '/chatbot') return $hasChatblast;
             if (!$isPageSettings($link)) return true;

@@ -252,7 +252,8 @@ class NavSettingsController extends Controller
                     'active_pattern' => $d['active_pattern'],
                     'sort_order'     => $sort,
                     ...($hasSection ? ['section' => $d['section']] : []),
-                    'is_active'      => true,
+                    // Spec 412: Bookings stays active only while a company of the server takes appointments.
+                    'is_active'      => $d['key'] === 'bookings' ? \App\Support\BusinessType::anyAppointments() : true,
                     'updated_at'     => $now,
                 ];
                 // Upsert by `key` — preserves existing IDs (so audit / references stay valid).

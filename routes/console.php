@@ -505,3 +505,9 @@ Schedule::command('checker1:idle-warm')
     $each('telesms:orders-resume', fn ($e) => $e->everyFiveMinutes()->withoutOverlapping(10));
     // ---- end of the per-company commands ----
 });
+
+// Spec 412: the Messenger reminders of bookings (Appointments companies), every 5 minutes, one run at a time.
+Schedule::command('bookings:remind')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10)
+    ->runInBackground();

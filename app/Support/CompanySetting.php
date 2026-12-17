@@ -40,6 +40,8 @@ final class CompanySetting
         // Spec 372r: the breakdown column settings, the Astra API key (encrypted) and the order-encode extract model;
         // the moved company keeps its own values.
         'breakdown_cols', 'breakdown_col_format', 'astra_encoder_api_key', 'order_encode_model_extract',
+        // Spec 412 (amendment 412-1): the company's business type (orders, appointments; BusinessType).
+        'business_type',
     ];
 
     /** Keys made of a prefix and a name or id (each such key is per company). */

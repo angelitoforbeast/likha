@@ -187,6 +187,12 @@ class JsonRemaps
         return self::listOf($raw, $ctx, 'id', 'astra_attachments');
     }
 
+    /** booking_staff.services (spec 412): a list of booking_services ids. */
+    public static function bookingServiceIds(mixed $raw, Context $ctx): mixed
+    {
+        return self::idList($raw, $ctx, 'booking_services');
+    }
+
     /** br_rounds.agent_ids. */
     public static function agentIds(mixed $raw, Context $ctx): mixed
     {

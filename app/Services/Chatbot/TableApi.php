@@ -96,7 +96,7 @@ class TableApi
         }
         if ($status >= 300 && $status < 400) throw new TableStepFailed('The API answered with a redirect (HTTP ' . $status . '), which is not followed');
         if ($status === 429) throw new TableStepFailed('The API\'s limit was reached (HTTP 429)', true);
-        if ($status < 200 || $status >= 300) throw new TableStepFailed('The API answered HTTP ' . $status, $status >= 500);
+        if ($status < 200 || $status >= 300) throw new TableStepFailed('The API answered HTTP ' . $status . self::reason($status, $raw), $status >= 500);
         if ($action !== 'get' && trim($raw) === '') return [];
         if (!mb_check_encoding($raw, 'UTF-8')) throw new TableStepFailed('The answer is not UTF-8 text');
         $json = json_decode($raw, true, 64, JSON_BIGINT_AS_STRING);
@@ -168,6 +168,20 @@ class TableApi
         };
 
         return $fill(json_decode($tpl, true));
+    }
+
+    /**
+     * Spec 412: the short reason of a refusal (4xx) whose JSON answer has a string "reason" (the booking API's "That time
+     * was just taken"), as ": <reason>", one line of at most 120 characters, so the step's failed port can tell why; ''
+     * for anything else.
+     */
+    public static function reason(int $status, string $raw): string
+    {
+        if ($status < 400 || $status >= 500 || strlen($raw) > 10000 || !mb_check_encoding($raw, 'UTF-8')) return '';
+        $json = json_decode($raw, true);
+        $r = is_array($json) && is_string($json['reason'] ?? null) ? trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $json['reason'])) : '';
+
+        return $r === '' ? '' : ': ' . mb_substr($r, 0, 120);
     }
 
     /** The rows of an answer: the list (or the one object) at the source's rows path. @return array<int, array> */

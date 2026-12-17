@@ -80,6 +80,17 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['GET', 'menu', 'site-identity.menu'],
         ['POST', 'sign-on', 'site-identity.sign-on'],
         ['POST', 'sign-on/match', 'site-identity.sign-on.match'],
+        // Spec 412: the bookings (the bot's booking screens).
+        ['GET', 'bookings/calendar', 'site-identity.bookings.calendar'],
+        ['GET', 'bookings/day', 'site-identity.bookings.day'],
+        ['GET', 'bookings/open-times', 'site-identity.bookings.open-times'],
+        ['GET', 'bookings/setup', 'site-identity.bookings.setup'],
+        ['PUT', 'bookings/setup/services', 'site-identity.bookings.services'],
+        ['PUT', 'bookings/setup/staff', 'site-identity.bookings.staff'],
+        ['PUT', 'bookings/setup/staff/{id}/hours', 'site-identity.bookings.hours'],
+        ['PUT', 'bookings/setup/settings', 'site-identity.bookings.settings'],
+        ['POST', 'bookings', 'site-identity.bookings.create'],
+        ['PATCH', 'bookings/{id}', 'site-identity.bookings.patch'],
     ];
 
     /** The chart edit bodies agreed with the bot (every write carries `version`, an add carries `add_key`). */

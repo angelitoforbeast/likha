@@ -258,6 +258,13 @@ class Catalog
             'pancake_id' => ['copy', 'S', [], ['shared_pages' => ['pancake_page_name']]],
             'pancake_conversations' => ['copy', 'M', [], []],
 
+            // ---- bookings (spec 412): per company and page; custom field answers are rows of appointment_fields
+            'booking_services' => ['host', 'S', ['created_by' => $u, 'updated_by' => $u], ['pages' => ['page_name']]],
+            'booking_staff' => ['host', 'S', ['user_id' => $u], ['json' => ['services' => 'bookingServiceIds'], 'pages' => ['page_name']]],
+            'staff_hours' => ['copy', 'S', ['staff_id' => 'booking_staff'], []],
+            'appointments' => ['host', 'M', ['service_id' => 'booking_services', 'staff_id' => 'booking_staff', 'created_by' => $u, 'updated_by' => $u], ['keep' => ['slot_hold'], 'pages' => ['page_name'], 'page_ids' => ['page_id']]],
+            'appointment_fields' => ['copy', 'M', ['appointment_id' => 'appointments'], []],
+
             // ---- ads and page reports
             'ads_manager_reports' => ['host', 'L', [], ['keep' => ['reach', 'impressions', 'results', 'messaging_conversations_started', 'purchases', 'link_clicks', 'video_plays_3s', 'video_thruplays', 'video_p50'], 'pages' => ['page_name']]],
             'ad_campaign_creatives' => ['host', 'M', [], ['pages' => ['page_name']]],
