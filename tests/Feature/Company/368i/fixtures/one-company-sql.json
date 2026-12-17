@@ -191,6 +191,12 @@
                     ]
                 ],
                 [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "site_identity.enabled"
+                    ]
+                ],
+                [
                     "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
                     [
                         "2026-12-02 12:00:00",
@@ -1228,6 +1234,12 @@
                     [
                         "in_progress",
                         2
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "site_identity.enabled"
                     ]
                 ],
                 [
