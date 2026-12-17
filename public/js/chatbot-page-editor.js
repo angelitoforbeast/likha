@@ -115,7 +115,10 @@
       + '<div class="mt-4 flex items-center gap-4">' + U.avatar(pg.page, 'w-12 h-12 text-[15px] rounded-xl')
       + '<div class="min-w-0"><div class="flex items-center gap-2"><h1 class="truncate text-[22px] font-semibold tracking-tight">' + esc(pg.page) + '</h1>' + (pg.page_id ? U.fb('w-5 h-5') : '') + '</div>'
       + '<div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-gray-500"><span>Page ID <span class="font-mono text-gray-700">' + esc(pg.page_id || '-') + '</span></span><span class="text-gray-300">·</span>' + status
-      + (pg.team ? '<span class="text-gray-300">·</span><span>Team ' + esc(pg.team) + '</span>' : '') + '<span class="text-gray-300">·</span><span>' + U.plural(pg.today || 0, 'chat') + ' today</span></div></div>'
+      + (pg.team ? '<span class="text-gray-300">·</span><span>Team ' + esc(pg.team) + '</span>' : '')
+      // Spec 421b: what answers for this page, next to Ready and Team.
+      + '<span class="text-gray-300">·</span><span data-bot-type>Bot type <span class="font-medium text-gray-700">' + esc(pg.bot_type || pg.replies_via || '-') + '</span></span>'
+      + '<span class="text-gray-300">·</span><span>' + U.plural(pg.today || 0, 'chat') + ' today</span></div></div>'
       + '<label class="ml-auto flex items-center gap-2.5 rounded-xl border border-gray-200 bg-gray-50 pl-3 pr-2 h-11 text-sm font-medium text-gray-700">Bot ' + (on ? 'on' : 'off') + sw + '</label></div>'
       + '<div class="mt-5 flex items-center gap-2">' + gen + (gen ? '<span class="w-px h-6 bg-gray-200 mx-1.5"></span>' : '')
       + act('data-copy-values', D.copy, 'Copy values') + act('data-paste aria-haspopup="dialog"', D.paste, 'Paste values') + act('data-preview', D.eye, 'Preview') + act('data-history', D.hist, 'History')
@@ -128,7 +131,7 @@
       + '<div class="h-14 flex items-center gap-2 px-2"><a href="' + esc(cfg.listUrl) + '" data-leave class="inline-flex items-center gap-0.5 h-10 pl-1 pr-2 text-[13px] font-medium text-gray-500">' + ic(D.back, 'w-5 h-5') + 'Pages</a><span class="w-px h-5 bg-gray-200"></span>'
       + '<button type="button" data-switcher aria-haspopup="dialog" class="min-w-0 flex items-center gap-2 pl-1.5 text-left">' + U.avatar(pg.page, 'w-7 h-7 text-[10px] rounded-lg')
       + '<span class="min-w-0"><span class="flex items-center gap-1"><span class="truncate text-[14.5px] font-semibold">' + esc(pg.page) + '</span><span class="text-gray-400">' + ic(D.chev, 'w-3.5 h-3.5') + '</span></span>'
-      + '<span class="block truncate text-[11px] font-medium ' + (pg.status && pg.status.count ? 'text-orange-700' : 'text-emerald-700') + '">' + esc(pg.status && pg.status.count ? pg.status.text : 'Ready') + (pg.team ? ' · Team ' + esc(pg.team) : '') + '</span></span></button>'
+      + '<span class="block truncate text-[11px] font-medium ' + (pg.status && pg.status.count ? 'text-orange-700' : 'text-emerald-700') + '">' + esc(pg.status && pg.status.count ? pg.status.text : 'Ready') + (pg.team ? ' · Team ' + esc(pg.team) : '') + '<span class="text-gray-500"> · ' + esc(pg.bot_type || pg.replies_via || '') + '</span></span></span></button>'
       + '<span class="ml-auto pr-2">' + sw + '</span></div>'
       + '<div class="px-4 pb-3 flex gap-2">' + (gen ? gen.replace('class="', 'class="h-10 flex-1 justify-center ') : '<span class="flex-1"></span>')
       + '<button type="button" data-phone-more aria-haspopup="menu" aria-label="More actions" class="' + U.btn.ghost + ' h-10 w-11 justify-center px-0">' + ic(D.dots) + '</button></div>'

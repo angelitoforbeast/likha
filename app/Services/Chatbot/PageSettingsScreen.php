@@ -173,7 +173,7 @@ class PageSettingsScreen
      * The list: one small row per page (no long text), the filter counts and the teams. One read of the settings that
      * the rows need, one of the last edits, one of today's chats (cached a minute), the stored problems panel and the chart.
      */
-    public function summaries(): array
+    public function summaries(array $params = []): array
     {
         $pages = $this->list->pages();
         $keys = ['active', 'flow_id', 'provider', Gateways::KEY, 'price', 'quantity', 'item_name_in_jnt_dashboard', 'picture', 'product_name'];
@@ -200,7 +200,9 @@ class PageSettingsScreen
             $provider = ($v['chatbot.provider'] ?? '') === ChatbotProvider::GATEWAY ? ChatbotProvider::GATEWAY : ChatbotProvider::BOTCAKE;
             $out[] = [
                 'page' => $page, 'page_id' => $pageId, 'active' => ($v['chatbot.active'] ?? '1') !== '0',
-                'replies_via' => $provider === ChatbotProvider::GATEWAY ? Gateways::label($v['chatbot.' . Gateways::KEY] ?? null) : 'Botcake',
+                'replies_via' => $via = $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::resolve($v['chatbot.' . Gateways::KEY] ?? null)) : 'Botcake',
+                // Spec 421b: the "Bot type" column, what answers for the page (the same value as Replies via).
+                'bot_type' => $via,
                 'flow' => $flow,
                 'status' => self::status($problems[$k] ?? [], $flow),
                 'product' => self::product($v['chatbot.product_name'] ?? '', $v['chatbot.price'] ?? '', $v['chatbot.item_name_in_jnt_dashboard'] ?? ''),
@@ -212,10 +214,97 @@ class PageSettingsScreen
 
         $teamNames = array_values(array_unique(array_filter(array_column($out, 'team'))));
         sort($teamNames, SORT_NATURAL | SORT_FLAG_CASE);
+        // Spec 421b: the column filters, applied here to the list's own small rows (never each page's values).
+        $filters = self::filterParams($params);
+        $facets = self::facets($out);
 
-        return ['pages' => $out, 'teams' => $teamNames, 'levels' => array_keys(ProblemsPanel::LEVELS),
+        return ['pages' => self::filterPages($out, $filters), 'total' => count($out), 'filters' => $filters, 'facets' => $facets, 'teams' => $teamNames, 'levels' => array_keys(ProblemsPanel::LEVELS),
             'row_columns' => $this->rowColumns(), 'providers' => ['botcake' => 'Botcake'] + (ChatbotProvider::gatewayReady() ? ['gateway' => 'Forbeast gateway'] : []),
             'can_set_up' => $this->canSetUp()];
+    }
+
+    /** Spec 421b: the column filters a list call may carry (f_<name>), lists comma-joined with each item URL-encoded. */
+    public const FILTER_LISTS = ['type', 'flow', 'team'];
+    public const FILTER_ONE = ['active', 'status', 'product', 'today_min', 'today_max', 'by', 'since'];
+    public const NONE = '(none)';
+
+    /** The column filters of a list call, cleaned: unknown names, empty and malformed values left out. @return array<string, mixed> */
+    public static function filterParams(array $params): array
+    {
+        $out = [];
+        foreach ([...self::FILTER_ONE, ...self::FILTER_LISTS] as $name) {
+            $raw = $params['f_' . $name] ?? null;
+            if (!is_string($raw) || trim($raw) === '') continue;
+            if (in_array($name, self::FILTER_LISTS, true)) {
+                $list = array_values(array_unique(array_filter(array_map(fn ($x) => mb_substr(trim(rawurldecode($x)), 0, 200), explode(',', $raw)), fn ($x) => $x !== '')));
+                if ($list) $out[$name] = array_slice($list, 0, 50);
+                continue;
+            }
+            $v = mb_substr(trim($raw), 0, 200);
+            $ok = match ($name) {
+                'active' => in_array($v, ['on', 'off'], true),
+                'today_min', 'today_max' => ctype_digit($v),
+                'since' => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $v),
+                default => true,
+            };
+            if ($ok) $out[$name] = $v;
+        }
+        $order = array_flip(['active', 'type', 'flow', 'status', 'product', 'team', 'today_min', 'today_max', 'by', 'since']);
+        uksort($out, fn ($a, $b) => $order[$a] <=> $order[$b]);
+
+        return $out;
+    }
+
+    /** The values each column filter offers, from the list's rows. @return array<string, array<int, string>> */
+    public static function facets(array $rows): array
+    {
+        $pick = function (string $key, bool $none = false) use ($rows) {
+            $v = array_values(array_unique(array_filter(array_map(fn ($r) => $r[$key] ?? null, $rows), fn ($x) => is_string($x) && $x !== '')));
+            sort($v, SORT_NATURAL | SORT_FLAG_CASE);
+            if ($none && array_filter($rows, fn ($r) => ($r[$key] ?? null) === null || ($r[$key] ?? '') === '')) $v[] = self::NONE;
+
+            return $v;
+        };
+        $by = array_values(array_unique(array_filter(array_map(fn ($r) => $r['edited']['by'] ?? null, $rows))));
+        sort($by, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return ['type' => $pick('bot_type'), 'flow' => $pick('flow', true), 'team' => $pick('team', true), 'by' => $by,
+            'status' => ['ready', 'problem', 'no_flow', ...array_keys(ProblemsPanel::LEVELS)]];
+    }
+
+    /** The rows that pass every filter (filterParams). */
+    public static function filterPages(array $rows, array $f): array
+    {
+        $in = fn (?string $v, array $list) => in_array($v === null || $v === '' ? self::NONE : $v, $list, true);
+        $low = fn (?string $v) => mb_strtolower((string) $v);
+
+        return array_values(array_filter($rows, function (array $r) use ($f, $in, $low) {
+            if (isset($f['active']) && ($f['active'] === 'on') !== (bool) $r['active']) return false;
+            if (isset($f['type']) && !$in($r['bot_type'] ?? null, $f['type'])) return false;
+            if (isset($f['flow']) && !$in($r['flow'] ?? null, $f['flow'])) return false;
+            if (isset($f['team']) && !$in($r['team'] ?? null, $f['team'])) return false;
+            if (isset($f['status'])) {
+                $st = $r['status'] ?? [];
+                $levels = array_column($st['lines'] ?? [], 'level');
+                $ok = match ($f['status']) {
+                    'ready' => ($st['count'] ?? 0) === 0 && ($r['flow'] ?? null) !== null,
+                    'problem' => ($st['count'] ?? 0) > 0,
+                    'no_flow' => ($r['flow'] ?? null) === null,
+                    default => in_array($f['status'], $levels, true),
+                };
+                if (!$ok) return false;
+            }
+            if (isset($f['product'])) {
+                $p = $r['product'] ?? [];
+                if (!str_contains($low(($p['name'] ?? '') . ' ' . ($p['price'] ?? '') . ' ' . ($p['item'] ?? '')), $low($f['product']))) return false;
+            }
+            if (isset($f['today_min']) && (int) $r['today'] < (int) $f['today_min']) return false;
+            if (isset($f['today_max']) && (int) $r['today'] > (int) $f['today_max']) return false;
+            if (isset($f['by']) && ($r['edited']['by'] ?? null) !== $f['by']) return false;
+            if (isset($f['since']) && substr((string) ($r['edited']['at'] ?? ''), 0, 10) < $f['since']) return false;
+
+            return true;
+        }));
     }
 
     /**
@@ -416,7 +505,7 @@ class PageSettingsScreen
         return [
             'page' => [
                 'page' => $page, 'page_id' => $pageId ?: null, 'active' => ($values['active'] ?? '1') !== '0',
-                'provider' => $provider, 'replies_via' => $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::active($page)) : 'Botcake',
+                'provider' => $provider, 'replies_via' => $via = $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::active($page)) : 'Botcake', 'bot_type' => $via,
                 'flow' => $flow, 'flow_text' => $flow === null && trim((string) ($values['flow'] ?? '')) !== '' ? (string) $values['flow'] : null,
                 'status' => self::status($problems, $flow), 'team' => $this->teams()[Company::pageKey($page)] ?? null,
                 'today' => (int) ($this->todayChats()[$pageId] ?? 0), 'edited' => $edits[$this->settings->pageKey($page)] ?? null,

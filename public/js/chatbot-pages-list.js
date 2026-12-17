@@ -12,16 +12,42 @@
   var on = function (t, ev, fn, o) { t.addEventListener(ev, fn, o); offs.push(function () { t.removeEventListener(ev, fn, o); }); };
   var api = U.makeApi(cfg.api);
   var PER = 50;
-  var COLS = 'grid grid-cols-[40px_minmax(250px,1.7fr)_78px_minmax(120px,1fr)_minmax(160px,1.15fr)_minmax(140px,1fr)_96px_120px_128px] items-center gap-x-4';
+  // Spec 421b: the whole window wide; Bot type after Bot; flow and product wrap to two lines instead of being cut.
+  var COLS = 'grid grid-cols-[40px_minmax(220px,1.5fr)_78px_minmax(110px,0.7fr)_minmax(160px,1.3fr)_minmax(140px,1fr)_minmax(170px,1.3fr)_96px_130px_128px] items-center gap-x-4';
 
-  var st = {data: null, q: '', filter: 'all', level: '', team: '', sort: 'active', page: 1, selected: new Set(), error: ''};
+  // st.f: the column filters (spec 421b amendment 1 B), applied by the site; in the address as f_<name>=….
+  var st = {data: null, q: '', filter: 'all', level: '', sort: 'active', page: 1, selected: new Set(), error: '', f: U.filterRead(location.search)};
 
   var editorUrl = function (p) { return cfg.base + '/' + encodeURIComponent(p.page_id || p.page); };
   var tableUrl = function (q) { return cfg.tableUrl ? cfg.tableUrl + (q ? '?' + q : '') : null; };
   var canSetUp = function () { return !!(st.data && st.data.can_set_up); };
 
+  // The column filters as the list call's parameters (a list stays comma-joined with each item URL-encoded).
+  function filterParams() {
+    var o = {};
+    U.filterQuery(st.f).split('&').forEach(function (kv) {
+      if (!kv) return;
+      var i = kv.indexOf('='), k = kv.slice(0, i), raw = kv.slice(i + 1);
+      o[k] = U.FILTERS[k.slice(2)] ? raw : decodeURIComponent(raw);
+    });
+    return o;
+  }
+  function syncUrl() {
+    var rest = location.search.replace(/^\?/, '').split('&').filter(function (kv) { return kv && kv.indexOf('f_') !== 0; });
+    var q = rest.concat(U.filterQuery(st.f) ? [U.filterQuery(st.f)] : []).join('&');
+    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+  }
+  function setFilter(name, value) {
+    if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) delete st.f[name]; else st.f[name] = value;
+    syncUrl();
+    st.page = 1;
+    st.data = st.data ? Object.assign({}, st.data, {loading: true}) : null;
+    render();
+    load();
+  }
+
   function load() {
-    return api('list', 'GET').then(function (r) {
+    return api('list', 'GET', filterParams()).then(function (r) {
       if (!r.ok) { st.error = r.data.error || 'The pages could not be loaded (' + r.status + ').'; render(); return; }
       st.data = r.data; st.error = '';
       if (typeof r.data.generate === 'boolean') cfg.generate = r.data.generate && window.CbGenerate ? '1' : '0';
@@ -43,9 +69,6 @@
       if (st.filter === 'on' && !p.active) return false;
       if (st.filter === 'off' && p.active) return false;
       if (st.filter === 'problems' && (!hasProblem(p) || (st.level && !(p.status.lines || []).some(function (l) { return l.level === st.level; })))) return false;
-    }
-    if (skip !== 'team' && st.team) {
-      if (st.team === '__none' ? !!p.team : p.team !== st.team) return false;
     }
     return true;
   }
@@ -94,20 +117,23 @@
       + chip('off', '<span class="w-1.5 h-1.5 rounded-full bg-gray-400"></span>Bot off', counts.off, st.filter === 'off')
       + chip('problems', probLabel, counts.prob, st.filter === 'problems', 'border-orange-200 bg-orange-50 text-orange-800 hover:bg-orange-100',
         '<span data-level-menu aria-haspopup="menu" aria-label="Pick a severity" role="button" tabindex="0" class="-mr-1 ' + (st.filter === 'problems' ? 'text-white/70' : 'text-orange-400') + '">' + ic(D.chev, 'w-3.5 h-3.5') + '</span>')
-      + '<button type="button" data-team-menu aria-haspopup="menu" class="inline-flex shrink-0 items-center gap-1.5 h-8 rounded-full border px-3 text-[13px] font-medium whitespace-nowrap ' + (st.team ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50') + '">'
-      + (st.team ? 'Team: ' + esc(st.team === '__none' ? 'No team' : st.team) : 'Team') + ic(D.chev, 'w-3.5 h-3.5') + '</button>'
+      + '<button type="button" data-colf="team" aria-haspopup="dialog" class="inline-flex shrink-0 items-center gap-1.5 h-8 rounded-full border px-3 text-[13px] font-medium whitespace-nowrap ' + (st.f.team ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50') + '">'
+      + 'Team' + ic(D.chev, 'w-3.5 h-3.5') + '</button>'
       + '</div>'
       + '<div class="hidden lg:flex ml-auto items-center gap-2">' + actionsHtml() + '</div>'
       + '</div>'
-      + '<div class="mt-4 flex items-center text-[13px] text-gray-500"><span>' + (list.length ? 'Showing ' + (from + 1) + '-' + (from + rows.length) + ' of ' + list.length : 'No page matches') + '</span>'
+      + filterChips()
+      + '<div class="mt-4 flex items-center text-[13px] text-gray-500"><span>' + (st.data.loading ? 'Filtering…' : list.length ? 'Showing ' + (from + 1) + '-' + (from + rows.length) + ' of ' + list.length + (st.data.total > all.length ? ' (filtered from ' + st.data.total + ')' : '') : 'No page matches') + '</span>'
       + '<button type="button" data-sort aria-haspopup="menu" class="ml-auto inline-flex items-center gap-1.5 hover:text-gray-800">' + ic(D.sort, 'w-3.5 h-3.5') + '<span class="hidden sm:inline">Sort</span><span class="inline-flex items-center gap-1 font-medium text-gray-800">' + esc(SORTS[st.sort][0]) + ic(D.chev, 'w-3.5 h-3.5') + '</span></button></div>';
 
     // Desktop table.
     html += '<div class="hidden lg:block mt-2.5 rounded-2xl border border-gray-200 bg-white shadow-sm shadow-gray-900/[.03]" role="table" aria-label="Pages">'
       + '<div role="row" class="' + COLS + ' h-11 px-4 border-b border-gray-200 bg-gray-50/70 rounded-t-2xl text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">'
       + '<span class="pl-1" role="columnheader"><button type="button" data-select-page aria-label="Select the pages shown">' + U.cbx(pageSel, !pageSel && someSel) + '</button></span>'
-      + '<span role="columnheader">' + sortHead('name', 'Page') + '</span><span role="columnheader">' + sortHead('active', 'Bot') + '</span><span role="columnheader">Flow</span><span role="columnheader">' + sortHead('problems', 'Status') + '</span><span role="columnheader">Product</span>'
-      + '<span role="columnheader" class="text-right whitespace-nowrap">' + sortHead('chats', 'Chats today') + '</span><span role="columnheader">' + sortHead('edited', 'Last edited') + '</span><span></span></div>'
+      + '<span role="columnheader">' + sortHead('name', 'Page') + '</span><span role="columnheader" class="flex items-center">' + sortHead('active', 'Bot') + colf('active', 'Bot') + '</span>'
+      + '<span role="columnheader" class="flex items-center whitespace-nowrap">Bot type' + colf('type', 'Bot type') + '</span><span role="columnheader" class="flex items-center">Flow' + colf('flow', 'Flow') + '</span>'
+      + '<span role="columnheader" class="flex items-center">' + sortHead('problems', 'Status') + colf('status', 'Status') + '</span><span role="columnheader" class="flex items-center">Product' + colf('product', 'Product') + '</span>'
+      + '<span role="columnheader" class="flex items-center justify-end whitespace-nowrap">' + sortHead('chats', 'Chats today') + colf('today', 'Chats today') + '</span><span role="columnheader" class="flex items-center whitespace-nowrap">' + sortHead('edited', 'Last edited') + colf('edited', 'Last edited') + '</span><span></span></div>'
       + (rows.length ? rows.map(row).join('') : '<div class="px-6 py-10 text-center text-sm text-gray-500">No page matches the search and filters.</div>')
       + '</div>';
 
@@ -124,6 +150,72 @@
     root.innerHTML = html;
     if (hadFocus) { var q = document.getElementById('cbp-q'); q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) { /* type=search */ } }
     bulkBar();
+  }
+
+  // ---- Column filters (spec 421b amendment 1 B) ----
+  var FUNNEL = '<svg viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5" aria-hidden="true"><path d="M3 4h14l-5.5 6.5V16l-3 1.5v-7z"/></svg>';
+  var STATUS = {ready: 'Ready', problem: 'Has problems', no_flow: 'No flow'};
+  var statusLabel = function (v) { return STATUS[v] || (v.charAt(0).toUpperCase() + v.slice(1)); };
+  var colOn = function (col) { return col === 'today' ? ('today_min' in st.f || 'today_max' in st.f) : col === 'edited' ? ('by' in st.f || 'since' in st.f) : col in st.f; };
+  function colf(col, label) {
+    return '<button type="button" data-colf="' + col + '" aria-haspopup="dialog" aria-label="Filter ' + esc(label) + '" title="Filter ' + esc(label) + '" class="ml-1 w-6 h-6 grid place-items-center rounded-md hover:bg-gray-200/70 ' + (colOn(col) ? 'text-blue-700 bg-blue-100' : 'text-gray-400') + '">' + FUNNEL + '</button>';
+  }
+  function filterChips() {
+    var f = st.f, chips = [];
+    var add = function (key, text) { chips.push('<button type="button" data-fclear="' + key + '" aria-label="Remove the filter ' + esc(text) + '" class="inline-flex shrink-0 items-center gap-1.5 h-7 rounded-full border border-blue-200 bg-blue-50 pl-3 pr-2 text-[12.5px] font-medium text-blue-800 hover:bg-blue-100">' + esc(text) + '<span aria-hidden="true" class="text-blue-500">×</span></button>'); };
+    if (f.active) add('active', 'Bot: ' + f.active);
+    if (f.type) add('type', 'Bot type: ' + f.type.join(', '));
+    if (f.flow) add('flow', 'Flow: ' + f.flow.join(', '));
+    if (f.status) add('status', 'Status: ' + statusLabel(f.status));
+    if (f.product) add('product', 'Product: ' + f.product);
+    if (f.team) add('team', 'Team: ' + f.team.join(', '));
+    if (f.today_min || f.today_max) add('today', 'Chats today: ' + (f.today_min || '0') + (f.today_max ? '-' + f.today_max : '+'));
+    if (f.by) add('by', 'Edited by: ' + f.by);
+    if (f.since) add('since', 'Edited since: ' + f.since);
+    if (!chips.length) return '';
+    return '<div class="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Column filters">' + chips.join('')
+      + (chips.length > 1 ? '<button type="button" data-fclear="all" class="ml-1 text-[12.5px] font-medium text-gray-500 hover:text-gray-800 underline">Clear all</button>' : '') + '</div>';
+  }
+  function clearFilter(key) {
+    if (key === 'all') { st.f = {}; setFilter('active', null); return; }
+    if (key === 'today') { delete st.f.today_min; setFilter('today_max', null); return; }
+    setFilter(key, null);
+  }
+  function colFilter(col) {
+    var fc = st.data.facets || {}, f = st.f, body = '';
+    var picks = function (name, list) {
+      var cur = f[name] || [];
+      return list.length ? '<div class="max-h-[50vh] overflow-y-auto space-y-1">' + list.map(function (v) {
+        return '<label class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-gray-50 text-sm"><input type="checkbox" data-fv="' + esc(v) + '"' + (cur.indexOf(v) !== -1 ? ' checked' : '') + ' class="w-4 h-4"><span class="break-words">' + esc(v) + '</span></label>';
+      }).join('') + '</div>' : '<p class="text-sm text-gray-500">Nothing to pick.</p>';
+    };
+    var radios = function (name, list) {
+      return '<div class="space-y-1">' + [['', 'Any']].concat(list).map(function (o) {
+        return '<label class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-gray-50 text-sm"><input type="radio" name="fr" data-fv="' + esc(o[0]) + '"' + ((f[name] || '') === o[0] ? ' checked' : '') + ' class="w-4 h-4">' + esc(o[1]) + '</label>';
+      }).join('') + '</div>';
+    };
+    var input = function (attr, type, value, label) { return '<label class="block text-[13px] font-medium text-gray-700">' + label + '<input ' + attr + ' type="' + type + '" value="' + esc(value || '') + '" class="mt-1 w-full h-10 rounded-lg border border-gray-300 px-3 text-sm"></label>'; };
+    var title = {active: 'Bot', type: 'Bot type', flow: 'Flow', status: 'Status', product: 'Product', team: 'Team', today: 'Chats today', edited: 'Last edited'}[col];
+    if (col === 'active') body = radios('active', [['on', 'Bot on'], ['off', 'Bot off']]);
+    if (col === 'type' || col === 'flow' || col === 'team') body = picks(col, fc[col] || []);
+    if (col === 'status') body = radios('status', (fc.status || ['ready', 'problem', 'no_flow']).map(function (v) { return [v, statusLabel(v)]; }));
+    if (col === 'product') body = input('data-ft="product"', 'search', f.product, 'Name, price or item contains');
+    if (col === 'today') body = '<div class="grid grid-cols-2 gap-3">' + input('data-ft="today_min" min="0"', 'number', f.today_min, 'At least') + input('data-ft="today_max" min="0"', 'number', f.today_max, 'At most') + '</div>';
+    if (col === 'edited') body = '<label class="block text-[13px] font-medium text-gray-700">By<select data-ft="by" class="mt-1 w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm"><option value="">Anyone</option>'
+      + (fc.by || []).map(function (n) { return '<option' + (f.by === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label><div class="mt-3">' + input('data-ft="since"', 'date', f.since, 'Since') + '</div>';
+    var d = U.dialog(U.dialogHead(FUNNEL.replace('w-3.5 h-3.5', 'w-5 h-5'), 'Filter: ' + title, 'Combines with the search, the chips and the other filters.')
+      + '<div class="p-5">' + body + '</div><div class="flex items-center gap-2 border-t border-gray-200 px-5 py-3"><button type="button" data-fclr class="' + U.btn.ghost + '">Clear</button>'
+      + '<button type="button" data-close class="' + U.btn.ghost + ' ml-auto">Cancel</button><button type="button" data-fapply class="' + U.btn.primary + '">Apply</button></div>', {width: 'max-w-[420px]'});
+    d.box.querySelector('[data-fclr]').addEventListener('click', function () { d.close(); clearFilter(col === 'edited' ? 'by' : col); if (col === 'edited') clearFilter('since'); });
+    d.box.querySelector('[data-fapply]').addEventListener('click', function () {
+      var q = function (sel) { return d.box.querySelector(sel); };
+      if (col === 'type' || col === 'flow' || col === 'team') st.f[col] = Array.prototype.filter.call(d.box.querySelectorAll('[data-fv]'), function (b) { return b.checked; }).map(function (b) { return b.dataset.fv; });
+      if (col === 'active' || col === 'status') { var r = d.box.querySelector('[data-fv]:checked'); st.f[col] = r ? r.dataset.fv : ''; }
+      ['product', 'today_min', 'today_max', 'by', 'since'].forEach(function (k) { if (q('[data-ft="' + k + '"]')) st.f[k] = q('[data-ft="' + k + '"]').value.trim(); });
+      Object.keys(st.f).forEach(function (k) { if (st.f[k] === '' || (Array.isArray(st.f[k]) && !st.f[k].length)) delete st.f[k]; });
+      d.close();
+      setFilter('__none', null);
+    });
   }
 
   function sortHead(key, label) {
@@ -147,7 +239,7 @@
   function product(p) {
     var pr = p.product || {};
     if (!pr.name && !pr.price) return '<span class="text-[13px] text-gray-400">Not set</span>';
-    return '<div class="min-w-0"><div class="truncate text-[13px] font-medium text-gray-800">' + esc(pr.name || '-') + '</div><div class="truncate text-xs text-gray-500">' + esc(pr.price || '')
+    return '<div class="min-w-0"><div class="line-clamp-2 break-words text-[13px] font-medium text-gray-800" title="' + esc(pr.name || '') + '">' + esc(pr.name || '-') + '</div><div class="truncate text-xs text-gray-500">' + esc(pr.price || '')
       + (pr.options > 1 ? '<span class="text-gray-300"> · </span>' + pr.options + ' options' : '') + '</div></div>';
   }
   function maxToday() { return Math.max(1, Math.max.apply(null, st.data.pages.map(function (p) { return p.today || 0; }))); }
@@ -155,14 +247,15 @@
   function row(p) {
     var sel = st.selected.has(p.page), pct = Math.round((p.today || 0) / maxToday() * 100);
     var ed = p.edited || {};
-    return '<div role="row" data-row="' + esc(p.page) + '" class="group relative ' + COLS + ' h-[60px] px-4 border-b border-gray-100 last:border-0 cursor-pointer ' + (sel ? 'bg-blue-50/70' : 'hover:bg-gray-50') + '">'
+    return '<div role="row" data-row="' + esc(p.page) + '" class="group relative ' + COLS + ' min-h-[60px] py-2 px-4 border-b border-gray-100 last:border-0 cursor-pointer ' + (sel ? 'bg-blue-50/70' : 'hover:bg-gray-50') + '">'
       + (sel ? '<span class="absolute left-0 inset-y-0 w-[3px] bg-blue-600"></span>' : '')
       + '<span class="pl-1" role="cell"><button type="button" data-select="' + esc(p.page) + '" aria-pressed="' + sel + '" aria-label="Select ' + esc(p.page) + '">' + U.cbx(sel) + '</button></span>'
       + '<div role="cell" class="flex items-center gap-3 min-w-0">' + U.avatar(p.page)
       + '<div class="min-w-0"><div class="flex items-center gap-1.5"><a href="' + esc(editorUrl(p)) + '" class="truncate text-[14px] font-semibold text-gray-900 hover:underline decoration-gray-300 underline-offset-2">' + esc(p.page) + '</a>' + (p.page_id ? U.fb('w-3.5 h-3.5') : '') + '</div>'
-      + '<div class="text-[11.5px] text-gray-400 font-mono tracking-tight">' + esc(p.page_id || 'No page ID') + '</div></div></div>'
+      + '<div class="text-[11.5px] text-gray-400 font-mono tracking-tight whitespace-nowrap">' + esc(p.page_id || 'No page ID') + '</div></div></div>'
       + '<span role="cell">' + U.botPill(p.active) + '</span>'
-      + '<span role="cell" class="flex min-w-0 items-center gap-1.5 text-[13px] ' + (p.flow ? 'text-gray-700' : 'text-gray-400') + '">' + (p.flow ? '<span class="text-gray-400">' + ic(D.flow, 'w-3.5 h-3.5') + '</span><span class="truncate">' + esc(p.flow) + '</span>' : 'None') + '</span>'
+      + '<span role="cell" class="min-w-0 text-[13px] text-gray-700 break-words">' + esc(p.bot_type || p.replies_via || '-') + '</span>'
+      + '<span role="cell" class="flex min-w-0 items-start gap-1.5 text-[13px] ' + (p.flow ? 'text-gray-700' : 'text-gray-400') + '">' + (p.flow ? '<span class="mt-0.5 text-gray-400">' + ic(D.flow, 'w-3.5 h-3.5') + '</span><span class="line-clamp-2 break-words" title="' + esc(p.flow) + '">' + esc(p.flow) + '</span>' : 'None') + '</span>'
       + '<span role="cell" class="min-w-0">' + U.statusCell(p.status, p.active) + '</span>'
       + '<div role="cell" class="min-w-0">' + product(p) + '</div>'
       + '<div role="cell" class="text-right">' + (p.today ? '<div class="text-[14px] font-semibold tabular-nums text-gray-900">' + p.today + '</div><div class="ml-auto mt-1 h-1 w-14 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-emerald-400" style="width:' + pct + '%"></div></div>' : '<span class="text-[14px] text-gray-300">0</span>') + '</div>'
@@ -185,7 +278,8 @@
       + U.botPill(p.active) + '</div>'
       + (prob ? '<div class="mt-3">' + U.statusCell(p.status, p.active) + '</div>' : '')
       + '<a href="' + esc(editorUrl(p)) + '" class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 pt-3 border-t border-gray-100 text-[13px]">'
-      + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Flow</div><div class="truncate ' + (p.flow ? 'text-gray-800' : 'text-gray-400') + '">' + esc(p.flow || 'None') + '</div></div>'
+      + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Flow</div><div class="line-clamp-2 break-words ' + (p.flow ? 'text-gray-800' : 'text-gray-400') + '">' + esc(p.flow || 'None') + '</div></div>'
+      + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Bot type</div><div class="truncate text-gray-800">' + esc(p.bot_type || p.replies_via || '-') + '</div></div>'
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Product</div><div class="truncate text-gray-800">' + esc((p.product || {}).price || (p.product || {}).name || 'Not set') + '</div></div>'
       + '<div><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Chats today</div><div class="font-semibold tabular-nums ' + (p.today ? 'text-gray-900' : 'text-gray-300') + '">' + (p.today || 0) + '</div></div>'
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Last edited</div><div class="truncate text-gray-700">' + (ed.at ? esc(U.ago(ed.at)) + ' <span class="text-gray-400">by ' + esc(ed.by) + '</span>' : '-') + '</div></div>'
@@ -424,12 +518,8 @@
       return;
     }
     if ((x = U.hit(root, t, '[data-chip]'))) { st.filter = x.dataset.chip; if (st.filter !== 'problems') st.level = ''; st.page = 1; render(); return; }
-    if ((x = U.hit(root, t, '[data-team-menu]'))) {
-      U.menu(x, [{label: 'Every team', run: function () { st.team = ''; st.page = 1; render(); }}].concat((st.data.teams || []).map(function (n) {
-        return {label: n, note: String(st.data.pages.filter(function (p) { return p.team === n; }).length), run: function () { st.team = n; st.page = 1; render(); }};
-      })).concat([{label: 'No team', run: function () { st.team = '__none'; st.page = 1; render(); }}]), {alignLeft: true, width: 'w-56'});
-      return;
-    }
+    if ((x = U.hit(root, t, '[data-colf]'))) { if (st.data) colFilter(x.dataset.colf); return; }
+    if ((x = U.hit(root, t, '[data-fclear]'))) { clearFilter(x.dataset.fclear); return; }
     if ((x = U.hit(root, t, '[data-sort]'))) {
       U.menu(x, Object.keys(SORTS).map(function (k) { return {label: SORTS[k][0], icon: st.sort === k ? ic(D.check) : '', run: function () { st.sort = k; render(); }}; }), {width: 'w-56'});
       return;

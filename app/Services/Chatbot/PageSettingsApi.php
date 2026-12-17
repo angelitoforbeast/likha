@@ -48,7 +48,7 @@ class PageSettingsApi
 
         try {
             return match ($action) {
-                'list' => [200, $this->screen->summaries() + ['generate' => (bool) config('services.chatbot.generate', true)]],
+                'list' => [200, $this->screen->summaries($params) + ['generate' => (bool) config('services.chatbot.generate', true)]],
                 'page' => $this->withPage($params, fn (string $p) => [200, $this->screen->editor($p) + ['generate' => (bool) config('services.chatbot.generate', true)]]),
                 'values' => $this->withPage($params, fn (string $p) => [200, $this->screen->values($p)]),
                 'row' => $this->withPage($params, fn (string $p) => [200, $this->screen->row($p)]),
