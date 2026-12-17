@@ -348,7 +348,73 @@
     for (var k = 0; k < Math.min(conc, list.length); k++) lanes.push(lane());
     return Promise.all(lanes).then(function () { return out; });
   }
+  /**
+   * Spec 421b (bug 4): the control `sel` a click on `target` is on, inside the screen `box` and never the box itself. The
+   * screen's own box carries settings as data attributes (data-generate, data-page, …); a plain closest() matched the
+   * box, so every click that no earlier control took opened Generate.
+   */
+  function hit(box, target, sel) {
+    var x = target && target.closest ? target.closest(sel) : null;
+    return x && x !== box && box.contains(x) ? x : null;
+  }
+  /**
+   * hit() on made-up elements, for tests: path[0] is the clicked element ({tag, attrs: [names]}), then its parents; boxAt
+   * is the index of the screen's box (null: the click is outside it). The index of the element hit, or null.
+   */
+  function hitPath(path, boxAt, sel) {
+    var want = sel.replace(/^\[|\]$/g, '');
+    var nodes = path.map(function (p, i) {
+      return {i: i, attrs: p.attrs, closest: function (s) { var w = s.replace(/^\[|\]$/g, ''); for (var k = i; k < nodes.length; k++) if (nodes[k].attrs.indexOf(w) !== -1) return nodes[k]; return null; },
+        contains: function (x) { return !!x && x.i <= i; }};
+    });
+    var box = boxAt === null ? {contains: function () { return false; }} : nodes[boxAt];
+    var x = hit(box, nodes[0], '[' + want + ']');
+    return x ? x.i : null;
+  }
+  /** Spec 421b: the height of a text box that shows all its text (no inner scroll bar), at least `min` lines. */
+  function fitHeight(scrollHeight, lineHeight, padding, min) {
+    return Math.max(Math.ceil(scrollHeight), Math.ceil(lineHeight * (min || 3) + padding * 2));
+  }
+  /** Sets every text box in `box` (or the one given) to its fitHeight. */
+  function fit(box) {
+    var list = box && box.tagName === 'TEXTAREA' ? [box] : (box ? box.querySelectorAll('textarea[data-fit]') : []);
+    Array.prototype.forEach.call(list, function (t) {
+      var cs = window.getComputedStyle(t), lh = parseFloat(cs.lineHeight) || 20, pad = (parseFloat(cs.paddingTop) || 0);
+      t.style.height = 'auto';
+      t.style.height = fitHeight(t.scrollHeight + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0), lh, pad, +(t.dataset.fit || 3)) + 'px';
+    });
+  }
+
+  /**
+   * Spec 421b (amendment 1 B): the list's column filters in the address (f_<name>=…, lists comma-joined) and back. The
+   * site filters with the same names (PageSettingsScreen::filterPages).
+   */
+  var FILTERS = {active: 0, type: 1, flow: 1, status: 0, product: 0, team: 1, today_min: 0, today_max: 0, by: 0, since: 0};
+  function filterQuery(f) {
+    var out = [];
+    Object.keys(FILTERS).forEach(function (k) {
+      var v = f && f[k];
+      if (FILTERS[k] ? !(v && v.length) : (v === undefined || v === null || v === '')) return;
+      out.push('f_' + k + '=' + (FILTERS[k] ? v.map(function (x) { return encodeURIComponent(String(x)); }).join(',') : encodeURIComponent(String(v))));
+    });
+    return out.join('&');
+  }
+  function filterRead(search) {
+    var f = {};
+    String(search || '').replace(/^\?/, '').split('&').forEach(function (part) {
+      var at = part.indexOf('='), k = at > 0 ? part.slice(0, at) : part;
+      if (k.indexOf('f_') !== 0 || !(k.slice(2) in FILTERS)) return;
+      var raw = part.slice(at + 1), name = k.slice(2);
+      if (FILTERS[name]) f[name] = raw.split(',').filter(Boolean).map(function (x) { return decodeURIComponent(x); });
+      else f[name] = decodeURIComponent(raw.replace(/\+/g, ' '));
+    });
+    var out = {};
+    Object.keys(FILTERS).forEach(function (k) { if (k in f && (FILTERS[k] ? f[k].length : f[k] !== '')) out[k] = f[k]; });
+    return out;
+  }
+
   root.CbUi = {previewDialog: previewDialog, historyDialog: historyDialog, previewHtml: previewHtml, historyHtml: historyHtml, esc: esc, ic: ic, D: D, fb: fb, btn: btn, avatar: avatar, botPill: botPill, statusCell: statusCell, SEV: SEV, sw: sw, cbx: cbx,
     ago: ago, plural: plural, makeApi: makeApi, dialog: dialog, dialogHead: dialogHead, toast: toast, copyText: copyText, menu: menu,
-    closeMenus: closeMenus, diff: diff, diffHtml: diffHtml, isImageUrl: isImageUrl, insertStep: insertStep, pool: pool};
+    closeMenus: closeMenus, diff: diff, diffHtml: diffHtml, isImageUrl: isImageUrl, insertStep: insertStep, pool: pool,
+    hit: hit, hitPath: hitPath, fitHeight: fitHeight, fit: fit, FILTERS: FILTERS, filterQuery: filterQuery, filterRead: filterRead};
 })(window);

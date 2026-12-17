@@ -410,9 +410,10 @@
     if (e.target.id === 'cbp-q') { st.q = e.target.value; st.page = 1; render(); }
   });
   root.addEventListener('click', function (e) {
+    // Spec 421b (bug 4): U.hit, never closest(): the screen's own box carries data-generate and other settings.
     var t = e.target, x;
-    if (t.closest('[data-retry]')) { load(); return; }
-    if ((x = t.closest('[data-level-menu]'))) {
+    if (U.hit(root, t, '[data-retry]')) { load(); return; }
+    if ((x = U.hit(root, t, '[data-level-menu]'))) {
       e.stopPropagation();
       var lv = (st.data.levels || []);
       U.menu(x, [{label: 'Every problem', run: function () { st.filter = 'problems'; st.level = ''; st.page = 1; render(); }}].concat(lv.map(function (l) {
@@ -422,33 +423,33 @@
       })), {alignLeft: true, width: 'w-52'});
       return;
     }
-    if ((x = t.closest('[data-chip]'))) { st.filter = x.dataset.chip; if (st.filter !== 'problems') st.level = ''; st.page = 1; render(); return; }
-    if ((x = t.closest('[data-team-menu]'))) {
+    if ((x = U.hit(root, t, '[data-chip]'))) { st.filter = x.dataset.chip; if (st.filter !== 'problems') st.level = ''; st.page = 1; render(); return; }
+    if ((x = U.hit(root, t, '[data-team-menu]'))) {
       U.menu(x, [{label: 'Every team', run: function () { st.team = ''; st.page = 1; render(); }}].concat((st.data.teams || []).map(function (n) {
         return {label: n, note: String(st.data.pages.filter(function (p) { return p.team === n; }).length), run: function () { st.team = n; st.page = 1; render(); }};
       })).concat([{label: 'No team', run: function () { st.team = '__none'; st.page = 1; render(); }}]), {alignLeft: true, width: 'w-56'});
       return;
     }
-    if ((x = t.closest('[data-sort]'))) {
+    if ((x = U.hit(root, t, '[data-sort]'))) {
       U.menu(x, Object.keys(SORTS).map(function (k) { return {label: SORTS[k][0], icon: st.sort === k ? ic(D.check) : '', run: function () { st.sort = k; render(); }}; }), {width: 'w-56'});
       return;
     }
-    if ((x = t.closest('[data-sort-by]'))) { st.sort = x.dataset.sortBy; render(); return; }
-    if ((x = t.closest('[data-goto]'))) { st.page = +x.dataset.goto; render(); window.scrollTo(0, 0); (root.closest('main') || window).scrollTo(0, 0); return; }
-    if ((x = t.closest('[data-tools]'))) { tools(x); return; }
-    if (t.closest('[data-help]')) { help(); return; }
-    if ((x = t.closest('[data-select-page]'))) {
+    if ((x = U.hit(root, t, '[data-sort-by]'))) { st.sort = x.dataset.sortBy; render(); return; }
+    if ((x = U.hit(root, t, '[data-goto]'))) { st.page = +x.dataset.goto; render(); window.scrollTo(0, 0); (root.closest('main') || window).scrollTo(0, 0); return; }
+    if ((x = U.hit(root, t, '[data-tools]'))) { tools(x); return; }
+    if (U.hit(root, t, '[data-help]')) { help(); return; }
+    if ((x = U.hit(root, t, '[data-select-page]'))) {
       var list = shown().slice((st.page - 1) * PER, st.page * PER), all = list.every(function (p) { return st.selected.has(p.page); });
       list.forEach(function (p) { if (all) st.selected.delete(p.page); else st.selected.add(p.page); });
       render();
       return;
     }
-    if ((x = t.closest('[data-select]'))) { var n = x.dataset.select; if (st.selected.has(n)) st.selected.delete(n); else st.selected.add(n); render(); return; }
-    if ((x = t.closest('[data-copy]'))) { copyRows([byName(x.dataset.copy)]); return; }
-    if ((x = t.closest('[data-more]'))) { more(x, byName(x.dataset.more)); return; }
-    if (t.closest('a, button, input, select, textarea')) return;
+    if ((x = U.hit(root, t, '[data-select]'))) { var n = x.dataset.select; if (st.selected.has(n)) st.selected.delete(n); else st.selected.add(n); render(); return; }
+    if ((x = U.hit(root, t, '[data-copy]'))) { copyRows([byName(x.dataset.copy)]); return; }
+    if ((x = U.hit(root, t, '[data-more]'))) { more(x, byName(x.dataset.more)); return; }
+    if (U.hit(root, t, 'a, button, input, select, textarea')) return;
     // A click elsewhere on a desktop row opens the page.
-    if ((x = t.closest('[role=row][data-row]'))) location.href = editorUrl(byName(x.dataset.row));
+    if ((x = U.hit(root, t, '[role=row][data-row]'))) location.href = editorUrl(byName(x.dataset.row));
   });
   on(document, 'click', function (e) {
     var x = e.target.closest('[data-bulk]');

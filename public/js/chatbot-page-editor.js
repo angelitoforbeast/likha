@@ -679,50 +679,51 @@
     if (e.target.matches('[data-via]')) { st.via = e.target.value === st.data.page.provider ? null : e.target.value; render(); }
   });
   root.addEventListener('click', function (e) {
+    // Spec 421b (bug 4): U.hit, never closest(): the screen's own box carries data-generate and other settings.
     var x, t = e.target;
-    if ((x = t.closest('[data-tab]'))) { e.preventDefault(); st.tab = x.dataset.tab; history.replaceState(null, '', '#' + st.tab); render(); return; }
-    if ((x = t.closest('[data-tab-go]'))) { st.tab = x.dataset.tabGo; history.replaceState(null, '', '#' + st.tab); render(); return; }
-    if ((x = t.closest('[data-active]'))) { var now = st.active !== null ? st.active : st.data.page.active; st.active = !now === st.data.page.active ? null : !now; render(); return; }
-    if (t.closest('[data-generate]')) { generate(null); return; }
-    if ((x = t.closest('[data-regen]'))) { generate({only: [x.dataset.regen]}); return; }
-    if (t.closest('[data-save]')) { save(false); return; }
-    if (t.closest('[data-discard]')) { if (window.confirm('Discard ' + U.plural(dirtyCount(), 'unsaved change') + '?')) { st.draft = {}; st.flow = null; st.active = null; st.via = null; render(); } return; }
-    if ((x = t.closest('[data-undo]'))) { delete st.draft[x.dataset.undo]; render(); return; }
-    if ((x = t.closest('[data-field-history]'))) { fieldHistory(x.dataset.fieldHistory); return; }
-    if ((x = t.closest('[data-enlarge]'))) { enlarge(x.dataset.enlarge); return; }
-    if ((x = t.closest('[data-replace]'))) { replaceImage(x.dataset.replace); return; }
-    if (t.closest('[data-copy-values]')) { copyValues(); return; }
-    if (t.closest('[data-paste]')) { pasteDialog(); return; }
-    if (t.closest('[data-preview]')) { U.previewDialog(api, st.data.page); if (dirtyCount()) U.toast('The preview shows the saved values.'); return; }
-    if (t.closest('[data-history]')) { U.historyDialog(api, st.data.page); return; }
-    if ((x = t.closest('[data-switcher]'))) { switcher(x); return; }
-    if ((x = t.closest('[data-phone-more]'))) {
+    if ((x = U.hit(root, t, '[data-tab]'))) { e.preventDefault(); st.tab = x.dataset.tab; history.replaceState(null, '', '#' + st.tab); render(); return; }
+    if ((x = U.hit(root, t, '[data-tab-go]'))) { st.tab = x.dataset.tabGo; history.replaceState(null, '', '#' + st.tab); render(); return; }
+    if ((x = U.hit(root, t, '[data-active]'))) { var now = st.active !== null ? st.active : st.data.page.active; st.active = !now === st.data.page.active ? null : !now; render(); return; }
+    if (U.hit(root, t, '[data-generate]')) { generate(null); return; }
+    if ((x = U.hit(root, t, '[data-regen]'))) { generate({only: [x.dataset.regen]}); return; }
+    if (U.hit(root, t, '[data-save]')) { save(false); return; }
+    if (U.hit(root, t, '[data-discard]')) { if (window.confirm('Discard ' + U.plural(dirtyCount(), 'unsaved change') + '?')) { st.draft = {}; st.flow = null; st.active = null; st.via = null; render(); } return; }
+    if ((x = U.hit(root, t, '[data-undo]'))) { delete st.draft[x.dataset.undo]; render(); return; }
+    if ((x = U.hit(root, t, '[data-field-history]'))) { fieldHistory(x.dataset.fieldHistory); return; }
+    if ((x = U.hit(root, t, '[data-enlarge]'))) { enlarge(x.dataset.enlarge); return; }
+    if ((x = U.hit(root, t, '[data-replace]'))) { replaceImage(x.dataset.replace); return; }
+    if (U.hit(root, t, '[data-copy-values]')) { copyValues(); return; }
+    if (U.hit(root, t, '[data-paste]')) { pasteDialog(); return; }
+    if (U.hit(root, t, '[data-preview]')) { U.previewDialog(api, st.data.page); if (dirtyCount()) U.toast('The preview shows the saved values.'); return; }
+    if (U.hit(root, t, '[data-history]')) { U.historyDialog(api, st.data.page); return; }
+    if ((x = U.hit(root, t, '[data-switcher]'))) { switcher(x); return; }
+    if ((x = U.hit(root, t, '[data-phone-more]'))) {
       U.menu(x, [{icon: ic(D.copy), label: 'Copy values', run: copyValues}, {icon: ic(D.paste), label: 'Paste values', run: pasteDialog},
         {icon: ic(D.eye), label: 'Preview', run: function () { U.previewDialog(api, st.data.page); }}, {icon: ic(D.hist), label: 'History', run: function () { U.historyDialog(api, st.data.page); }}], {width: 'w-48'});
       return;
     }
-    if ((x = t.closest('[data-photo-add]'))) {
+    if ((x = U.hit(root, t, '[data-photo-add]'))) {
       pickPicture('product_photos', function (u) { set('product_photos', val('product_photos').split('\n').filter(function (l) { return l.trim(); }).concat([u]).slice(0, 5).join('\n')); });
       return;
     }
-    if ((x = t.closest('[data-photo-remove]'))) {
+    if ((x = U.hit(root, t, '[data-photo-remove]'))) {
       var ph = val('product_photos').split('\n').filter(function (l) { return l.trim(); });
       ph.splice(+x.dataset.photoRemove, 1);
       set('product_photos', ph.join('\n')); render(); return;
     }
-    if ((x = t.closest('[data-step-add]'))) { var tb = x.dataset.stepAdd, l = steps(tb); if (l.length < SEQ[tb].max) { l.push(['', '']); writeSteps(tb, l); stepsLen[tb] = l.length; focusStep(tb, l.length); } return; }
-    if ((x = t.closest('[data-step-insert]'))) {
+    if ((x = U.hit(root, t, '[data-step-add]'))) { var tb = x.dataset.stepAdd, l = steps(tb); if (l.length < SEQ[tb].max) { l.push(['', '']); writeSteps(tb, l); stepsLen[tb] = l.length; focusStep(tb, l.length); } return; }
+    if ((x = U.hit(root, t, '[data-step-insert]'))) {
       // Amendment 421-4: with every step in use, Insert would drop the last one: refused with a message instead.
       var a = x.dataset.stepInsert.split(':'), ins = U.insertStep(steps(a[0]), +a[1], SEQ[a[0]].max);
       if (ins.error) { U.toast(ins.error, 'error'); return; }
       writeSteps(a[0], ins.list); focusStep(a[0], +a[1]); return;
     }
-    if ((x = t.closest('[data-step-delete]'))) {
+    if ((x = U.hit(root, t, '[data-step-delete]'))) {
       var b = x.dataset.stepDelete.split(':'), l3 = steps(b[0]), it = l3[+b[1] - 1];
       if ((it[0] || it[1]).trim() && !window.confirm('Delete step ' + b[1] + '? The steps after it move up. Nothing is saved until you press Save.')) return;
       l3.splice(+b[1] - 1, 1); writeSteps(b[0], l3); return;
     }
-    if ((x = t.closest('[data-step-move]'))) { var m = x.dataset.stepMove.split(':'); move(m[0], +m[1], +m[1] + (+m[2])); return; }
+    if ((x = U.hit(root, t, '[data-step-move]'))) { var m = x.dataset.stepMove.split(':'); move(m[0], +m[1], +m[1] + (+m[2])); return; }
   });
   // Adding an empty step: it counts as used once it has text or an image; until then it is shown as the next one.
   var stepsLen = {};
