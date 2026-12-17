@@ -48,7 +48,7 @@ class PageSettingsApi
 
         try {
             return match ($action) {
-                'list' => [200, $this->screen->summaries() + ['generate' => (bool) config('services.chatbot.generate', true)]],
+                'list' => [200, $this->screen->summaries($params) + ['generate' => (bool) config('services.chatbot.generate', true)]],
                 'page' => $this->withPage($params, fn (string $p) => [200, $this->screen->editor($p) + ['generate' => (bool) config('services.chatbot.generate', true)]]),
                 'values' => $this->withPage($params, fn (string $p) => [200, $this->screen->values($p)]),
                 'row' => $this->withPage($params, fn (string $p) => [200, $this->screen->row($p)]),
@@ -147,7 +147,7 @@ class PageSettingsApi
         $only = null;
         if (isset($params['only'])) {
             $plan = app(PageGenerate::class)->plan($page, null);
-            $known = array_merge($plan['texts'], $plan['images'], ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'product_photos', 'selling_points', 'who_buys', 'promo']);
+            $known = array_merge($plan['texts'], $plan['images'], $plan['own_texts'], $plan['own_images'], ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'product_photos', 'selling_points', 'who_buys', 'promo']);
             $only = is_array($params['only']) ? array_values(array_filter($params['only'], fn ($k) => is_string($k) && in_array($k, $known, true))) : [];
             if (!$only || count($only) > 60) return [422, ['error' => 'Pick a field that Generate writes.']];
         }

@@ -74,7 +74,9 @@ class OrgChartCanvasTest extends Org411TestCase
         $r = $this->actingAs($ceo)->get('/org-chart')->assertOk();
         $html = $r->getContent();
         $d = $this->data($r);
-        $this->assertSame(['chart', 'org', 'pages', 'people', 'rights'], array_keys($d));
+        // Spec 419b: also who is looking (their folded branches) and each person's role (People not on the chart).
+        $this->assertSame(['chart', 'org', 'pages', 'people', 'rights', 'me', 'person_roles'], array_keys($d));
+        $this->assertSame($ceo->id, $d['me']);
         $this->assertSame($this->ver(), $d['chart']['version']);
         $this->assertSame(['CEO', 'Manager', 'Team A', 'Team B', 'Staff A', 'Staff B'], array_column($d['chart']['boxes'], 'title'));
         $this->assertSame(['boxes' => 'all', 'org' => 'all', 'levels' => true, 'below' => null, 'level' => 'ceo'], $d['rights']);
@@ -91,7 +93,7 @@ class OrgChartCanvasTest extends Org411TestCase
 
         // The canvas and its panels, as the bot's 104 (texts), and no old form.
         foreach (['data-org-canvas', 'Add a box', 'Levels and roles', 'Zoom in', 'Zoom out', 'Fit to screen', 'oc-minimap',
-            'Boxes from the top down.', "Or drag from a box's bottom dot to this box.", 'Take the person out first.', 'Remove the box', 'History', 'Delete line', 'Not connected',
+            'Drag a box anywhere and it stays there.', "Or drag from a box's bottom dot to this box.", 'Remove the box', 'History', 'Delete line', 'Not connected',
             'Add a box under this one', 'All pages (includes pages added later)', 'Search pages', 'Select shown', 'Clear shown', 'no Facebook id',
             'Save team', 'Remove team', 'Move them', 'Save levels', 'Add level', 'Team level', 'Sees all pages', 'Save roles',
             'Someone else changed the chart. Reload.', 'The box and every box under it move together.'] as $text) {
@@ -106,8 +108,9 @@ class OrgChartCanvasTest extends Org411TestCase
         $this->assertStringContainsString("render();\n    openView();", $html);
         $this->assertStringContainsString('L.openingView(places, cv.clientWidth, cv.clientHeight)', $html);
         $this->assertStringContainsString('const z = clampZ(L.focusZoom(view.z));', $html);
-        $this->assertStringContainsString('.oc-noteam { margin: 0; font-size: 14px;', $html);
-        $this->assertStringContainsString('top: 0; width: 264px;', $html, "a box as wide as the library's NODE_W (the bot's 264)");
+        // Spec 419b: the person card's names at 14 px; the card as wide as the library's NODE_W (216, the owner's mockup).
+        $this->assertStringContainsString('.oc-who { margin: 0; padding-right: 24px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px;', $html);
+        $this->assertStringContainsString('top: 0; width: 216px;', $html, "a box as wide as the library's NODE_W");
         $this->assertStringContainsString('const SMALLEST_BOX_TEXT = 14;', file_get_contents(public_path('js/org-chart-lib.js')));
 
         // The Owner: everything, as the CEO.
@@ -155,7 +158,8 @@ class OrgChartCanvasTest extends Org411TestCase
         $this->assertStringContainsString('.oc-held { margin-left: 4px; font-size: 12px; line-height: 16px; color: #b45309; }', $html);
         $this->assertStringContainsString('.oc-nofb { margin-left: 4px; font-size: 12px; line-height: 16px; color: #6b7280; }', $html);
         $this->assertStringContainsString('.oc-warn { margin: 0; font-size: 12px; line-height: 16px; color: #92400e; }', $html);
-        $this->assertStringContainsString('.oc-unplaced h2 { margin: 0 0 4px; font-size: 16px; line-height: 24px; font-weight: 600; }', $html);
+        // Spec 419b: "Not in a box" is the People not on the chart panel (its rows at 14/20 and 12/16).
+        $this->assertStringContainsString('font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a; }', $html);
     }
 
     public function test_S_413b_the_opening_view_follows_the_canvas_size_until_the_view_is_moved(): void
@@ -281,7 +285,8 @@ class OrgChartCanvasTest extends Org411TestCase
         $this->bothRefuse($admin, 'PATCH', "boxes/{$a}", ['team' => ['name' => 'A', 'pages' => ['alpha fb']]], 403, 'forbidden');
         // The chart's own sentences.
         $this->bothRefuse($ceo, 'PATCH', "boxes/{$m}", ['parent_id' => $a], 422, 'chart_refused', OrgChart::CYCLE);
-        $this->bothRefuse($ceo, 'DELETE', "boxes/{$m}", [], 422, 'chart_refused', 'Take Mona Manager out of this box first.');
+        // Spec 419b: a box with a person can be removed now; a place for a box that is gone is refused instead.
+        $this->bothRefuse($ceo, 'PUT', 'layout', ['positions' => ['ffffffffffff' => ['x' => 1, 'y' => 2]]], 422, 'chart_refused', OrgChart::LAYOUT_BOX);
         $this->bothRefuse($ceo, 'PATCH', "boxes/{$a}", ['team' => ['name' => 'A', 'pages' => ['not a page of ours']]], 422, 'chart_refused', OrgChart::UNKNOWN_PAGE);
         $this->bothRefuse($ceo, 'PATCH', "boxes/{$a}", ['title' => str_repeat('x', 81)], 422, 'chart_refused', OrgChart::TITLE);
         $this->bothRefuse($ceo, 'PUT', 'levels', ['levels' => [['id' => 'ceo', 'name' => 'CEO']]], 422, 'chart_refused', OrgChart::LEVELS_COUNT);

@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Spec 379 S-379.D: one org chart per company, in two app_settings rows (no new table):
  * - `company.<slug>.org_chart`: the JSON {v:1, boxes, adds};
- * - `company.<slug>.org_chart_version`: an integer, +1 on every change.
+ * - `company.<slug>.org_chart_version`: an integer, +1 on every change;
+ * - `company.<slug>.org_chart.layout` (spec 419b-2): the saved places of dragged boxes, beside the chart.
  * Every change runs in one transaction that locks the version row (SELECT … FOR UPDATE), reads the chart again inside
  * the lock, refuses a stale `version` (409 `stale_chart` with the current chart), applies one change and saves. The
  * site page and the bot's API both write through here, so neither overwrites the other silently.
@@ -37,12 +38,21 @@ final class OrgChartStore
         return 'company.' . $co . '.org_chart_version';
     }
 
+    /**
+     * Spec 419b-2 B3: the saved places (a JSON object {box id: {x, y}}), in their own row beside the chart: never in the
+     * org part, never counted in MAX_BYTES. Written under the chart's lock with the chart's version.
+     */
+    public static function layoutKey(string $co): string
+    {
+        return 'company.' . $co . '.org_chart.layout';
+    }
+
     /** @return array{0: ?OrgChart, 1: int} the chart (null: can't be read) and its version */
     public static function read(string $co): array
     {
-        $rows = DB::table('app_settings')->whereIn('key', [self::chartKey($co), self::versionKey($co)])->pluck('value', 'key');
+        $rows = DB::table('app_settings')->whereIn('key', [self::chartKey($co), self::versionKey($co), self::layoutKey($co)])->pluck('value', 'key');
 
-        return [OrgChart::fromStored($rows[self::chartKey($co)] ?? null), (int) ($rows[self::versionKey($co)] ?? 0)];
+        return [OrgChart::fromStored($rows[self::chartKey($co)] ?? null)?->withStoredLayout($rows[self::layoutKey($co)] ?? null), (int) ($rows[self::versionKey($co)] ?? 0)];
     }
 
     /** The chart as the API gives it: {v, version, boxes}. */
@@ -94,6 +104,8 @@ final class OrgChartStore
         // level (drawn "Not connected"; with the switch on they see no pages).
         $out['roles_see_all'] = RolePageAccess::view($co);
         $out['unconnected'] = self::unconnected($chart);
+        // Spec 419b: where boxes were dragged on the canvas ({} : every box laid out automatically).
+        $out['layout'] = (object) $chart->layout();
 
         return $out;
     }
@@ -169,18 +181,131 @@ final class OrgChartStore
 
     // ---- the changes (each one write). Each returns [the chart, its version]; the editor's checks run in the lock ----
 
-    /** @return array{0: OrgChart, 1: int} */
+    /**
+     * POST boxes. Spec 419b: the new box gets the level right below its parent's level (none at the top, under a box
+     * with no level, or under the last level), and an optional `user_id` puts a person in it in the same write (as Fill:
+     * an active person of the company; someone in another box moves here, their box stays, vacant).
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
     public static function add(string $co, array $body, ChartEditor $editor): array
     {
         $parent = self::parentId($body['parent_id'] ?? null);
+        $withPerson = ($body['user_id'] ?? null) !== null;
 
-        return self::change($co, $body, function (OrgChart $c) use ($body, $parent, $editor) {
+        return self::change($co, $body, function (OrgChart $c) use ($co, $body, $parent, $editor, $withPerson) {
             $editor->parent($c, $parent);
+            $person = $withPerson ? self::eligible($co, $body['user_id']) : null;
             $next = $c->addBox($body['title'] ?? null, $parent, $body['add_key'] ?? null);
+            $id = $next->lastAdded();
+            if ($id === null) return $next; // the same add again
+            $level = self::levelBelow($c, $parent);
+            if ($level !== null) $next = $next->setBoxLevel($id, $level);
+            if ($person !== null) {
+                [$pid, $name] = $person;
+                $from = $next->boxOf($pid);
+                if ($from !== null) {
+                    $editor->box($c, (string) $from['id']);
+                    $next = $next->move($pid, $id);
+                } else {
+                    $next = $next->put($id, $pid, $name);
+                }
+            }
 
             // Spec 419: a 7th box under a team is refused.
-            return $next->lastAdded() === null ? $next : TeamRoster::capped($c, $next, (string) $next->lastAdded());
+            return TeamRoster::capped($c, $next, $id);
         });
+    }
+
+    /** Spec 419b: the level right below $parent's level in the company's list; null when there is none. */
+    private static function levelBelow(OrgChart $c, ?string $parent): ?string
+    {
+        if ($parent === null || !$c->hasOrg()) return null;
+        $i = $c->levelIndex($c->meta($parent)['level']);
+
+        return $i === null ? null : ($c->org()['levels'][$i + 1]['id'] ?? null);
+    }
+
+    public const LAYOUT_FULL = 'Send at most 500 places at a time: a chart has at most 500 boxes.';
+    public const LAYOUT_SHAPE = 'Send positions as {"<box id>": {"x": number, "y": number} or null}, or reset: true.';
+
+    /**
+     * Spec 419b PUT layout: {positions: {box id: {x, y} | null}} saves where boxes were dragged (null: back to the
+     * automatic layout), or {reset: true} ("Tidy up") clears every saved place the actor may change. Owner, CEO, Admin:
+     * any box; a branch editor: only boxes strictly below their own box (any other: 403, nothing saved). Not logged;
+     * a Tidy up that clears something writes one history row (`layout_reset`).
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    public static function layout(string $co, array $body, ChartEditor $editor): array
+    {
+        $reset = ($body['reset'] ?? false) === true;
+        $clean = [];
+        if (!$reset) {
+            $positions = $body['positions'] ?? null;
+            if (!is_array($positions) || $positions === [] || array_is_list($positions)) throw IdentityError::invalid(self::LAYOUT_SHAPE);
+            // Spec 419b-2 B4: at most one place per box a chart can hold.
+            if (count($positions) > OrgChart::MAX_LAYOUT) throw IdentityError::invalid(self::LAYOUT_FULL);
+            foreach ($positions as $id => $p) $clean[(string) $id] = $p === null ? null : self::position($p, self::LAYOUT_SHAPE);
+        }
+
+        return self::change($co, $body, function (OrgChart $c) use ($co, $reset, $clean, $editor) {
+            $mine = $editor->managesBoxes() ? null : $editor->branchBox($c);
+            if (!$editor->managesBoxes() && $mine === null) throw new IdentityError('forbidden');
+            $layout = $c->layout();
+            if ($reset) {
+                $keep = $mine === null ? [] : array_filter($layout, fn ($p, $id) => !in_array($mine, $c->above((string) $id), true), ARRAY_FILTER_USE_BOTH);
+                if ($keep === $layout) return $c;
+                ChartLog::write($co, ChartLog::KIND_CHART, 'layout_reset', null, null, null, null, null, $mine === null ? [] : [$mine]);
+
+                return $c->setLayout($keep);
+            }
+            foreach ($clean as $id => $p) {
+                if ($c->box($id) === null) throw new ChartRefused(OrgChart::LAYOUT_BOX);
+                $editor->box($c, $id);
+                if ($p === null) unset($layout[$id]);
+                else $layout[$id] = $p;
+            }
+
+            return $c->setLayout($layout);
+        });
+    }
+
+    /** Spec 419b: one saved place {x, y} (numbers), as whole canvas units within MAX_POSITION; else 422 `invalid`. */
+    private static function position(mixed $p, string $message): array
+    {
+        $coord = fn (mixed $n) => is_int($n) || (is_float($n) && is_finite($n));
+        $clamp = fn (int|float $n) => (int) max(-OrgChart::MAX_POSITION, min(OrgChart::MAX_POSITION, round($n)));
+        if (!is_array($p) || array_keys($p) !== ['x', 'y'] && array_keys($p) !== ['y', 'x'] || !$coord($p['x']) || !$coord($p['y'])) {
+            throw IdentityError::invalid($message);
+        }
+
+        return ['x' => $clamp($p['x']), 'y' => $clamp($p['y'])];
+    }
+
+    public const POSITION_SHAPE = 'Send position as {"x": number, "y": number}, only with parent_id: null.';
+
+    /**
+     * Spec 419b amendment 1: the `position` of "Delete line" (parent_id null): where the box is drawn, kept in the same
+     * write; null when the call has none. With any other parent_id: 422 `invalid`.
+     */
+    private static function unlinkPosition(array $body): ?array
+    {
+        if (!array_key_exists('position', $body)) return null;
+        if (!array_key_exists('parent_id', $body) || $body['parent_id'] !== null) throw IdentityError::invalid(self::POSITION_SHAPE);
+
+        return self::position($body['position'], self::POSITION_SHAPE);
+    }
+
+    /** The box's saved place set to $at (after its line was deleted). */
+    private static function keepAt(OrgChart $c, string $box, ?array $at, ChartEditor $editor, OrgChart $start): OrgChart
+    {
+        if ($at === null) return $c;
+        $editor->box($start, $box);
+        $layout = $c->layout();
+        $layout[$box] = $at;
+
+        return $c->setLayout($layout);
     }
 
     /** The keys of a PATCH of a box; exactly one per call. */
@@ -233,19 +358,24 @@ final class OrgChartStore
     private static function reparent(string $co, string $box, array $body, ChartEditor $editor): array
     {
         $parent = self::parentId($body['parent_id']);
+        $at = self::unlinkPosition($body);
 
-        return self::change($co, $body, fn (OrgChart $c) => self::moveBox($c, $box, $parent, $editor));
+        return self::change($co, $body, fn (OrgChart $c) => self::keepAt(self::moveBox($c, $box, $parent, $editor), $box, $at, $editor, $c));
     }
 
     /**
      * A box (and everything under it) under $parent; null deletes its line up (spec 419: it becomes not connected).
      * A team's first box moves with its second Team Leader box; a box moved into a team never makes it more than 6 staff.
+     * Spec 419b amendment 1: a box on the team level dropped on a Team Leader box of a team joins that team as co-leader.
      */
     private static function moveBox(OrgChart $c, string $box, ?string $parent, ChartEditor $editor): OrgChart
     {
         $editor->box($c, $box);
         if ($parent === null) $editor->unlink($c, $box);
         else $editor->parent($c, $parent);
+        if ($parent !== null && $c->box($box) !== null && $c->box($parent) !== null && $c->leadOf($parent) !== null && self::onTeamLevel($c, $box)) {
+            return self::coLeader($c, $box, $c->leadOf($parent), $editor);
+        }
         $next = $c->reparent($box, $parent);
         if ($c->leadOf($box) === $box) {
             foreach (array_slice($c->leadersOf($box), 1) as $joiner) {
@@ -255,6 +385,51 @@ final class OrgChartStore
         }
 
         return TeamRoster::capped($c, $next, $box);
+    }
+
+    /**
+     * Spec 419b amendment 1: box $box becomes one more Team Leader box of the team of $lead (as "Join an existing team"):
+     * beside its first box (under the same boss), its saved place dropped. Refused with "<Team> already has 2 leaders.",
+     * or when it holds a team itself or a team is below it. The rights of a team change: the box and the team's first box
+     * in the actor's branch.
+     */
+    private static function coLeader(OrgChart $c, string $box, string $lead, ChartEditor $editor): OrgChart
+    {
+        if (in_array($box, $c->leadersOf($lead), true)) return $c;
+        // Spec 419b-2 B2: someone without team rights (an Admin, or outside the branch) hears why, not a bare 403.
+        try {
+            $editor->organize($c, $box);
+            $editor->organize($c, $lead);
+        } catch (IdentityError $e) {
+            throw $e->errorCode === 'forbidden' ? new IdentityError('forbidden', self::TEAM_RIGHTS) : $e;
+        }
+        $up = $c->box($lead)['parent_id'];
+        $editor->parent($c, $up);
+        $next = $c->reparent($box, $up)->setTeam($box, ['join' => $lead], []);
+        $layout = $next->layout();
+        if (isset($layout[$box])) {
+            unset($layout[$box]);
+            $next = $next->setLayout($layout);
+        }
+
+        return TeamRoster::capped($c, $next, $box);
+    }
+
+    /** Spec 419b-2 B2: the refusal of a team change (a co-leader drop) by someone without team rights. */
+    public const TEAM_RIGHTS = "Only the CEO, Owner or the branch's editor can change teams.";
+
+    /** Spec 419b amendment 1: the box's own level, else its (active) person's role's, is the team level. */
+    private static function onTeamLevel(OrgChart $c, string $box): bool
+    {
+        if (!$c->hasOrg()) return false;
+        $level = $c->meta($box)['level'];
+        $user = $c->box($box)['user_id'];
+        if ($level === null && $user !== null) {
+            $row = People::rowsOf([$user])[$user] ?? null;
+            if ($row !== null && !People::inactive($row['profile']?->status)) $level = $c->roleLevel(People::shape($row)['role']);
+        }
+
+        return $level !== null && $level === $c->org()['team_level'];
     }
 
     /** Spec 419: the keys of the box panel's one Save. */
@@ -273,8 +448,9 @@ final class OrgChartStore
         if ($given === [] || array_key_exists('team', $body)) throw IdentityError::invalid('Send one or more of title, parent_id, level and user_id.');
         $parent = in_array('parent_id', $given, true) ? self::parentId($body['parent_id']) : null;
         $person = in_array('user_id', $given, true) && $body['user_id'] !== null ? $body['user_id'] : null;
+        $at = self::unlinkPosition($body);
 
-        return self::change($co, $body, function (OrgChart $c) use ($co, $box, $body, $given, $parent, $person, $editor) {
+        return self::change($co, $body, function (OrgChart $c) use ($co, $box, $body, $given, $parent, $person, $editor, $at) {
             if ($c->box($box) === null) throw new BoxMissing();
             $start = $c;
             if (in_array('title', $given, true) && $body['title'] !== $c->box($box)['title']) {
@@ -284,6 +460,7 @@ final class OrgChartStore
             if (in_array('parent_id', $given, true) && $parent !== $c->box($box)['parent_id']) {
                 $c = self::moveBox($c, $box, $parent, $editor);
             }
+            $c = self::keepAt($c, $box, $at, $editor, $start);
             if (in_array('level', $given, true) && $body['level'] !== $c->meta($box)['level']) {
                 $editor->organize($start, $box);
                 $editor->level($start, $body['level']);
@@ -590,16 +767,25 @@ final class OrgChartStore
                 DB::table('app_settings')->insertOrIgnore(['key' => self::versionKey($co), 'value' => '0', 'created_at' => now(), 'updated_at' => now()]);
                 $version = (int) DB::table('app_settings')->where('key', self::versionKey($co))->lockForUpdate()->value('value');
                 $stored = DB::table('app_settings')->where('key', self::chartKey($co))->value('value');
-                $chart = OrgChart::fromStored($stored);
+                $chart = OrgChart::fromStored($stored)?->withStoredLayout(DB::table('app_settings')->where('key', self::layoutKey($co))->value('value'));
                 if ($chart === null) throw new IdentityError('chart_unreadable');
                 if (!$anyVersion && $version !== $expected) throw new IdentityError('stale_chart', null, ['chart' => self::view($chart, $version)]);
 
                 $next = $change($chart);
-                if ($next->toArray() === $chart->toArray()) return [$chart, $version];
+                $sameChart = $next->toArray() === $chart->toArray();
+                $samePlaces = $next->layout() === $chart->layout();
+                if ($sameChart && $samePlaces) return [$chart, $version];
 
                 $version++;
-                DB::table('app_settings')->updateOrInsert(['key' => self::chartKey($co)],
-                    ['value' => OrgChart::encode($next->toArray()), 'updated_at' => now()]);
+                if (!$sameChart) {
+                    DB::table('app_settings')->updateOrInsert(['key' => self::chartKey($co)],
+                        ['value' => OrgChart::encode($next->toArray()), 'updated_at' => now()]);
+                }
+                if (!$samePlaces) {
+                    $places = $next->layoutJson();
+                    if ($places === null) DB::table('app_settings')->where('key', self::layoutKey($co))->delete();
+                    else DB::table('app_settings')->updateOrInsert(['key' => self::layoutKey($co)], ['value' => $places, 'updated_at' => now()]);
+                }
                 DB::table('app_settings')->where('key', self::versionKey($co))->update(['value' => (string) $version, 'updated_at' => now()]);
                 // Spec 419 amendment 3: one history row per thing that changed, in the same transaction.
                 ChartLog::diff($co, $chart, $next);

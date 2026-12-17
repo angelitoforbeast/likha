@@ -11,7 +11,8 @@
 @endpush
 
 @section('content')
-<div class="max-w-[1376px] mx-auto px-4 lg:px-8 pt-5 lg:pt-7 pb-28">
+{{-- Spec 421b: the list fills the window (no max width), toolbar too. --}}
+<div class="w-full px-4 lg:px-6 pt-5 lg:pt-7 pb-28">
     @unless($repliesOn)
         @include('chatbot.partials.switch', ['repliesOn' => $repliesOn])
     @endunless

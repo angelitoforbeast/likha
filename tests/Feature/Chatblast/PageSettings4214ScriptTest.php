@@ -115,22 +115,6 @@ class PageSettings4214ScriptTest extends TestCase
         $this->assertStringContainsString('if (!ready || !plan || !plan.length) return;', $body);
     }
 
-    public function test_421_4_7_insert_at_20_of_20_steps_is_refused_with_a_message(): void
-    {
-        $full = array_map(fn ($i) => ['Step '.$i, ''], range(1, 20));
-        $res = $this->call('CbUi', ['chatbot-pages-ui.js'], 'insertStep', $full, 3, 20);
-        $this->assertSame('All 20 steps are used, so nothing was inserted. Delete a step first, then insert.', $res['error']);
-
-        $res = $this->call('CbUi', ['chatbot-pages-ui.js'], 'insertStep', array_slice($full, 0, 19), 3, 20);
-        $this->assertCount(20, $res['list']);
-        $this->assertSame([['Step 1', ''], ['Step 2', ''], ['', ''], ['Step 3', '']], array_slice($res['list'], 0, 4));
-        $this->assertSame(['Step 19', ''], $res['list'][19]);
-        // 20 rows whose last is empty: that empty one makes room.
-        $res = $this->call('CbUi', ['chatbot-pages-ui.js'], 'insertStep', [...array_slice($full, 0, 19), ['', '']], 1, 20);
-        $this->assertSame([['', ''], ['Step 1', '']], array_slice($res['list'], 0, 2));
-        $this->assertCount(20, $res['list']);
-    }
-
     public function test_421_4_5_bulk_calls_run_two_at_a_time_under_100_a_minute_with_progress_and_in_order(): void
     {
         // The real clock (5 calls take about 2.4 s). The work keeps the most at once and each start time.

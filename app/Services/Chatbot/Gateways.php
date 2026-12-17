@@ -76,7 +76,13 @@ class Gateways
     /** Ang aktibong gateway ng page: ang chatbot.gateway kapag naka-set up ito, kung hindi ay ang default. */
     public static function active(string $page): string
     {
-        $g = trim((string) app(PageSettings::class)->get($page, ChatbotFields::PROVIDER, self::KEY));
+        return self::resolve(app(PageSettings::class)->get($page, ChatbotFields::PROVIDER, self::KEY));
+    }
+
+    /** Spec 421b: the gateway a stored chatbot.gateway value answers through (the same rule as active(), for the list). */
+    public static function resolve(?string $stored): string
+    {
+        $g = trim((string) $stored);
 
         return self::valid($g) && self::setUp($g) ? $g : self::default();
     }

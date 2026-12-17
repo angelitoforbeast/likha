@@ -287,20 +287,32 @@ class SiteIdentityController extends Controller
     }
 
     /**
+     * Spec 419b PUT chart/layout: {positions: {box id: {x, y} | null}} or {reset: true} ("Tidy up"), with the version
+     * (OrgChartStore::layout). Answer {chart, org} (the saved places are org.layout).
+     */
+    public function chartLayout(Request $request): Response
+    {
+        return $this->chartWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::layout($actor->company, $body, $editor), true);
+    }
+
+    /**
      * A chart change: Owner, CEO and Admin of the company (spec 379), and since spec 389 a Manager in their part of the
      * chart (ChartEditor, checked again inside the store's lock). The answer is {chart} as in 379; a change of a box's
-     * level or team also gives {org}.
+     * level or team also gives {org}. Spec 419b: so does an add with a person, a move under another box (it drops the
+     * box's saved place) and a layout write.
      */
-    private function chartWrite(Request $request, Closure $write): Response
+    private function chartWrite(Request $request, Closure $write, bool $withOrg = false): Response
     {
-        return $this->run($request, function (array $body, Actor $actor) use ($write) {
+        return $this->run($request, function (array $body, Actor $actor) use ($write, $withOrg, $request) {
             $editor = ChartEditor::of($actor->id, $actor->role);
             if (!$editor->managesBoxes()) {
                 [$current] = OrgChartStore::read($actor->company);
                 if ($current === null || !$editor->mayEdit($current)) throw new IdentityError('forbidden');
             }
             [$chart, $version] = $write($body, $actor, $editor);
-            if (array_key_exists('level', $body) || array_key_exists('team', $body)) return self::withOrg($chart, $version, $actor);
+            if ($withOrg || array_key_exists('level', $body) || array_key_exists('team', $body)
+                || ($request->isMethod('POST') && ($body['user_id'] ?? null) !== null)
+                || ($request->isMethod('PATCH') && array_key_exists('parent_id', $body))) return self::withOrg($chart, $version, $actor);
 
             return ['chart' => OrgChartStore::view($chart, $version)];
         });

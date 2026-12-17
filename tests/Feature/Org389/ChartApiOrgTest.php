@@ -19,7 +19,7 @@ class ChartApiOrgTest extends Org389TestCase
         $r = $this->api('GET', 'chart?org=1', null, $ceo)->assertOk();
         $this->assertSame(['chart', 'org'], array_keys($r->json()));
         // Spec 411 amendment 3 adds page_access_by_chart at the end; spec 417 adds teams and leader_boxes after it; spec 413b adds unplaced (the people in no box) and people (the bot's person picker) last.
-        $this->assertSame(['edited', 'levels', 'team_level', 'roles', 'boxes', 'pages', 'actor_pages', 'page_access_by_chart', 'teams', 'leader_boxes', 'roles_see_all', 'unconnected', 'unplaced', 'people'], array_keys($r->json('org')));
+        $this->assertSame(['edited', 'levels', 'team_level', 'roles', 'boxes', 'pages', 'actor_pages', 'page_access_by_chart', 'teams', 'leader_boxes', 'roles_see_all', 'unconnected', 'layout', 'unplaced', 'people'], array_keys($r->json('org')));
         $this->assertFalse($r->json('org.edited'));
         $this->assertStringContainsString('"boxes":{}', $r->getContent());
         // Spec 419: every role below the Owner is listed; the default map places three of them.
