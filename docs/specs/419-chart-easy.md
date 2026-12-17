@@ -91,3 +91,11 @@ both apps.
 Done-when additions: tests that a branch editor cannot edit outside their branch or give a role at/above their rank or
 of another department; the batch Save; every listed change writes one log row; History visibility. Screenshots of Assign
 roles with Save and the History view, both apps.
+
+## Amendment 419-4 (reviewer's ruling, 2026-12-17)
+Do NOT change the site's /chatbot/pages screen or its endpoints (ChatbotController index/data/extra/cell/cells,
+resources/views/chatbot/index.blade.php, ChatbotFields columns). A separate spec (421) redesigns that screen and applies
+team page access there, built in parallel on the same base; touching it would collide. If you already changed those
+files, revert those parts and say so in the result. Everything else in 419 stands (chat inbox, macro orders, Chatblast,
+etc.). Expose the page-access decision through one helper (e.g. TeamScope/TeamPages method taking the signed-in user)
+that 421 can call; name it in the result.
