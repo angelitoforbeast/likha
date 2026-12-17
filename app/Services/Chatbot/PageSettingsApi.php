@@ -52,7 +52,7 @@ class PageSettingsApi
                 'page' => $this->withPage($params, fn (string $p) => [200, $this->screen->editor($p) + ['generate' => (bool) config('services.chatbot.generate', true)]]),
                 'values' => $this->withPage($params, fn (string $p) => [200, $this->screen->values($p)]),
                 'row' => $this->withPage($params, fn (string $p) => [200, $this->screen->row($p)]),
-                'save' => $this->withPage($params, fn (string $p) => $this->screen->save($p, $params['changes'] ?? [], $params['flow'] ?? null, (bool) ($params['force'] ?? false))),
+                'save' => $this->withPage($params, fn (string $p) => $this->screen->save($p, $params['changes'] ?? [], $params['flow'] ?? null, (bool) ($params['force'] ?? false), array_key_exists('flow_was', $params) ? (string) ($params['flow_was'] ?? '') : null)),
                 'history' => $this->old('history', ['page_name' => $this->pageName($params), 'key' => self::str($params, 'key')]),
                 'preview' => $this->old('preview', ['page_name' => $this->pageName($params)]),
                 'changes' => $this->old('changes', array_intersect_key($params, array_flip(['page', 'field', 'user', 'from', 'to', 'p']))),

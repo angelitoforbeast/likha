@@ -310,7 +310,45 @@
     show();
   }
 
+  /**
+   * Amendment 421-4: inserting an empty step at `at` (1-based) into steps [[text, image], ...] of at most `max`. When every
+   * step is in use the last one would be dropped: refused instead. {list} or {error}.
+   */
+  function insertStep(list, at, max) {
+    var l = (list || []).slice();
+    if (l.length >= max) {
+      var last = l[max - 1] || ['', ''];
+      if (String(last[0] || '').trim() || String(last[1] || '').trim()) return {error: 'All ' + max + ' steps are used, so nothing was inserted. Delete a step first, then insert.'};
+      l = l.slice(0, max - 1);
+    }
+    l.splice(Math.max(0, Math.min(at - 1, l.length)), 0, ['', '']);
+    return {list: l};
+  }
+
+  /**
+   * Amendment 421-4: work(item, i) for every item, at most opts.concurrency (2) at once and at most opts.perMinute (100)
+   * started a minute, under the bot's limit of 120 calls a minute for one person; opts.progress(done, total) after each.
+   * Resolves with the answers in the items' order (a failed one as {error}). opts.now and opts.wait are for tests.
+   */
+  function pool(items, work, opts) {
+    opts = opts || {};
+    var list = items || [], conc = Math.max(1, Math.min(opts.concurrency || 2, 2)), gap = 60000 / Math.max(1, Math.min(opts.perMinute || 100, 100));
+    var now = opts.now || function () { return Date.now(); };
+    var wait = opts.wait || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var out = new Array(list.length), next = 0, done = 0, slot = -Infinity;
+    var lane = function () {
+      if (next >= list.length) return Promise.resolve();
+      var i = next++, at = Math.max(now(), slot + gap);
+      slot = at;
+      return wait(Math.max(0, at - now())).then(function () { return work(list[i], i); })
+        .then(function (v) { out[i] = v; }, function (e) { out[i] = {error: String((e && e.message) || e)}; })
+        .then(function () { done++; if (opts.progress) opts.progress(done, list.length); return lane(); });
+    };
+    var lanes = [];
+    for (var k = 0; k < Math.min(conc, list.length); k++) lanes.push(lane());
+    return Promise.all(lanes).then(function () { return out; });
+  }
   root.CbUi = {previewDialog: previewDialog, historyDialog: historyDialog, previewHtml: previewHtml, historyHtml: historyHtml, esc: esc, ic: ic, D: D, fb: fb, btn: btn, avatar: avatar, botPill: botPill, statusCell: statusCell, SEV: SEV, sw: sw, cbx: cbx,
     ago: ago, plural: plural, makeApi: makeApi, dialog: dialog, dialogHead: dialogHead, toast: toast, copyText: copyText, menu: menu,
-    closeMenus: closeMenus, diff: diff, diffHtml: diffHtml, isImageUrl: isImageUrl};
+    closeMenus: closeMenus, diff: diff, diffHtml: diffHtml, isImageUrl: isImageUrl, insertStep: insertStep, pool: pool};
 })(window);

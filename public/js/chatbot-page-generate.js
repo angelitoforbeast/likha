@@ -28,6 +28,17 @@
     return (c.php != null ? '₱' + Number(c.php).toFixed(2) + ' ' : '') + '($' + Number(c.usd).toFixed(4) + ')';
   }
 
+  /**
+   * Amendment 421-4: whether a Generate result (its page and page ID, from the server) is for this open page: by page ID when
+   * both have one, else by the page's name (case and spaces aside).
+   */
+  function samePage(result, page) {
+    if (!result || !page) return false;
+    var norm = function (s) { return String(s == null ? '' : s).trim().replace(/\s+/g, ' ').toLowerCase(); };
+    if (result.page_id && page.page_id) return String(result.page_id) === String(page.page_id);
+    return norm(result.page) !== '' && norm(result.page) === norm(page.page);
+  }
+
   /** Reads a started Generate until it is done or failed. */
   function poll(api, token, onState) {
     var n = 0, stopped = false;
@@ -194,6 +205,8 @@
           paintRes(); paintFoot();
           return;
         }
+        // Amendment 421-4: a result opened by its link (?generate=) is for this page only; another page's is not put in.
+        if (opts.token && !samePage(s, ctx.st.data && ctx.st.data.page)) { state = 'failed'; error = 'This Generate result is for another page, so nothing was put in. Open it from that page.'; result = null; paint(); return; }
         if (s.state === 'done') { result = s; state = 'done'; } else { state = 'failed'; error = s.error || 'Generate did not finish.'; result = result || (s.fields ? s : null); }
         paint();
       });
@@ -280,5 +293,5 @@
     next(0);
   }
 
-  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom};
+  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom, samePage: samePage};
 })();

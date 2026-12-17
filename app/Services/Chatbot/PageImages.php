@@ -24,12 +24,27 @@ class PageImages
     ];
     private const MAX_PHOTO = 10 * 1024 * 1024;
 
+    /** Amendment 421-4: the most pixels a product photo may have to be decoded (about 96 MB of memory in GD). */
+    public const MAX_PIXELS = 24_000_000;
+
     /** @var array<string, \GdImage|null> */
     private array $photos = [];
 
     public static function available(): bool
     {
         return extension_loaded('gd') && function_exists('imagecreatetruecolor');
+    }
+
+    /**
+     * Amendment 421-4: whether a downloaded photo may be decoded: at most 10 MB and 24 million pixels, read from its header
+     * before anything is decoded (a larger one is left out, so a picture never takes the server's memory).
+     */
+    public static function decodable(string $body): bool
+    {
+        if ($body === '' || strlen($body) > self::MAX_PHOTO) return false;
+        $size = @getimagesizefromstring($body);
+
+        return is_array($size) && (int) $size[0] > 0 && (int) $size[1] > 0 && (int) $size[0] * (int) $size[1] <= self::MAX_PIXELS;
     }
 
     /** Whether the server reads this photo link (https, on the Image Host or an allowed host). */
@@ -98,9 +113,12 @@ class PageImages
         $img = null;
         if (self::readable($url)) {
             try {
-                $res = Http::timeout(15)->withoutRedirecting()->get($url);
+                // Amendment 421-4: the download stops past 10 MB (by its length, or while it comes).
+                $res = Http::timeout(15)->withoutRedirecting()->withOptions(['progress' => function ($total, $got) {
+                    if ($total > self::MAX_PHOTO || $got > self::MAX_PHOTO) throw new \RuntimeException('photo over 10 MB');
+                }])->get($url);
                 $body = (string) $res->body();
-                if ($res->successful() && $body !== '' && strlen($body) <= self::MAX_PHOTO && @getimagesizefromstring($body) !== false) {
+                if ($res->successful() && self::decodable($body)) {
                     $img = @imagecreatefromstring($body) ?: null;
                 }
             } catch (Throwable) {

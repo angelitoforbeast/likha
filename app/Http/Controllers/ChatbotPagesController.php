@@ -55,7 +55,7 @@ class ChatbotPagesController extends Controller
         $role = preg_replace('/\s+/u', ' ', trim((string) $raw));
 
         return [
-            'canSetUp' => AccountRoles::isCeoOrOwner($role) || in_array($role, ['Marketing - OIC', 'Marketing'], true),
+            'canSetUp' => AccountRoles::isCeoOrOwner($role) || in_array($role, ChatbotController::SETUP_ROLES, true),
             'ceoTools' => ChatbotAiKeyController::allowed(),
             'webhooksAllowed' => ChatbotWebhookController::allowed(),
             'tableStepsAllowed' => ChatbotTableStepsController::allowed(),

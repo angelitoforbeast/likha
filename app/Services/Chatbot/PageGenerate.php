@@ -74,6 +74,9 @@ class PageGenerate
             'texts' => count($plan['texts']), 'images' => count($plan['images']), 'image_host' => $this->host->hasKey()];
     }
 
+    /** Amendment 421-4: past this, a run still "running" has died (its time limit is 600 s): it is said as failed. */
+    public const RUN_SECONDS = 620;
+
     /** Starts the work after the response; the token for status(). */
     public function start(string $page, array $form, ?array $only): string
     {
@@ -88,7 +91,19 @@ class PageGenerate
             $done = true;
             // After the answer was sent (fastcgi_finish_request): the AI and the uploads may take a few minutes.
             @set_time_limit(600);
-            Company::as($co, function () use ($co, $token, $page, $form, $only, $userId) {
+            // Amendment 421-4: a run that dies (out of memory, the time limit) is failed at once, not left running.
+            $finished = false;
+            register_shutdown_function(function () use (&$finished, $co, $token, $page, $userId) {
+                if ($finished) {
+                    return;
+                }
+                try {
+                    Cache::put(self::key($co, $token), ['state' => 'failed', 'error' => 'Generate stopped on an error. Try again.', 'page' => $page, 'user' => $userId], self::TTL);
+                } catch (Throwable) {
+                    // the cache is gone too: status() says failed once the run's time is past
+                }
+            });
+            Company::as($co, function () use ($co, $token, $page, $form, $only, $userId, &$finished) {
                 try {
                     $result = $this->run($page, $form, $only);
                 } catch (Throwable $e) {
@@ -96,6 +111,7 @@ class PageGenerate
                     $result = ['state' => 'failed', 'error' => 'Generate stopped on an error. Try again.'];
                 }
                 Cache::put(self::key($co, $token), $result + ['page' => $page, 'user' => $userId], self::TTL);
+                $finished = true;
             });
         });
 
@@ -109,6 +125,12 @@ class PageGenerate
         $r = Cache::get(self::key(Company::current(), $token));
         if (!is_array($r) || (int) ($r['user'] ?? 0) !== (int) Auth::id()) return null;
         unset($r['user']);
+        // Amendment 421-4: the page's ID too, so a result opened by its link is put in that page only.
+        $r['page_id'] = is_string($r['page'] ?? null) ? ($this->screen->pageId($r['page']) ?: null) : null;
+        // Amendment 421-4: still running past the run's time limit: it died without an answer.
+        if (($r['state'] ?? null) === 'running' && is_string($r['at'] ?? null) && \Illuminate\Support\Carbon::parse($r['at'])->addSeconds(self::RUN_SECONDS)->isPast()) {
+            return ['state' => 'failed', 'error' => 'Generate stopped on an error. Try again.', 'page' => $r['page'] ?? null, 'page_id' => $r['page_id']];
+        }
 
         return $r;
     }

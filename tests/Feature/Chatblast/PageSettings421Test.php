@@ -163,8 +163,9 @@ class PageSettings421Test extends ChatblastTestCase
         $this->actingAs($this->user());
         $row = $this->api('row', ['page' => '1001'])->assertOk()->json();
         $old = array_column($this->getJson('/chatbot/data')->json('columns'), 'key');
-        $this->assertSame(['_page', '_page_id', '_active', 'flow', ...array_values(array_diff($old, ['flow']))], $row['columns']);
-        $this->assertSame(['Page Uno', '1001', 'ON', ''], array_slice($row['cells'], 0, 4));
+        // Amendment 421-4: exactly the old grid's row: its columns without FLOW, no page columns in front.
+        $this->assertSame(array_values(array_diff($old, ['flow'])), $row['columns']);
+        $this->assertSame('1 box - 499 / 2 boxes - 899', $row['cells'][0]);
         $at = array_search('main_flow', $row['columns'], true);
         $this->assertSame('Hi po {name}!', $row['cells'][$at]);
         $this->assertSame(count($row['columns']), count(explode("\t", explode("\n", $row['text'])[0])) - substr_count($row['text'], "\n") * 0);

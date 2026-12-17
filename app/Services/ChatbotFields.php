@@ -22,6 +22,12 @@ class ChatbotFields
     public const ADDED_SETTING = 'chatbot.columns'; // app_settings: JSON {key: label}
     public const MAX_VALUE = 50000; // letra: ang mahahabang AI prompt (hal. 14,113)
     public const MAX_BYTES = 60000; // ang TEXT ng MySQL ay 65,535 bytes: ang ñ at emoji ay 2-4 bytes, kaya may sariling check (hindi pinuputol)
+    /**
+     * Amendment 421-4: the Generate inputs of /chatbot/pages (spec 421). Editor fields only: a key in use is never a grid
+     * or Sheets column, so pasted Sheets columns never shift. A column a company added itself with "+ Column" (e.g.
+     * Promo) stays its column, as before.
+     */
+    public const INPUT_KEYS = ['product_name', 'selling_points', 'who_buys', 'product_photos', 'promo'];
     public const MAX_ADDED = 200; // hanggang ilang column ang maidadagdag sa "+ Column" (walang tanggalan sa screen)
     public const LABELS_CACHE = 'chatbot-fields:labels';
     public const LABELS_SECONDS = 60;
@@ -142,9 +148,11 @@ class ChatbotFields
         $labels = self::defaults() + $this->added();
         // Isang beses lang sa loob ng PageSettings::snapshot() (ang listahan ng /chatbot/data), hanggang may sumulat (spec 337).
         $inUse = app(PageSettings::class)->once('chatbot-fields:in-use', fn () => PageSetting::where('provider', self::PROVIDER)->where('active', true)->distinct()->pluck('key'));
+        // Amendment 421-4: in the keys' own order (never the order the database returns them in), without the Generate inputs.
+        $inUse = collect($inUse)->map(fn ($k) => (string) $k)->sort(SORT_STRING)->values();
         foreach ($inUse as $key) {
             // Spec 421: a key only the system writes (problem_ack.<hash>, restricted_until, …) is never a column.
-            if (!in_array($key, self::RESERVED, true) && !PageSettings::isSystemKey(self::PROVIDER . '.' . $key)) $labels[$key] ??= $key === ShopDetails::KEY ? ShopDetails::LABEL : ucwords(str_replace('_', ' ', $key));
+            if (!in_array($key, self::RESERVED, true) && !in_array($key, self::INPUT_KEYS, true) && !PageSettings::isSystemKey(self::PROVIDER . '.' . $key)) $labels[$key] ??= $key === ShopDetails::KEY ? ShopDetails::LABEL : ucwords(str_replace('_', ' ', $key));
         }
         // Ang SHOP DETAILS ay laging column (binubuo, Chatbot\ShopDetails), sa dati nitong puwesto (o sa dulo): ang paste ng sheet ay hindi naurong.
         $labels[ShopDetails::KEY] ??= ShopDetails::LABEL;

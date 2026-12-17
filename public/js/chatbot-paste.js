@@ -318,7 +318,37 @@
     return pasted.filter(function (k) { return secret.indexOf(k) !== -1 || unsure.indexOf(k) !== -1; });
   }
 
-  root.ChatbotPaste = { parseTsv: parseTsv, toTsv: toTsv, plan: plan, isImageLink: isImageLink, isLinkOnly: isLinkOnly, linkWarning: linkWarning,
+  /**
+   * Amendment 421-4, "Starting at field" Auto: where a pasted row starts. The old Sheets layout puts the page's name,
+   * its page ID, the bot and FLOW before the bot fields: a first cell that is one of the pages' names starts at the page
+   * name (_page), one of their page IDs at the page ID (_page_id). Anything else starts at the first bot field (PRICE),
+   * as the old grid's paste did. pages: [{page, page_id}]; columns: the paste's columns (page columns first or not).
+   */
+  var PAGE_COLUMNS = ['_page', '_page_id', '_active', 'flow'];
+  function autoStart(text, pages, columns) {
+    var rows = parseTsv(text), first = rows.length ? String(rows[0][0] == null ? '' : rows[0][0]).trim() : '';
+    var field = (columns || []).filter(function (c) { return PAGE_COLUMNS.indexOf(c.key) === -1; })[0];
+    if (first !== '') {
+      for (var i = 0; i < (pages || []).length; i++) {
+        var p = pages[i] || {};
+        if (p.page && first.toLowerCase() === String(p.page).trim().toLowerCase()) return '_page';
+        if (p.page_id && first === String(p.page_id).trim()) return '_page_id';
+      }
+    }
+    return field ? field.key : null;
+  }
+
+  /**
+   * The same rule for a paste whose columns are the bot fields only (the old grid's Table view): the page columns that
+   * Auto finds are cut off each row, and it starts at the first bot field. { text, startKey, cut: the cells cut }.
+   */
+  function autoRows(text, pages, fieldColumns) {
+    var at = autoStart(text, pages, fieldColumns), cut = at === '_page' ? 4 : at === '_page_id' ? 3 : 0;
+    var startKey = fieldColumns && fieldColumns.length ? fieldColumns[0].key : null;
+    if (!cut) return { text: String(text == null ? '' : text), startKey: startKey, cut: 0 };
+    return { text: toTsv(parseTsv(text).map(function (r) { return r.slice(cut); })), startKey: startKey, cut: cut };
+  }
+  root.ChatbotPaste = { parseTsv: parseTsv, toTsv: toTsv, plan: plan, autoStart: autoStart, autoRows: autoRows, isImageLink: isImageLink, isLinkOnly: isLinkOnly, linkWarning: linkWarning,
     aiRow: aiRow, mapConflicts: mapConflicts, applyMapping: applyMapping, positionKeys: positionKeys, missingText: missingText, itemMismatch: itemMismatch,
     COPY_MARK: COPY_MARK, COPY_MAX: COPY_MAX, COPY_ONLY: COPY_ONLY, INVISIBLE: INVISIBLE, startsCopy: startsCopy, isCopy: isCopy, hasCopy: hasCopy, hasCopyCell: hasCopyCell, makeCopy: makeCopy, readCopy: readCopy,
     ownText: ownText, splitCopyForPaste: splitCopyForPaste, pastedFieldsNowLocked: pastedFieldsNowLocked };

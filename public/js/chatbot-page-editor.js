@@ -464,7 +464,8 @@
     };
 
     // Paste a row
-    var rowText = '', startKey = '_page', blanks = 'keep';
+    // Amendment 421-4: Auto by default (P.autoStart: the page's name or ID first is the old Sheets layout, else PRICE).
+    var rowText = '', startKey = 'auto', blanks = 'keep';
     var planRow = function () {
       rowPlan = [];
       var note = '';
@@ -480,7 +481,7 @@
           if (v === (cur[k] || '')) same++; else changes.push({key: k, label: f.label, old: cur[k] || '', value: v});
         });
       } else {
-        var res = P.plan({text: rowText, columns: cols, targets: [{page: pg.page, cells: cur}], startKey: startKey, blanksEmpty: blanks === 'clear', firstRowOnly: true});
+        var res = P.plan({text: rowText, columns: cols, targets: [{page: pg.page, cells: cur}], startKey: startKey === 'auto' ? P.autoStart(rowText, [{page: pg.page, page_id: pg.page_id}], cols) : startKey, blanksEmpty: blanks === 'clear', firstRowOnly: true});
         if (res.error) return {html: '<p class="mx-6 mt-4 text-sm text-red-600">' + esc(res.error) + '</p>', n: 0};
         res.changes.forEach(function (c) {
           var f = F(c.key);
@@ -502,6 +503,7 @@
           + '<div class="relative rounded-xl border-2 border-blue-500/70 ring-4 ring-blue-100 bg-white"><textarea id="p-text" data-ptext rows="4" autofocus class="block w-full resize-none rounded-xl px-3.5 py-3 font-mono text-[12px] leading-[1.6] text-gray-600 focus:outline-none" placeholder="Click here and press Ctrl+V">' + esc(rowText) + '</textarea>'
           + '<span data-pcells class="absolute right-3 bottom-2.5"></span></div>'
           + '<div class="mt-4 flex flex-wrap items-center gap-x-8 gap-y-3"><label class="flex items-center gap-2.5 text-[13px] font-medium text-gray-700">Starting at field<select data-pstart class="h-9 rounded-lg border border-gray-300 bg-white px-2 text-sm">'
+          + '<option value="auto"' + (startKey === 'auto' ? ' selected' : '') + '>Auto</option>'
           + cols.map(function (c) { return '<option value="' + esc(c.key) + '"' + (c.key === startKey ? ' selected' : '') + '>' + esc(c.key === '_page' ? 'Page name (column A)' : c.label) + '</option>'; }).join('') + '</select></label>'
           + '<div class="flex items-center gap-4" role="radiogroup" aria-label="Blank cells"><span class="text-[13px] font-medium text-gray-700">Blank cells</span>'
           + ['keep', 'clear'].map(function (k) { return '<label class="inline-flex items-center gap-2 text-sm"><input type="radio" name="p-blanks" value="' + k + '"' + (blanks === k ? ' checked' : '') + ' class="text-blue-600">' + (k === 'keep' ? 'Keep current' : 'Clear') + '</label>'; }).join('') + '</div></div></div>'
@@ -614,7 +616,8 @@
     var wantActive = st.active, wantVia = st.via;
     st.saving = true; repaintStatus();
     var body = {page: pg.page, changes: changes, force: !!force};
-    if (flowChanged) body.flow = st.flow;
+    // Amendment 421-4: the flow the editor loaded goes too, for the same conflict check as the fields.
+    if (flowChanged) { body.flow = st.flow; body.flow_was = pg.flow || ''; }
     var after = [];
     var step1 = Object.keys(changes).length || flowChanged ? api('save', 'POST', body) : Promise.resolve({ok: true, status: 200, data: null});
     step1.then(function (r) {
@@ -708,7 +711,12 @@
       set('product_photos', ph.join('\n')); render(); return;
     }
     if ((x = t.closest('[data-step-add]'))) { var tb = x.dataset.stepAdd, l = steps(tb); if (l.length < SEQ[tb].max) { l.push(['', '']); writeSteps(tb, l); stepsLen[tb] = l.length; focusStep(tb, l.length); } return; }
-    if ((x = t.closest('[data-step-insert]'))) { var a = x.dataset.stepInsert.split(':'), l2 = steps(a[0]); l2.splice(+a[1] - 1, 0, ['', '']); writeSteps(a[0], l2.slice(0, SEQ[a[0]].max)); focusStep(a[0], +a[1]); return; }
+    if ((x = t.closest('[data-step-insert]'))) {
+      // Amendment 421-4: with every step in use, Insert would drop the last one: refused with a message instead.
+      var a = x.dataset.stepInsert.split(':'), ins = U.insertStep(steps(a[0]), +a[1], SEQ[a[0]].max);
+      if (ins.error) { U.toast(ins.error, 'error'); return; }
+      writeSteps(a[0], ins.list); focusStep(a[0], +a[1]); return;
+    }
     if ((x = t.closest('[data-step-delete]'))) {
       var b = x.dataset.stepDelete.split(':'), l3 = steps(b[0]), it = l3[+b[1] - 1];
       if ((it[0] || it[1]).trim() && !window.confirm('Delete step ' + b[1] + '? The steps after it move up. Nothing is saved until you press Save.')) return;

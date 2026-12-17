@@ -601,4 +601,9 @@ return [
     'app/Services/CompanySignup/NewCompany.php::create@setting' => 'NO-READ: the business_type of the approved request, written for the new company by CompanyProfile (CompanySetting::writeKey)',
     'app/Services/Bookings/Reminders.php::run@Appointment' => 'SAFE-ROW: the due list is Company::scopeHost(Appointment::query(), \'host_scope\', $co); the claim and the result update by the id of a listed row',
     'app/Services/PageSettingsGrid.php::build@appointments' => 'NO-READ: $appointments is the business type flag (BusinessType::appointments), not the table',
+    // Amendment 421-4 (speed): reads by the stored spellings of the listed pages (ChatbotPageList, the viewer's company
+    // and team already checked), on the page_name index; the Company::scope LOWER(TRIM()) would not use it.
+    'app/Services/Chatbot/PageSettingsScreen.php::lastEdits@PageSetting' => 'SAFE-ROW: the newest row of each listed page (ChatbotPageList::pages, company and team checked), by the listed pages\' stored spellings (page_name IN) and never the _all rows',
+    'app/Services/Chatbot/PageSettingsScreen.php::lastEdits@page_settings' => 'SAFE-ROW: joins back the newest ids found above (the listed pages\' rows) for who and when',
+    'app/Services/Chatbot/PageSettingsScreen.php::pageIds@PageSetting' => 'SAFE-ROW: the page_id rows of the listed pages (ChatbotPageList::pages, company and team checked), by their stored spellings (page_name IN), never the _all rows',
 ];

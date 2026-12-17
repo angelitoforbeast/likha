@@ -33,7 +33,18 @@ class SiteIdentityGuard
     public const SKEW = 60;
     public const NONCE_SECONDS = 180;
     public const MAX_BODY = 262144;
+    /** Amendment 421-4: the page settings actions that carry more (Replace's picture, a large Save); nothing else. */
+    public const PAGE_SETTINGS_BODY = ['upload' => 16777216, 'save' => 2097152];
     public const HEADERS = ['x-site-read-version', 'x-site-read-timestamp', 'x-site-read-nonce', 'x-site-read-actor', 'x-site-read-signature'];
+
+    /** The largest body of this call: MAX_BODY, or more for a POST of page settings upload or save (421-4). */
+    public static function maxBody(Request $request, string $route): int
+    {
+        $action = $request->route('action');
+
+        return $route === 'site-identity.page-settings' && $request->getRealMethod() === 'POST' && is_string($action) && isset(self::PAGE_SETTINGS_BODY[$action])
+            ? self::PAGE_SETTINGS_BODY[$action] : self::MAX_BODY;
+    }
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -51,10 +62,11 @@ class SiteIdentityGuard
             }
 
             if ($request->headers->has('transfer-encoding')) return $this->refused($addr, $route);
+            $max = self::maxBody($request, $route);
             $length = $request->headers->get('content-length');
-            if ($length !== null && (!ctype_digit($length) || (int) $length > self::MAX_BODY)) return $this->refuse('too_large', $route);
+            if ($length !== null && (!ctype_digit($length) || (int) $length > $max)) return $this->refuse('too_large', $route);
             $body = (string) $request->getContent();
-            if (strlen($body) > self::MAX_BODY) return $this->refuse('too_large', $route);
+            if (strlen($body) > $max) return $this->refuse('too_large', $route);
             if ($request->getRealMethod() === 'GET' && $body !== '') return $this->refused($addr, $route);
 
             $signed = $this->signed($request, $body);

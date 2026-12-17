@@ -231,4 +231,26 @@ class PageGenerate421Test extends ChatblastTestCase
         config(['services.chatbot.generate' => true]);
         $this->get('/chatbot/pages/1001')->assertOk()->assertSee('data-generate="1"', false)->assertSee('chatbot-page-generate.js', false);
     }
+
+    /**
+     * Amendment 421-4 item 9: a product photo over 24 million pixels or 10 MB is never decoded (the size is read from
+     * its header first), and a run that dies without an answer is said as failed, not left "running".
+     */
+    public function test_421_4_9_a_huge_photo_is_never_decoded_and_a_dead_run_is_failed(): void
+    {
+        $header = fn (int $w, int $h) => "\x89PNG\r\n\x1a\n".pack('N', 13).'IHDR'.pack('NN', $w, $h)."\x08\x06\x00\x00\x00".pack('N', 0);
+        $this->assertFalse(\App\Services\Chatbot\PageImages::decodable($header(6000, 5000)), '30 million pixels');
+        $this->assertFalse(\App\Services\Chatbot\PageImages::decodable($header(1000, 1000).str_repeat("\0", 10 * 1024 * 1024)), 'over 10 MB');
+        $this->assertTrue(\App\Services\Chatbot\PageImages::decodable($header(4000, 6000)), '24 million pixels');
+        $this->assertFalse(\App\Services\Chatbot\PageImages::decodable('not a picture'));
+
+        // A run whose process died (no answer written) is failed once it is past the run's time limit.
+        $this->actingAs($ceo = $this->user());
+        $gen = app(\App\Services\Chatbot\PageGenerate::class);
+        $key = (new \ReflectionMethod(\App\Services\Chatbot\PageGenerate::class, 'key'))->invoke(null, \App\Support\Company::current(), str_repeat('d', 32));
+        \Illuminate\Support\Facades\Cache::put($key, ['state' => 'running', 'page' => 'Page Uno', 'user' => $ceo->id, 'at' => now()->subSeconds(\App\Services\Chatbot\PageGenerate::RUN_SECONDS + 5)->toIso8601String()], 600);
+        $this->assertSame('failed', $gen->status(str_repeat('d', 32))['state']);
+        \Illuminate\Support\Facades\Cache::put($key, ['state' => 'running', 'page' => 'Page Uno', 'user' => $ceo->id, 'at' => now()->subSeconds(30)->toIso8601String()], 600);
+        $this->assertSame('running', $gen->status(str_repeat('d', 32))['state']);
+    }
 }

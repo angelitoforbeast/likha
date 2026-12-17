@@ -367,7 +367,8 @@ class ChatbotPasteMapTest extends ChatblastTestCase
         $html = $this->get('/chatbot/pages/table')->assertOk()->getContent();
         $js = substr($html, strpos($html, 'function peAiPaste'));
 
-        foreach (['const guesses = ChatbotPaste.positionKeys(', 'header: row.header, guesses}', 'ChatbotPaste.missingText(', 'ChatbotPaste.itemMismatch(', 'url.columnUrl',
+        // Amendment 421-4: the guesses read the paste as "Starting at field" (Auto first) gives it (peStart).
+        foreach (['const guesses = [...Array(from.cut).fill(null), ...ChatbotPaste.positionKeys(from.text, botCols(), from.startKey)]', 'header: row.header, guesses}', 'ChatbotPaste.missingText(', 'ChatbotPaste.itemMismatch(', 'url.columnUrl',
             'only the empty columns', "Check you copied the right row."] as $part) {
             $this->assertStringContainsString($part, $js);
         }

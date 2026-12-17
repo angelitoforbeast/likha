@@ -2960,8 +2960,10 @@
         $('pe-id').textContent = r.page_id || '';
         $('pe-fb').replaceChildren(fbAnchor(r));
         const start = $('pe-start').value;
-        $('pe-start').replaceChildren(...editCols().map(c => el('option', {value: c.key, text: c.label})));
-        if (start && editCols().some(c => c.key === start)) $('pe-start').value = start;
+        // Amendment 421-4: Auto first and by default (ChatbotPaste.autoRows: a row that starts with the page's name or ID is
+        // the Sheets layout with page columns, else it starts at the first bot field).
+        $('pe-start').replaceChildren(el('option', {value: 'auto', text: 'Auto'}), ...editCols().map(c => el('option', {value: c.key, text: c.label})));
+        $('pe-start').value = start && editCols().some(c => c.key === start) ? start : 'auto';
         $('pe-blanks').checked = $('f-blanks').checked;
         $('pe-paste').value = '';
         $('pe-notes').replaceChildren();
@@ -3058,12 +3060,18 @@
         $('pe-copy-item').textContent = '';
     }
     /** Ang paste box: isang row (ang una lang), ayon sa header kung mayroon, kung wala ay ayon sa ayos mula sa napiling field. */
+    /** The paste as "Starting at field" reads it: Auto (amendment 421-4) or the field picked. {text, startKey, cut}. */
+    function peStart(text) {
+        const start = $('pe-start').value;
+        return start === 'auto' ? ChatbotPaste.autoRows(text, [{page: pe.r.page, page_id: pe.r.page_id}], botCols()) : {text, startKey: start, cut: 0};
+    }
     function pePaste() {
         if (copyInBox()) return; // "Starting at field" o "Paste blanks as empty": walang kinalaman sa kopya
         peRestore();
         const text = $('pe-paste').value, notes = [];
         const current = Object.fromEntries(peCols().map(c => [c.key, peInput(c.key).value]));
-        const plan = ChatbotPaste.plan({text, columns: botCols(), targets: [{page: pe.r.page, cells: pe.orig}], startKey: $('pe-start').value, blanksEmpty: $('pe-blanks').checked, firstRowOnly: true});
+        const from = peStart(text);
+        const plan = ChatbotPaste.plan({text: from.text, columns: botCols(), targets: [{page: pe.r.page, cells: pe.orig}], startKey: from.startKey, blanksEmpty: $('pe-blanks').checked, firstRowOnly: true});
         $('pe-start-box').classList.toggle('hidden', plan.byName);
         if (text.trim() && plan.error) notes.push(plan.error);
         if (plan.byName) notes.push('Mapped by the header names in the first line.');
@@ -3212,7 +3220,8 @@
         peRestore();
         $('pe-notes').replaceChildren();
         // guesses: ang field ayon sa header o sa "Starting at field", para sa AI (ang ayos ng sheet ang batayan).
-        const guesses = ChatbotPaste.positionKeys($('pe-paste').value, botCols(), $('pe-start').value);
+        const from = peStart($('pe-paste').value);
+        const guesses = [...Array(from.cut).fill(null), ...ChatbotPaste.positionKeys(from.text, botCols(), from.startKey)];
         pe.map = {cells: row.cells, keys: [], conf: [], note: [], missing: [], applied: false};
         $('pe-map-list').replaceChildren();
         $('pe-map-missing').classList.add('hidden'); $('pe-map-missing').classList.remove('flex');

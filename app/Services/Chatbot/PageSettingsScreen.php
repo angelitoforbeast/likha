@@ -28,7 +28,8 @@ use Throwable;
 class PageSettingsScreen
 {
     /** The fields new in 421, saved as page_settings rows like every other value (no new table). */
-    public const EXTRA_KEYS = ['product_name', 'selling_points', 'who_buys', 'product_photos', 'promo'];
+    /** The Generate inputs (amendment 421-4: editor fields only, never grid or Sheets columns, ChatbotFields::INPUT_KEYS). */
+    public const EXTRA_KEYS = ChatbotFields::INPUT_KEYS;
     public const MAX_PHOTOS = 5;
     /** Messenger's own limit for one text: shown as a count under the message cards (the save takes up to MAX_VALUE). */
     public const MESSAGE_LIMIT = 2000;
@@ -146,10 +147,20 @@ class PageSettingsScreen
      */
     public function rowColumns(): array
     {
-        $out = [['key' => '_page', 'label' => 'Page name', 'kind' => 'meta'], ['key' => '_page_id', 'label' => 'Page ID', 'kind' => 'meta'],
-            ['key' => '_active', 'label' => 'Bot', 'kind' => 'meta'], ['key' => 'flow', 'label' => 'Flow', 'kind' => 'meta']];
+        return [['key' => '_page', 'label' => 'Page name', 'kind' => 'meta'], ['key' => '_page_id', 'label' => 'Page ID', 'kind' => 'meta'],
+            ['key' => '_active', 'label' => 'Bot', 'kind' => 'meta'], ['key' => 'flow', 'label' => 'Flow', 'kind' => 'meta'], ...$this->copyColumns()];
+    }
+
+    /**
+     * Amendment 421-4: the columns of Copy values, exactly the old grid's row (its columns without FLOW, in its order,
+     * SHOP DETAILS where it is): no page name, page ID, bot or flow in front, so a copied row pastes into the old grid and
+     * Sheets as before. @return array<int, array{key: string, label: string, kind: string}>
+     */
+    public function copyColumns(): array
+    {
+        $out = [];
         foreach ($this->fields->columns() as $c) {
-            if ($c['key'] === 'flow' || PageSettings::isSystemKey(ChatbotFields::PROVIDER . '.' . $c['key'])) continue;
+            if ($c['key'] === 'flow') continue;
             $out[] = ['key' => $c['key'], 'label' => self::label($c['key'], $c['label']), 'kind' => self::kind($c['key'])];
         }
 
@@ -255,12 +266,16 @@ class PageSettingsScreen
         // The bot switch and the flow are people's edits too; the other system keys (acks, restrictions, AI…) are not.
         $system = array_values(array_diff(array_map(fn ($k) => substr($k, strlen(ChatbotFields::PROVIDER) + 1),
             array_filter(PageSettings::SYSTEM_KEYS, fn ($k) => str_starts_with($k, ChatbotFields::PROVIDER . '.'))), ['active', 'flow_id']));
-        // One statement: the newest row of each page of the company (the newest id per page name, joined back for who and
-        // when), so no id list of one company is ever read by itself.
-        $newestIds = Company::scope(PageSetting::query(), 'page_name')->where('provider', ChatbotFields::PROVIDER)
+        // One statement: the newest row of each listed page (the newest id per page name, joined back for who and when),
+        // so no id list is ever read by itself. Amendment 421-4: only the listed pages' rows (they are the viewer's
+        // company and team), by their stored spellings on the page_name index (page_name, provider, key, active): no
+        // LOWER(TRIM()) on the filtered column.
+        $want = array_flip(array_map(fn ($p) => $this->settings->pageKey((string) $p), $pages));
+        $names = $this->settings->spellings(array_keys($want));
+        if (!$names) return [];
+        $newestIds = PageSetting::query()->whereIn('page_name', $names)->where('provider', ChatbotFields::PROVIDER)
             ->whereNotIn('key', $system)->where('key', 'not like', 'problem_ack.%')->whereNotIn('page_name', Company::allPages())
             ->groupBy('page_name')->selectRaw('MAX(id) AS newest_id');
-        $want = array_flip(array_map(fn ($p) => $this->settings->pageKey((string) $p), $pages));
         $rows = PageSetting::query()->joinSub($newestIds, 'newest', 'newest.newest_id', '=', 'page_settings.id')
             ->get(['page_settings.id', 'page_settings.page_name', 'page_settings.created_at', 'page_settings.created_by', ...(Schema::hasColumn('page_settings', 'source') ? ['page_settings.source'] : [])])
             ->filter(fn ($s) => isset($want[$this->settings->pageKey((string) $s->page_name)]))
@@ -333,10 +348,35 @@ class PageSettingsScreen
         $ref = trim($ref);
         if ($ref === '') return null;
         if (preg_match('/^\d{1,30}$/', $ref)) {
-            foreach ($this->list->pages() as $p) if (trim((string) $this->settings->get($p, 'botcake', 'page_id')) === $ref) return $p;
+            // Amendment 421-4: the page ID to its page with one read of that ID's rows, not every page's settings.
+            // The company's rows only (Company::scope), found by the ID on the (provider, key, active) index.
+            $named = Company::scope(PageSetting::query(), 'page_name')->where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->where('value', $ref)
+                ->whereNotIn('page_name', Company::allPages())->orderByDesc('id')->limit(20)->pluck('page_name');
+            foreach ($named as $name) if ($p = $this->list->listed((string) $name)) return $p;
         }
 
         return $this->list->listed($ref);
+    }
+
+    /**
+     * The Botcake page ID of each of $pages (listed pages, so the viewer's company and team), with one read of the
+     * page_id rows of those pages only (the page_name index). @return array<string, string> page key => page ID
+     */
+    private function pageIds(array $pages): array
+    {
+        if (! $pages) {
+            return [];
+        }
+        $names = $this->settings->spellings(array_map(fn ($p) => $this->settings->pageKey((string) $p), $pages));
+        $out = [];
+        foreach (array_chunk($names, 500) as $chunk) {
+            foreach (PageSetting::whereIn('page_name', $chunk)->where('provider', 'botcake')->where('key', 'page_id')->where('active', true)
+                ->whereNotIn('page_name', Company::allPages())->orderBy('id')->get(['id', 'page_name', 'key', 'value', 'is_secret']) as $r) {
+                $out[$this->settings->pageKey((string) $r->page_name)] = trim((string) $r->plainValue());
+            }
+        }
+
+        return $out;
     }
 
     /** The editor of one page: every field with its value, the page's state, and the names of the other pages (switcher). */
@@ -369,7 +409,9 @@ class PageSettingsScreen
         $canSetUp = $this->canSetUp();
 
         $others = [];
-        foreach ($this->list->pages() as $p) $others[] = ['page' => $p, 'page_id' => trim((string) $this->settings->get($p, 'botcake', 'page_id')) ?: null];
+        $listed = $this->list->pages();
+        $ids = $this->pageIds($listed);
+        foreach ($listed as $p) $others[] = ['page' => $p, 'page_id' => ($ids[$this->settings->pageKey($p)] ?? '') ?: null];
 
         return [
             'page' => [
@@ -453,28 +495,23 @@ class PageSettingsScreen
     }
 
     /**
-     * Copy values: the page's whole row in the old grid's order (rowColumns), as one tab-separated line for Google
-     * Sheets. A secret value is left blank (never copied, as the old Copy).
+     * Copy values: the page's row exactly as the old grid's Copy gives it (copyColumns), as one tab-separated line for
+     * Google Sheets. A secret value is left blank (never copied, as the old Copy).
      */
     public function row(string $page): array
     {
         $values = $this->settings->all($page, ChatbotFields::PROVIDER);
         $secret = $this->secretKeys($page);
-        $flowId = (int) ($values['flow_id'] ?? 0);
-        $flow = $flowId && Schema::hasTable('chatbot_flows') ? (string) \App\Models\ChatbotFlow::whereKey($flowId)->value('name') : '';
+        $columns = $this->copyColumns();
         $cells = [];
-        foreach ($this->rowColumns() as $c) {
+        foreach ($columns as $c) {
             $cells[] = match ($c['key']) {
-                '_page' => $page,
-                '_page_id' => trim((string) $this->settings->get($page, 'botcake', 'page_id')),
-                '_active' => ($values['active'] ?? '1') !== '0' ? 'ON' : 'OFF',
-                'flow' => $flow,
                 ShopDetails::KEY => ShopDetails::build($page, $values),
                 default => isset($secret[$c['key']]) ? '' : (string) ($values[$c['key']] ?? ''),
             };
         }
 
-        return ['page' => $page, 'columns' => array_column($this->rowColumns(), 'key'), 'cells' => $cells, 'text' => self::tsv([$cells])];
+        return ['page' => $page, 'columns' => array_column($columns, 'key'), 'cells' => $cells, 'text' => self::tsv([$cells])];
     }
 
     /** Tab-separated rows as Google Sheets reads them (the old ChatbotPaste.toTsv). */
@@ -504,7 +541,7 @@ class PageSettingsScreen
      * none. Every write is PageSettings::set or deactivate with the person's id, so History has every version.
      * @return array{0: int, 1: array<string, mixed>}
      */
-    public function save(string $page, mixed $changes, mixed $flow, bool $force): array
+    public function save(string $page, mixed $changes, mixed $flow, bool $force, mixed $flowWas = null): array
     {
         if (!is_array($changes) || array_is_list($changes) && $changes !== []) return [422, ['error' => 'The changes could not be read. Reload the page.']];
         if (count($changes) > self::MAX_CHANGES) return [422, ['error' => 'At most ' . self::MAX_CHANGES . ' fields per save.']];
@@ -519,7 +556,7 @@ class PageSettingsScreen
         foreach ($changes as $key => $c) {
             $key = strtolower((string) $key);
             // '' arrives as null (the app turns empty strings into null): both are an empty value.
-            $text = fn (string $k) => is_array($c) && array_key_exists($k, $c) && (is_string($c[$k]) || $c[$k] === null) ? trim(str_replace("\r\n", "\n", (string) $c[$k])) : null;
+            $text = fn (string $k) => is_array($c) && array_key_exists($k, $c) && (is_string($c[$k]) || $c[$k] === null) ? self::lines((string) $c[$k]) : null;
             $value = $text('value');
             $was = $text('was');
             $f = $byKey[$key] ?? null;
@@ -527,7 +564,9 @@ class PageSettingsScreen
             if ($value === null || $was === null) { $errors[$key] = 'The value must be text.'; continue; }
             if ($key === 'product_photos') $value = implode("\n", array_values(array_filter(array_map('trim', explode("\n", $value)), fn ($l) => $l !== '')));
             if ($error = $this->valueError($key, $value)) { $errors[$key] = $error; continue; }
-            $now = trim((string) ($current[$key] ?? ''));
+            // Amendment 421-4: the stored value read as the editor shows it (CRLF as LF, the same trim), so a value saved
+            // with Windows line ends is no conflict.
+            $now = self::lines((string) ($current[$key] ?? ''));
             if ($now === $value) continue; // already so: nothing to write, never a conflict
             if (!$force && $now !== $was) $conflicts[] = ['key' => $key, 'label' => $f['label'], 'current' => $now];
             $todo[$key] = $value;
@@ -537,6 +576,13 @@ class PageSettingsScreen
             $flowName = is_string($flow) ? trim($flow) : null;
             $names = Schema::hasTable('chatbot_flows') ? \App\Models\ChatbotFlow::pluck('name')->all() : [];
             if ($flowName === null || ($flowName !== '' && !in_array($flowName, $names, true))) $errors['flow'] = 'Pick a flow from the list.';
+            // Amendment 421-4: the same conflict check as the fields: the flow the editor loaded (flow_was) is still the
+            // page's flow. An answer without flow_was is not checked.
+            $had = (int) ($current['flow_id'] ?? 0);
+            $hadName = $had && Schema::hasTable('chatbot_flows') ? (string) \App\Models\ChatbotFlow::whereKey($had)->value('name') : '';
+            if ($flowName !== null && !$force && is_string($flowWas) && trim($flowWas) !== $hadName && $flowName !== $hadName) {
+                $conflicts[] = ['key' => 'flow', 'label' => 'Flow', 'current' => $hadName];
+            }
         }
         if ($errors) {
             return [422, ['error' => count($errors) . (count($errors) === 1 ? ' field' : ' fields') . ' cannot be saved, so nothing was saved.',
@@ -548,7 +594,8 @@ class PageSettingsScreen
         }
 
         $saved = 0;
-        DB::transaction(function () use ($page, $todo, &$saved) {
+        // Amendment 421-4: the fields and the flow in one transaction, all or nothing.
+        DB::transaction(function () use ($page, $todo, &$saved, $flowName, $current) {
             foreach ($todo as $key => $value) {
                 if ($value === '') {
                     $actives = $this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->where('key', $key)->where('active', true)->get();
@@ -558,19 +605,24 @@ class PageSettingsScreen
                     $saved += $this->settings->set($page, ChatbotFields::PROVIDER, $key, $value, false, Auth::id())['status'] !== 'unchanged' ? 1 : 0;
                 }
             }
-        });
-        if ($flowName !== null) {
-            $had = (int) ($current['flow_id'] ?? 0);
-            $model = $flowName === '' ? null : \App\Models\ChatbotFlow::where('name', $flowName)->first();
-            if (($model?->id ?? 0) !== $had) {
-                app(ChatbotPage::class)->link($page, $model, Auth::id());
-                $saved++;
+            if ($flowName !== null) {
+                $model = $flowName === '' ? null : \App\Models\ChatbotFlow::where('name', $flowName)->first();
+                if (($model?->id ?? 0) !== (int) ($current['flow_id'] ?? 0)) {
+                    app(ChatbotPage::class)->link($page, $model, Auth::id());
+                    $saved++;
+                }
             }
-        }
+        });
         PageSettings::forget($page);
         if ($saved) Cache::forget(ChatbotFields::LABELS_CACHE);
 
         return [200, ['saved' => $saved, 'editor' => $this->editor($page)]];
+    }
+
+    /** A text value as the editor compares and writes it: CRLF and CR as LF, trimmed (amendment 421-4). */
+    private static function lines(string $value): string
+    {
+        return trim(str_replace(["\r\n", "\r"], "\n", $value));
     }
 
     /** The checks of one value: the old grid's (ChatbotFields::valueError), and up to MAX_PHOTOS links for product photos. */
@@ -597,7 +649,7 @@ class PageSettingsScreen
     {
         $role = preg_replace('/\s+/u', ' ', trim((string) (Auth::user()?->employeeProfile?->role ?? Auth::user()?->role ?? '')));
 
-        return \App\Support\AccountRoles::isCeoOrOwner($role) || in_array($role, ['Marketing - OIC', 'Marketing'], true);
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || in_array($role, \App\Http\Controllers\ChatbotController::SETUP_ROLES, true);
     }
 
     private function safely(\Closure $read, mixed $fallback): mixed

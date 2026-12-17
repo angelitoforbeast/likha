@@ -56,8 +56,11 @@ class ChatbotController extends Controller
     // Ang mga key ng Botcake at Forbeast na nasa Changes: ID at token (huling 4 lang), ang resulta ng bawat Test, ang chat block at ang keywords.
     private const SETUP_LABELS = ['botcake.page_id' => 'Botcake ID', 'botcake.token' => 'Botcake token', 'botcake.token_status' => 'Botcake test',
         'botcake.chat_block' => 'Botcake chat block', 'botcake.keywords' => 'Botcake keywords', 'forbeast.token' => 'Forbeast token', 'forbeast.token_status' => 'Forbeast test'];
-    /** Besides a CEO and the Owner (AccountRoles::isCeoOrOwner). */
-    private const SETUP_ROLES = ['Marketing - OIC', 'Marketing'];
+    /**
+     * Besides a CEO and the Owner (AccountRoles::isCeoOrOwner). Note 421-5: spec 419 renames "Marketing" to "Marketing
+     * Staff 1"; both names are accepted, so it works before and after the rename (no other new role).
+     */
+    public const SETUP_ROLES = ['Marketing - OIC', 'Marketing', 'Marketing Staff 1'];
 
     public function __construct(private PageSettings $settings, private ChatbotFields $fields)
     {

@@ -109,6 +109,33 @@ class PageSettingsIdentity421Test extends Org389TestCase
         $this->assertSame(404, $this->ps('POST', 'generate', ['page' => '6001', 'form' => $form], $ceo)['status']);
     }
 
+    /**
+     * Amendment 421-4 item 4, through the real guard (signature, time and nonce checked as for every call): Replace
+     * (upload) may carry up to 16 MB and Save up to 2 MB; every other call keeps the 256 KB limit.
+     */
+    public function test_421_4_upload_and_save_may_be_larger_than_256_kb_and_nothing_else(): void
+    {
+        $this->assertSame(262144, \App\Http\Middleware\SiteIdentityGuard::MAX_BODY);
+        $ceo = $this->person('likha', 'CEO');
+
+        // A 1 MB Save: past the guard, refused by Save itself (a message over its limit), in the envelope.
+        $save = $this->api('POST', 'page-settings/save', ['page' => '5001', 'changes' => ['main_flow' => ['value' => str_repeat('a', 1_000_000), 'was' => 'Hello po {name}!']]], $ceo);
+        $this->assertSame(200, $save->status(), $save->getContent());
+        $this->assertSame(422, $save->json('status'));
+
+        // A 3 MB picture for Replace (about 4 MB as base64): past the guard; no Image Host key here, so it says so.
+        $upload = $this->api('POST', 'page-settings/upload', ['page' => '5001', 'key' => 'picture', 'name' => 'p.jpg', 'data' => base64_encode(random_bytes(3_000_000))], $ceo);
+        $this->assertSame(200, $upload->status(), $upload->getContent());
+        $this->assertNotSame(413, $upload->json('status'));
+
+        // Past their own limits, and any other call past 256 KB: 413 too_large before anything is read.
+        $this->assertSame(413, $this->api('POST', 'page-settings/save', ['page' => '5001', 'changes' => ['main_flow' => ['value' => str_repeat('a', 2_200_000), 'was' => '']]], $ceo)->status());
+        $this->assertSame(413, $this->api('POST', 'page-settings/upload', ['page' => '5001', 'key' => 'picture', 'name' => 'p.jpg', 'data' => str_repeat('A', 17_000_000)], $ceo)->status());
+        $this->assertSame(413, $this->api('POST', 'page-settings/cells', ['changes' => [['page_name' => 'Luna Skin', 'key' => 'main_flow', 'value' => str_repeat('a', 300_000)]]], $ceo)->status());
+        $this->assertSame(413, $this->api('POST', 'page-settings/generate', ['page' => '5001', 'form' => ['notes' => str_repeat('a', 300_000)]], $ceo)->status());
+        $this->assertSame('Hello po {name}!', DB::table('page_settings')->where('page_name', 'Luna Skin')->where('key', 'main_flow')->where('active', true)->value('value'));
+    }
+
     public function test_a_role_without_the_screen_gets_403_in_the_envelope(): void
     {
         $enc = $this->person('likha', 'Data Encoder');

@@ -217,10 +217,11 @@
   var byName = function (name) { return st.data.pages.find(function (p) { return p.page === name; }); };
 
   function copyRows(pages) {
+    // Amendment 421-4: two calls at a time at most, under the bot's limit of calls a minute, with progress; rows in order.
     var rows = [], fail = 0;
-    return pages.reduce(function (chain, p) {
-      return chain.then(function () { return api('row', 'GET', {page: p.page_id || p.page}).then(function (r) { if (r.ok) rows.push(r.data.text); else fail++; }); });
-    }, Promise.resolve()).then(function () {
+    var tell = pages.length > 3 ? function (n, all) { U.toast('Reading ' + n + ' of ' + all + ' pages' + String.fromCharCode(8230)); } : null;
+    return U.pool(pages, function (p) { return api('row', 'GET', {page: p.page_id || p.page}); }, {progress: tell}).then(function (answers) {
+      answers.forEach(function (r) { if (r && r.ok) rows.push(r.data.text); else fail++; });
       if (!rows.length) { U.toast('Nothing was copied.', 'error'); return; }
       return U.copyText(rows.join('\n')).then(function (ok) {
         if (!ok) { U.toast('The browser did not allow copying.', 'error'); return; }
@@ -343,25 +344,30 @@
       + '<div class="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">'
       + '<label class="block text-[13px] font-medium text-gray-700">Paste rows copied from Google Sheets or from Copy values<textarea data-text rows="5" class="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-3 font-mono text-[12px] focus:outline-none focus:ring-2 focus:ring-blue-500/30" placeholder="One row for every page, or one row per page"></textarea></label>'
       + '<div class="flex flex-wrap items-center gap-x-8 gap-y-3"><label class="flex items-center gap-2.5 text-[13px] font-medium text-gray-700">Starting at field<select data-start class="h-9 rounded-lg border border-gray-300 bg-white px-2 text-sm">'
-      + cols.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.key === '_page' ? 'Page name (column A)' : c.label) + '</option>'; }).join('') + '</select></label>'
+      + '<option value="auto" selected>Auto</option>' + cols.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.key === '_page' ? 'Page name (column A)' : c.label) + '</option>'; }).join('') + '</select></label>'
       + '<label class="flex items-center gap-2 text-[13px] text-gray-700"><input type="checkbox" data-blanks class="rounded border-gray-300"> Paste blanks as empty</label></div>'
       + '<div data-plan class="text-sm text-gray-500"></div></div>'
       + '<div class="flex items-center gap-3 px-6 h-16 border-t border-gray-200 shrink-0"><span data-note class="min-w-0 truncate text-[13px] text-gray-500">Saved at once, with the history kept.</span>'
       + '<button type="button" data-close class="' + U.btn.ghost + ' ml-auto">Cancel</button><button type="button" data-apply class="' + U.btn.primary + '" disabled>' + ic(D.check) + 'Save changes</button></div>', {width: 'max-w-[900px]', height: 'h-[80vh]'});
-    var box = d.box, current = {}, plan = null;
-    // The current values of the ticked pages, for the "what changes" list.
-    Promise.all(pages.map(function (p) { return api('values', 'GET', {page: p.page_id || p.page}).then(function (r) { current[p.page] = r.ok ? r.data.values : {}; }); })).then(redo);
-    var redo = function () {
+    var box = d.box, current = {}, plan = null, loaded = 0, failed = 0, ready = false;
+    // Amendment 421-4: the preview is drawn again once every page's values are in (redo is a function declaration, so
+    // it is there before the reads start), and nothing can be saved before that preview is shown.
+    function redo() {
       var text = box.querySelector('[data-text]').value, out = box.querySelector('[data-plan]');
       plan = null;
       box.querySelector('[data-apply]').disabled = true;
+      if (!ready) { out.innerHTML = '<p class="text-[13px] text-gray-500">Reading the values of the pages: ' + loaded + ' of ' + pages.length + String.fromCharCode(8230) + '</p>'; return; }
+      if (failed) { out.innerHTML = '<p class="text-red-600">The values of ' + U.plural(failed, 'page') + ' could not be read, so nothing can be pasted. Close this and try again.</p>'; return; }
       if (!text.trim()) { out.textContent = ''; return; }
       var rows = P.parseTsv(text);
       var targets = pages.map(function (p) { return {page: p.page, cells: current[p.page] || {}}; });
       // Rows of Copy values name their page: put each on its page when every row names a ticked one.
-      var named = rows.length > 1 && rows.every(function (r) { return pages.some(function (p) { return r[0] === p.page || (p.page_id && r[1] === p.page_id); }); });
-      if (named) targets = rows.map(function (r) { var p = pages.find(function (x) { return r[0] === x.page || (x.page_id && r[1] === x.page_id); }); return {page: p.page, cells: current[p.page] || {}}; });
-      var res = P.plan({text: text, columns: cols, targets: targets, startKey: box.querySelector('[data-start]').value, blanksEmpty: box.querySelector('[data-blanks]').checked});
+      var names = function (r, p) { return r[0] === p.page || (p.page_id && (r[0] === p.page_id || r[1] === p.page_id)); };
+      var named = rows.length > 1 && rows.every(function (r) { return pages.some(function (p) { return names(r, p); }); });
+      if (named) targets = rows.map(function (r) { var p = pages.find(function (x) { return names(r, x); }); return {page: p.page, cells: current[p.page] || {}}; });
+      var start = box.querySelector('[data-start]').value;
+      if (start === 'auto') start = P.autoStart(text, pages, cols);
+      var res = P.plan({text: text, columns: cols, targets: targets, startKey: start, blanksEmpty: box.querySelector('[data-blanks]').checked});
       if (res.error) { out.innerHTML = '<p class="text-red-600">' + esc(res.error) + '</p>'; return; }
       var skip = function (k) { return k.charAt(0) === '_' || k === 'flow' || k === 'shop_details'; };
       var ch = res.changes.filter(function (c) { return !skip(c.key); });
@@ -376,11 +382,18 @@
         }).join('') + '</div>';
       box.querySelector('[data-apply]').disabled = !changed.length;
       box.querySelector('[data-apply]').innerHTML = ic(D.check) + 'Save ' + U.plural(changed.length, 'change');
-    };
+    }
+    // The current values of the ticked pages, for the "what changes" list: two reads at a time, with progress.
+    redo();
+    U.pool(pages, function (p) { return api('values', 'GET', {page: p.page_id || p.page}); }, {progress: function (n) { loaded = n; redo(); }}).then(function (answers) {
+      answers.forEach(function (r, i) { if (r && r.ok) current[pages[i].page] = r.data.values; else failed++; });
+      ready = true;
+      redo();
+    });
     box.addEventListener('input', redo);
     box.addEventListener('change', redo);
     box.querySelector('[data-apply]').addEventListener('click', function () {
-      if (!plan || !plan.length) return;
+      if (!ready || !plan || !plan.length) return;
       var b = this;
       b.disabled = true;
       api('cells', 'POST', {changes: plan.map(function (c) { return {page_name: c.page, key: c.key, value: c.value}; }), blanks_empty: true}).then(function (r) {
