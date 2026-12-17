@@ -14,7 +14,7 @@
       </div>
       <div class="bk-tools">
         <button type="button" class="bk-clash-pill" id="bk-clash" hidden></button>
-        @if (count($pages) > 1)
+        <x-team-filter screen="bookings" :visible="$teamVisible ?? null" />{{-- Spec 419 amendment 2: the Team filter (the page picker keeps to the picked teams' pages). --}}@if (count($pages) > 1)
           <label class="bk-pick">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13H4zm5-2h6v-6H9v6z" fill="currentColor"/></svg>
             <select id="bk-page" aria-label="Page">

@@ -31,6 +31,15 @@ class MacroOutputController extends Controller
         return TeamScope::narrow($query, $column, TeamScope::byChart());
     }
 
+    /**
+     * Spec 419 amendment 2: teamQuery() for the screen's lists (the grid, its download and summaries), also kept to the
+     * teams picked in the Team filter (only narrows). The writes keep teamQuery() (what the person may change).
+     */
+    private function teamListQuery($query, string $column = 'PAGE')
+    {
+        return TeamScope::narrow($query, $column, TeamScope::picked(TeamScope::byChart()));
+    }
+
     /** Spec 419: $ids without the orders of pages outside the team (switch off: as given, no query). */
     private function teamIds(array $ids): array
     {
@@ -135,7 +144,7 @@ class MacroOutputController extends Controller
         ]);
 
         $query = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE'); // spec 368b: the user's company's pages
-        $this->teamQuery($query); // spec 419: the team's pages (switch on)
+        $this->teamListQuery($query); // spec 419: the team's pages (switch on) and the Team filter's
 
         // Step 1: Apply filters
         if ($request->has('date') && $request->date) {
@@ -786,7 +795,7 @@ class MacroOutputController extends Controller
 
         // Spec 393: the numbers come from OrderSummaryReport, the one query the bot's page read uses too.
         ['summary' => $summary, 'totalCounts' => $totalCounts] = \App\Services\SiteReads\Pages\Reports\OrderSummaryReport::build(
-            $startDate, $endDate, $request->filled('PAGE') ? (string) $request->PAGE : null, TeamScope::byChart()); // spec 419: the team's pages (switch on)
+            $startDate, $endDate, $request->filled('PAGE') ? (string) $request->PAGE : null, TeamScope::picked(TeamScope::byChart())); // spec 419: the team's pages (switch on) and the Team filter's
 
         return view('macro_output.summary', compact('summary', 'totalCounts', 'start', 'end'));
     }
@@ -838,8 +847,9 @@ class MacroOutputController extends Controller
 
         // ✅ Build base query: the day's rows of the user's company (spec 394: Checker1Grid, shared with the signed page read)
         $baseQuery = \App\Services\Checker1\Checker1Grid::dayQuery($date);
-        // Spec 419: the team's pages (switch on): the records, chip counts and Page list all narrow with it.
-        $this->teamQuery($baseQuery);
+        // Spec 419: the team's pages (switch on): the records, chip counts and Page list all narrow with it; amendment 2:
+        // and the teams picked in the Team filter.
+        $this->teamListQuery($baseQuery);
 
         // 🌙 Isa pang AND sa base query: sabay na lumiliit ang records, chip counts, Page list at pagination.
         // Ang ipinapasa sa view ay integers, petsa at booleans lang — walang laman ng kahit anong row.
@@ -1000,7 +1010,7 @@ class MacroOutputController extends Controller
         if ($page !== '') {
             $q->where('PAGE', $page);
         }
-        $this->teamQuery($q); // spec 419: the team's pages (switch on)
+        $this->teamListQuery($q); // spec 419: the team's pages (switch on) and the Team filter's
 
         $STATUS = $wrap('STATUS');
         $V1     = $wrap('validate_1');

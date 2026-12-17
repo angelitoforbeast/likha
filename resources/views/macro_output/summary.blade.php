@@ -6,7 +6,7 @@
   </x-slot>
 
   <form id="filterForm" method="GET" action="{{ route('macro_output.summary') }}" class="mt-4 mb-6 px-4 flex gap-4 flex-wrap items-end">
-    <div>
+    <x-team-filter screen="encoder-summary" stacked label-class="block text-sm font-medium" />{{-- Spec 419 amendment 2: the Team filter. --}}<div>
       <label class="text-sm font-medium">Start Date</label>
       <input
         id="start_date"

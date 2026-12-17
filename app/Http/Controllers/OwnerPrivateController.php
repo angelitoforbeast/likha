@@ -30,11 +30,12 @@ class OwnerPrivateController extends Controller
      * one list per team); the CEO, the Owner and people not placed in a team see every page as before. The reads run
      * the same OwnerPrivateRead code; the team's pages are kept from what it answers (as the bot's marketing-summary*
      * reads keep them), and a read of one page outside the team is refused (403).
+     * Spec 419 amendment 2: the lists also keep to the teams picked in the Team filter (TeamScope::picked; only narrows).
      */
 
     public function index()
     {
-        $team = TeamScope::signedIn();
+        $team = TeamScope::picked(TeamScope::signedIn()); // spec 419: and the Team filter's teams
         if ($team === null) return $this->read()->index();
         $view = $this->read()->index();
         if (!$view instanceof \Illuminate\View\View) return $view;
@@ -45,7 +46,7 @@ class OwnerPrivateController extends Controller
 
     public function data(Request $request)
     {
-        $team = TeamScope::signedIn();
+        $team = TeamScope::picked(TeamScope::signedIn()); // spec 419: and the Team filter's teams
         if ($team === null) return $this->read()->data($request);
         // One page: a person in a team reads only a page of theirs; "all" is the sum of their team's pages.
         $page = (string) $request->input('page_name', 'all');
@@ -59,7 +60,7 @@ class OwnerPrivateController extends Controller
 
     public function adDelivery(Request $request, \App\Services\AdDeliveryStatus $status)
     {
-        $team = TeamScope::signedIn();
+        $team = TeamScope::picked(TeamScope::signedIn()); // spec 419: and the Team filter's teams
         if ($team !== null && is_array($request->input('pages'))) {
             $this->read()->checkAccess();
             $mine = TeamScope::names($team, array_filter($request->input('pages'), 'is_string'));
@@ -72,7 +73,7 @@ class OwnerPrivateController extends Controller
 
     public function itemSummary(Request $request)
     {
-        $team = TeamScope::signedIn();
+        $team = TeamScope::picked(TeamScope::signedIn()); // spec 419: and the Team filter's teams
         if ($team === null) return $this->read()->itemSummary($request);
         $res = $this->read()->itemSummary($request);
         if (!$res instanceof \Illuminate\Http\JsonResponse || $res->getStatusCode() !== 200) return $res;
@@ -89,7 +90,7 @@ class OwnerPrivateController extends Controller
 
     public function editLogs(Request $request)
     {
-        $team = TeamScope::signedIn();
+        $team = TeamScope::picked(TeamScope::signedIn()); // spec 419: and the Team filter's teams
         if ($team === null) return $this->read()->editLogs($request);
         $this->read()->checkLogsAccess();
 
@@ -98,7 +99,7 @@ class OwnerPrivateController extends Controller
 
     public function breakdownPage(Request $request)
     {
-        $team = TeamScope::signedIn();
+        $team = TeamScope::picked(TeamScope::signedIn()); // spec 419: and the Team filter's teams
         if ($team === null) return $this->read()->breakdownPage($request);
         $read = $this->read();
         $read->checkAccess();

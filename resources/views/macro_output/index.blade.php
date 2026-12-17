@@ -333,7 +333,7 @@
         <input type="hidden" name="night_step" id="nightStepHidden" value="{{ $nightFilter['valid'] ? (int) $nightFilter['step_id'] : 0 }}">
       @endif
 
-      {{-- ✅ Page: Click shows ALL, typing FILTERS inside dropdown --}}
+      <x-team-filter screen="checker-1" stacked label-class="block text-sm font-medium" />{{-- Spec 419 amendment 2: the Team filter (only for a person whose pages span two or more teams). --}}{{-- ✅ Page: Click shows ALL, typing FILTERS inside dropdown --}}
       <div class="page-dd" id="pageDd">
         <label class="text-sm font-medium">Page</label>
 
@@ -873,7 +873,7 @@
       if (date) params.set('date', date);
       if (page) params.set('PAGE', page);
       if (downloadAll) params.set('download_all', '1');
-
+{!! \App\Support\OrgChart\TeamFilter::onPage("      window.TeamFilter.ids().forEach(id => params.append('teams[]', id)); // spec 419: the picked teams\n") !!}
       window.location.href = "{{ route('macro_output.download') }}?" + params.toString();
     });
   </script>

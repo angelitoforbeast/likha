@@ -228,7 +228,7 @@
               :class="view === 'hourly' ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-700 border-gray-300'">Hourly</button>
       <button type="button" @click="setView('totals')" class="text-sm px-3 py-1 rounded border"
               :class="view === 'totals' ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-700 border-gray-300'">Hourly totals</button>
-      <span class="tl-legend ml-auto">
+      <x-team-filter screen="cpp-timeline" scope="signed-in" />{{-- Spec 419 amendment 2: the Team filter (the timeline's calls send the picked teams). --}}<span class="tl-legend ml-auto">
         <span><span class="swatch cpp-g"></span> CPP below ₱30</span>
         <span><span class="swatch cpp-c"></span> ₱30–49</span>
         <span><span class="swatch cpp-o"></span> ₱50–69</span>

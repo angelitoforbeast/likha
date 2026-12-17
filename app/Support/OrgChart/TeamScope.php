@@ -51,6 +51,30 @@ final class TeamScope
         return TeamPages::visibleIds((int) $user->id, $co);
     }
 
+    /**
+     * Spec 419 amendment 2: $names (signedIn() or byChart()) narrowed to the teams the request picks with the Team filter
+     * (TeamFilter::requested). Only narrows: no team picked, or none the person reaches, gives $names unchanged. For the
+     * screen's lists and reads, not for the checks on one page (those keep what the person sees).
+     */
+    public static function picked(?array $names): ?array
+    {
+        $user = Auth::user();
+        $ids = TeamFilter::requested();
+        if ($user === null || $ids === []) return $names;
+
+        return TeamFilter::apply($names, $ids, $user);
+    }
+
+    /** Spec 419 amendment 2: as picked(), for Facebook page ids (byChartIds()). */
+    public static function pickedIds(?array $ids): ?array
+    {
+        $user = Auth::user();
+        $teams = TeamFilter::requested();
+        if ($user === null || $teams === []) return $ids;
+
+        return TeamFilter::applyIds($ids, $teams, $user);
+    }
+
     /** Spec 415: a query on a page id column kept to $ids (null: no narrowing; none: no row). */
     public static function narrowIds($query, string $column, ?array $ids)
     {

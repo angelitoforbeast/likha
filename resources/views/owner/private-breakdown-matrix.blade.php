@@ -86,7 +86,7 @@
 
     <form method="GET" action="{{ route('owner.private.breakdown') }}" id="matrixFilterForm"
           class="flex items-center gap-2 ml-4 flex-wrap">
-      <label class="text-xs text-slate-400 font-semibold">From</label>
+      @foreach (\App\Support\OrgChart\TeamFilter::requested() as $tfId)<input type="hidden" name="teams[]" value="{{ $tfId }}">@endforeach{{-- Spec 419 amendment 2: the teams picked on the Marketing Summary stay on this page's filter. --}}<label class="text-xs text-slate-400 font-semibold">From</label>
       <input type="date" name="start_date" value="{{ $startDate }}"
              class="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-sm">
       <label class="text-xs text-slate-400 font-semibold">To</label>

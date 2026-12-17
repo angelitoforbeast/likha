@@ -92,7 +92,7 @@ class MacroCheckerController extends Controller
         if ($request->filled('PAGE')) {
             $q->where('PAGE', $request->PAGE);
         }
-        TeamScope::narrow($q, 'PAGE', TeamScope::byChart()); // spec 419: the team's pages (switch on)
+        TeamScope::narrow($q, 'PAGE', TeamScope::picked(TeamScope::byChart())); // spec 419: the team's pages (switch on) and the Team filter's (the grid's rows)
 
         // Skip criteria (per user): process row kung
         //   1. may chat (all_user_input non-empty)
@@ -332,8 +332,9 @@ class MacroCheckerController extends Controller
             $singles = \App\Services\Checker1\AiCheckerLogs::singlesQuery()->get();
 
             // Spec 419: with the team switch on, the single fixes of the team's pages, and the batches whose pages are all
-            // the team's (a batch's counts cover each of its pages); switch off, CEO/Owner: every row, as before.
-            $team = TeamScope::byChart();
+            // the team's (a batch's counts cover each of its pages); switch off, CEO/Owner: every row, as before. Amendment 2:
+            // and the teams picked in the Team filter.
+            $team = TeamScope::picked(TeamScope::byChart());
             if ($team !== null) {
                 $singles = collect(TeamScope::rows($team, $singles, 'page'));
                 $batches = $batches->filter(fn ($b) => ($b->pages ?? []) !== [] && count(TeamScope::names($team, $b->pages)) === count($b->pages))->values();

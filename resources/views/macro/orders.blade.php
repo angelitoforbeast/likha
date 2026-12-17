@@ -30,7 +30,7 @@
     </style>
   @endonce
 
-  {{-- Filters --}}
+  <x-team-filter screen="macro-orders" class="mb-3" />{{-- Spec 419 amendment 2: the Team filter. --}}{{-- Filters --}}
   <form id="filtersForm" method="get" class="bg-white p-4 rounded-xl shadow mb-4 grid md:grid-cols-6 gap-4">
     <div class="md:col-span-2">
       <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>

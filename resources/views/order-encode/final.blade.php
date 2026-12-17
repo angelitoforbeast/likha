@@ -84,7 +84,7 @@
 
   {{-- Filters --}}
   <form method="GET" action="{{ route('order-encode.final') }}" class="mb-4 flex flex-wrap items-end gap-3 text-sm">
-    <label class="flex flex-col">From
+    <x-team-filter screen="order-encode-final" stacked label-class="block" />{{-- Spec 419 amendment 2: the Team filter. --}}<label class="flex flex-col">From
       <input type="date" name="from" value="{{ $filters['from'] }}" class="border rounded px-2 py-1">
     </label>
     <label class="flex flex-col">To

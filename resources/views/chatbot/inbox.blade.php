@@ -30,7 +30,7 @@
 @include('chatbot.partials.switch', ['repliesOn' => $repliesOn])
 
 @if(!$pages)
-    <p class="cb-card px-4 py-3 text-sm text-slate-600">No page has a Botcake ID yet. Add one in <a href="{{ url('/chatblast/page-settings') }}" class="text-blue-700 hover:underline">Page settings</a>.</p>
+    <x-team-filter screen="inbox" class="mb-3" />{{-- Spec 419 amendment 2: the Team filter stays, so a pick with no page can be undone. --}}<p class="cb-card px-4 py-3 text-sm text-slate-600">No page has a Botcake ID yet. Add one in <a href="{{ url('/chatblast/page-settings') }}" class="text-blue-700 hover:underline">Page settings</a>.</p>
 @else
 <div id="ib" class="cb-page" data-list-url="{{ route('chatbot.inbox.conversations') }}" data-thread-url="{{ route('chatbot.inbox.thread') }}" data-panel-url="{{ route('chatbot.inbox.panel') }}" data-keys-url="{{ route('chatbot.inbox.field-keys') }}"
      data-send-url="{{ route('chatbot.inbox.send') }}" data-pause-url="{{ route('chatbot.inbox.pause') }}" data-roles-url="{{ route('chatbot.inbox.roles') }}" data-sequence-url="{{ route('chatbot.inbox.sequence') }}"
@@ -41,7 +41,7 @@
         {{-- Kaliwa: page, hanap, tabs at ang listahan ng usapan --}}
         <section id="ib-list" class="cb-card flex flex-col overflow-hidden" aria-label="Conversations">
             <div class="space-y-2 border-b border-slate-200 p-3">
-                <div class="flex items-center gap-2">
+                <x-team-filter screen="inbox" />{{-- Spec 419 amendment 2: the Team filter (the inbox's calls send the picked teams). --}}<div class="flex items-center gap-2">
                     <label class="sr-only" for="ib-page">Page</label>
                     <select id="ib-page" class="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm">
                         @foreach($pages as $name => $id)<option value="{{ $id }}">{{ $name }}</option>@endforeach

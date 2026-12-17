@@ -401,7 +401,7 @@
 
     <div style="flex:1"></div>
     <span x-show="saveMsg" x-transition style="color:#4ade80;font-size:13px;font-weight:700;" x-text="saveMsg"></span>
-    <span style="color:#94a3b8;font-size:11px;font-weight:600;">From</span>
+    <x-team-filter screen="marketing-summary" scope="signed-in" dark />{{-- Spec 419 amendment 2: the Team filter (the page's reads send the picked teams). --}}<span style="color:#94a3b8;font-size:11px;font-weight:600;">From</span>
     <input type="date" x-model="startDate" @change="load()"
            style="background:#0f172a;color:#e2e8f0;border:1px solid #475569;
                   border-radius:6px;padding:5px 10px;font-size:13px;outline:none;cursor:pointer;">
@@ -423,7 +423,7 @@
             title="Clear partial date — back to default 1D behavior"
             style="background:#0f172a;color:#94a3b8;border:1px solid #475569;
                    border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer;">✕</button>
-    <a :href="'{{ route('owner.private.breakdown') }}?start_date='+startDate+'&end_date='+endDate"
+    <a :href="'{{ route('owner.private.breakdown') }}?start_date='+startDate+'&end_date='+endDate{!! \App\Support\OrgChart\TeamFilter::onPage("+window.TeamFilter.ids().map(function (i) { return '&amp;teams[]=' + encodeURIComponent(i); }).join('')") !!}"
        target="_blank"
        x-show="!isSingleDate"
        style="background:#1e293b;color:#93c5fd;border:1px solid #475569;
@@ -2290,7 +2290,7 @@
           start_date: this.startDate,
           end_date:   this.endDate,
         });
-        window.open('{{ route('owner.private.breakdown') }}?'+qs.toString(), '_blank');
+{!! \App\Support\OrgChart\TeamFilter::onPage("        window.TeamFilter.ids().forEach(function (i) { qs.append('teams[]', i); }); // spec 419: the picked teams\n") !!}        window.open('{{ route('owner.private.breakdown') }}?'+qs.toString(), '_blank');
       },
 
       // ── CEO: manual recompute of daily_page_primary_item ────────────────
