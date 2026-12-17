@@ -5,14 +5,27 @@
 (function (root) {
     'use strict';
 
-    const NODE_W = 264;
-    const NODE_H = 120;
-    const GAP_X = 32;
-    const GAP_Y = 80;
-    /** Children that are all leaves are stacked in one column from this many on, so wide teams stay readable. */
-    const STACK_FROM = 4;
-    const STACK_INDENT = 40;
-    const STACK_GAP = 16;
+    // Spec 419b (the owner's mockup): a person card, its team header, the gaps between rows and cards, the team area.
+    const NODE_W = 216;
+    const NODE_H = 86;
+    /** The coloured header on a Team Leader card ("Team 1 · All pages") or a team-level box with no team ("No team yet"). */
+    const HEAD_H = 26;
+    const GAP_X = 24;
+    const GAP_Y = 72;
+    /** More room above a team's members: the team area's top and its bus line sit there. */
+    const TEAM_GAP = 24;
+    /** The team area around its members: the sides, above them, and its footer ("Team 1 · 4 of 6 staff", "+ Add member"). */
+    const TEAM_PAD = 24;
+    const TEAM_PAD_TOP = 48;
+    const TEAM_FOOT = 64;
+    /** The width of the area of a team with no staff yet. */
+    const EMPTY_TEAM_W = 300;
+    /** How far above a child's top the bus line runs across. */
+    const BUS_DROP = 28;
+    /** A saved place is within this many canvas units of 0 (the server clamps too). */
+    const MAX_POSITION = 100000;
+    /** Spec 413: kept for an answer that still asks; spec 419b never stacks. */
+    const STACK_FROM = Infinity;
 
     const sum = (list) => list.reduce((a, b) => a + b, 0);
 
@@ -28,60 +41,116 @@
         return children;
     }
 
+    /** Every box under a folded box (not the folded boxes themselves), by the boxes' own lines. */
+    function hiddenBoxes(boxes, collapsed) {
+        const out = new Set();
+        for (const id of collapsed || []) for (const below of descendantsOf(boxes, id)) out.add(below);
+        return out;
+    }
+
     /**
-     * Top-down positions (top-left corners) of every box: each box centred over its children, subtrees side by side,
-     * top boxes side by side. Four or more children with no children of their own are stacked in one column under their
-     * parent instead of spread out, so a chart of ~100 boxes stays readable. Positions are computed, never stored.
+     * Top-down positions {x, y, w, h} (top-left corners) of every box shown: each box centred over the boxes under it,
+     * subtrees side by side, top boxes side by side, every row of children side by side (spec 419b: never stacked).
+     * `sizes` {id: {w, h}}: a box of its own size. `opts`:
+     * - collapsed: the folded boxes; the boxes under them are not placed;
+     * - partners: {first box: [joined boxes]}: a team's second Team Leader box stands right beside its first, and the
+     *   boxes under both hang in one row below them (never when it is above or below the first);
+     * - teams: the first boxes of the teams: their members get the team area's room around and above them;
+     * - positions: {id: {x, y}}: where a box was dragged; it wins over the automatic place (kept as `auto`).
      */
-    function layoutChart(boxes, sizes) {
-        const children = childrenOf(boxes);
-        const kids = (id) => children.get(id) || [];
-        // Spec 417 amendment 1: a team card has its own size ({w, h}); cards stand side by side, never stacked.
-        const own = (id) => (sizes && sizes[id]) || null;
-        const ownW = (id) => (own(id) ? own(id).w : NODE_W);
-        const stacks = (id) => kids(id).length >= STACK_FROM && kids(id).every((child) => kids(child).length === 0 && !own(child));
+    function layoutChart(boxes, sizes, opts) {
+        opts = opts || {};
+        const hidden = hiddenBoxes(boxes, opts.collapsed);
+        const shown = boxes.filter((box) => !hidden.has(box.id));
+        const children = childrenOf(shown);
+        const ids = new Set(shown.map((box) => box.id));
+        const folded = new Set(opts.collapsed || []);
+        const teams = new Set(opts.teams || []);
+        // A joined Team Leader box beside its team's first box: never when one is above or below the other (a loop).
+        const partnerOf = new Map();
+        for (const [lead, list] of Object.entries(opts.partners || {})) {
+            if (!ids.has(lead) || partnerOf.has(lead)) continue;
+            const below = descendantsOf(shown, lead);
+            for (const id of list) {
+                if (id === lead || !ids.has(id) || partnerOf.has(id) || below.has(id) || descendantsOf(shown, id).has(lead)) continue;
+                partnerOf.set(id, lead);
+            }
+        }
+        const unit = (id) => [id, ...[...partnerOf.entries()].filter(([, lead]) => lead === id).map(([p]) => p)];
+        const kids = (id) => unit(id).flatMap((u) => (folded.has(u) ? [] : children.get(u) || [])).filter((k) => !partnerOf.has(k));
+        const ownW = (id) => (sizes && sizes[id] && sizes[id].w) || NODE_W;
+        const ownH = (id) => (sizes && sizes[id] && sizes[id].h) || NODE_H;
+        const unitW = (id) => sum(unit(id).map(ownW)) + GAP_X * (unit(id).length - 1);
+        const unitH = (id) => Math.max(...unit(id).map(ownH));
+        const isTeam = (id) => teams.has(id) && !folded.has(id);
+        const rowW = (list) => sum(list.map(width)) + GAP_X * Math.max(0, list.length - 1);
         const widths = new Map();
         const seen = new Set();
 
-        const width = (id) => {
+        function width(id) {
             if (widths.has(id)) return widths.get(id);
-            if (seen.has(id)) return ownW(id); // a cycle never comes from the site; drawn as a leaf rather than looping
+            if (seen.has(id)) return unitW(id); // a cycle never comes from the site; drawn as a leaf rather than looping
             seen.add(id);
             const list = kids(id);
-            const w = list.length === 0 ? ownW(id)
-                : stacks(id) ? NODE_W + STACK_INDENT
-                : Math.max(ownW(id), sum(list.map(width)) + GAP_X * (list.length - 1));
+            let w = Math.max(unitW(id), rowW(list));
+            if (isTeam(id)) w = Math.max(w, (list.length ? rowW(list) : EMPTY_TEAM_W) + 2 * TEAM_PAD);
             widths.set(id, w);
             return w;
-        };
+        }
 
         const placed = {};
-        const place = (id, left, top, stacked) => {
+        const place = (id, left, top) => {
             if (placed[id]) return;
             const w = width(id);
-            const list = kids(id);
-            if (stacks(id)) {
-                placed[id] = {x: left, y: top, stacked};
-                list.forEach((child, i) => {
-                    placed[child] = {x: left + STACK_INDENT, y: top + NODE_H + STACK_GAP + i * (NODE_H + STACK_GAP), stacked: true};
-                });
-                return;
+            let x = left + (w - unitW(id)) / 2;
+            for (const m of unit(id)) {
+                placed[m] = {x, y: top, w: ownW(m), h: ownH(m)};
+                x += ownW(m) + GAP_X;
             }
-            placed[id] = {x: left + (w - ownW(id)) / 2, y: top, stacked};
-            if (own(id)) { placed[id].w = own(id).w; placed[id].h = own(id).h; }
-            let x = left + (w - (sum(list.map(width)) + GAP_X * Math.max(0, list.length - 1))) / 2;
+            const list = kids(id);
+            const below = top + unitH(id) + GAP_Y + (isTeam(id) ? TEAM_GAP : 0);
+            let cx = left + (w - rowW(list)) / 2;
             for (const child of list) {
-                place(child, x, top + NODE_H + GAP_Y, false);
-                x += width(child) + GAP_X;
+                place(child, cx, below);
+                cx += width(child) + GAP_X;
             }
         };
 
         let left = 0;
-        for (const root of children.get('') || []) {
-            place(root, left, 0, false);
+        for (const root of (children.get('') || []).filter((id) => !partnerOf.has(id))) {
+            place(root, left, 0);
             left += width(root) + GAP_X * 2;
         }
+        // Spec 419b: a box dragged to a place of its own stays there.
+        for (const [id, p] of Object.entries(opts.positions || {})) {
+            if (!placed[id] || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+            placed[id] = Object.assign({}, placed[id], {x: p.x, y: p.y, free: true, auto: {x: placed[id].x, y: placed[id].y}});
+        }
         return placed;
+    }
+
+    /** Spec 419b: a box that carries the team header (a Team Leader box, or a box of the team level with no team yet). */
+    const hasHeader = (org, id) => !!org && (metaOf(org, id).level === org.team_level || leadOf(org, id) !== null);
+
+    /**
+     * Spec 419b: the chart's places as the page draws them: the header boxes taller, a team's second Team Leader beside
+     * its first, the team areas' room, the folded branches left out, and the saved places (`org.layout`).
+     */
+    function chartPlaces(org, boxes, collapsed) {
+        const sizes = {}, partners = {};
+        for (const box of boxes) if (hasHeader(org, box.id)) sizes[box.id] = {w: NODE_W, h: NODE_H + HEAD_H};
+        const list = teamList(org, boxes);
+        for (const team of list) if (team.leaders.length > 1) partners[team.box_id] = team.leaders.slice(1);
+        return layoutChart(boxes, sizes, {collapsed: collapsed || [], partners, teams: list.map((team) => team.box_id),
+            positions: (org && org.layout) || {}});
+    }
+
+    /** Spec 419b: a bus line: down from the parent's "+" (sx, sy), across BUS_DROP above the child, down into its top. */
+    function busPath(sx, sy, tx, ty) {
+        const r = (n) => Math.round(n * 100) / 100;
+        if (Math.abs(sx - tx) < 1) return `M${r(sx)},${r(sy)} V${r(ty)}`;
+        const mid = ty - BUS_DROP > sy + BUS_DROP / 2 ? ty - BUS_DROP : (sy + ty) / 2;
+        return `M${r(sx)},${r(sy)} V${r(mid)} H${r(tx)} V${r(ty)}`;
     }
 
     /** Every box under `id` (not `id` itself). */
@@ -386,11 +455,12 @@
         return Array.isArray(org.leader_boxes) ? org.leader_boxes.includes(id) : metaOf(org, id).level === org.team_level;
     }
 
-    /** Whether a box can make or join a team: no level or the team level, in no team, and no team below it (teams don't nest). */
+    /**
+     * Whether a box can make or join a team. Spec 419b: only a box of the team level (a box with no level, even one whose
+     * person's role is on the team level, is not offered it), in no team and with no team below it (teams don't nest).
+     */
     function canMakeTeam(org, boxes, id) {
-        if (!org) return false;
-        const level = metaOf(org, id).level;
-        if (level !== null && level !== undefined && level !== org.team_level) return false;
+        if (!org || metaOf(org, id).level !== org.team_level) return false;
         return teamOf(org, boxes, id) === null && ![...descendantsOf(boxes, id)].some((below) => leadOf(org, below) !== null);
     }
 
@@ -523,25 +593,26 @@
     }
 
     /**
-     * "Remove the box": its question. The boxes directly under it move up under its boss (or become not connected); a team
-     * it holds alone is removed (its pages unassigned), a team with a second Team Leader stays with that one.
+     * "Remove the box?": its question (spec 419b contract). A person in it goes back to People not on the chart; the boxes
+     * directly under it move up to its boss (or become not connected); a team it holds alone is removed (its pages
+     * unassigned), a team with a second Team Leader stays with that one. `people` {id: name}.
      */
-    function removeQuestion(org, boxes, id) {
+    function removeQuestion(org, boxes, id, people) {
         const box = boxes.find((b) => b.id === id);
-        const n = childrenIds(boxes, id).length;
+        const h = box ? holderOf(box, people || {}) : null;
         const boss = box && box.parent_id ? boxes.find((b) => b.id === box.parent_id) : undefined;
-        const lines = [];
-        if (n > 0) {
-            const head = n === 1 ? 'The 1 box under it' : 'The ' + n + ' boxes under it';
-            lines.push(boss ? head + (n === 1 ? ' moves' : ' move') + ' up under ' + boss.title + '.' : head + (n === 1 ? ' becomes' : ' become') + ' not connected.');
-        }
+        const person = h !== null && !h.left ? h.name + ' goes back to People not on the chart' : null;
+        const under = childrenIds(boxes, id).length === 0 ? null
+            : boss ? 'the boxes under it move up to ' + boss.title : 'the boxes under it become not connected';
+        const first = person && under ? person + '; ' + under + '.' : person ? person + '.' : under ? under[0].toUpperCase() + under.slice(1) + '.' : '';
+        const lines = first ? [first] : [];
         const team = heldTeam(org, boxes, id);
         if (team) {
             lines.push(team.leaders.some((leader) => leader !== id && boxes.some((b) => b.id === leader))
                 ? 'The team ' + team.name + ' stays with the other Team Leader.'
                 : 'The team ' + team.name + ' is removed and its pages become unassigned.');
         }
-        return {title: 'Remove the box ' + (box ? box.title : '') + '?', text: lines.join(' ')};
+        return {title: 'Remove the box?', text: lines.join(' ')};
     }
 
     /** "Delete line": its question, for the line above `lower` (from `upper`). */
@@ -621,7 +692,144 @@
         return after === null ? 'It leaves the team "' + name(before) + '".' : 'It moves from the team "' + name(before) + '" to the team "' + name(after) + '".';
     }
 
+    // ---- Spec 419b (the bot's 108b): the networking look, free placement, the people panel ----
+
+    /** "Team 1 · 4 of 6 staff": a team area's footer. */
+    const teamLabel = (name, count) => name + ' · ' + count + ' of ' + MAX_STAFF + ' staff';
+
+    /**
+     * The tinted area of each team shown: around its members (the boxes under its Team Leader boxes) with room for the
+     * footer; under the leader when it has no staff yet; none while its leader or its members are folded away.
+     * Answer [{lead, name, count, full, label, color, x, y, w, h}].
+     */
+    function teamAreas(org, boxes, places) {
+        const out = [];
+        for (const team of teamList(org, boxes)) {
+            const leaders = team.leaders.filter((id) => places[id]);
+            if (leaders.length === 0) continue;
+            const members = new Set();
+            for (const leader of team.leaders) for (const below of descendantsOf(boxes, leader)) if (!team.leaders.includes(below)) members.add(below);
+            const shown = [...members].filter((id) => places[id]);
+            if (members.size > 0 && shown.length === 0) continue;
+            let x0, y0, x1, y1;
+            if (shown.length > 0) {
+                x0 = Math.min(...shown.map((id) => places[id].x)) - TEAM_PAD;
+                y0 = Math.min(...shown.map((id) => places[id].y)) - TEAM_PAD_TOP;
+                x1 = Math.max(...shown.map((id) => places[id].x + places[id].w)) + TEAM_PAD;
+                y1 = Math.max(...shown.map((id) => places[id].y + places[id].h)) + TEAM_FOOT;
+            } else {
+                const ls = leaders.map((id) => places[id]);
+                const mid = (Math.min(...ls.map((p) => p.x)) + Math.max(...ls.map((p) => p.x + p.w))) / 2;
+                x0 = mid - EMPTY_TEAM_W / 2;
+                x1 = mid + EMPTY_TEAM_W / 2;
+                y0 = Math.max(...ls.map((p) => p.y + p.h)) + GAP_Y + TEAM_GAP - TEAM_PAD_TOP;
+                y1 = y0 + TEAM_FOOT + 8;
+            }
+            out.push({lead: team.box_id, name: team.name, count: members.size, full: members.size >= MAX_STAFF, label: teamLabel(team.name, members.size),
+                color: teamColor(org, boxes, team.box_id), x: x0, y: y0, w: x1 - x0, h: y1 - y0});
+        }
+        return out;
+    }
+
+    /** "<N> under": every box below a box. */
+    const underCount = (boxes, id) => descendantsOf(boxes, id).size;
+
+    /** The level badge "L<n>" (its place in the company's list, from the top), or null. */
+    function levelBadge(org, id) {
+        const level = metaOf(org, id).level;
+        const i = org && level ? org.levels.findIndex((l) => l.id === level) : -1;
+        return i < 0 ? null : 'L' + (i + 1);
+    }
+
+    /** A person's initials for the round avatar: the first letters of the first and the last word. */
+    function initials(name) {
+        const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) return '?';
+        const first = words[0][0], last = words.length > 1 ? words[words.length - 1][0] : '';
+        return (first + last).toUpperCase();
+    }
+
+    /** The avatar colours (white initials read on each). */
+    const AVATAR_COLORS = ['#4F46E5', '#2563EB', '#DB2777', '#D97706', '#9333EA', '#0891B2', '#16A34A', '#DC2626', '#7C3AED', '#CA8A04', '#0D9488', '#1D4ED8'];
+
+    /** A person's avatar colour, always the same for the same person (by their id). */
+    function avatarColor(key) {
+        const s = String(key);
+        const n = /^\d+$/.test(s) ? Number(s) : [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+        return AVATAR_COLORS[n % AVATAR_COLORS.length];
+    }
+
+    const zoomLabel = (z) => Math.round(z * 100) + '%';
+
+    /** The body of a dragged box's new place: whole canvas units within MAX_POSITION. */
+    function positionBody(id, x, y) {
+        const c = (n) => Math.max(-MAX_POSITION, Math.min(MAX_POSITION, Math.round(n)));
+        return {positions: {[id]: {x: c(x), y: c(y)}}};
+    }
+
+    /** "Tidy up": its question. */
+    const TIDY_QUESTION = {title: 'Tidy up?', text: 'Every box goes back to the automatic layout.'};
+
+    /** Where the folded branches are remembered, per person. */
+    const collapsedKey = (userId) => 'org-chart-collapsed:' + userId;
+
+    /** The folded boxes as remembered: only boxes still in the chart. */
+    function readCollapsed(json, boxes) {
+        let list;
+        try { list = JSON.parse(json); } catch (e) { return []; }
+        const ids = new Set(boxes.map((box) => box.id));
+        return Array.isArray(list) ? list.filter((id) => typeof id === 'string' && ids.has(id)) : [];
+    }
+
+    /** What a box or a person is called on a drop: the person in it, else its title. */
+    function dropName(box, people) {
+        const h = holderOf(box, people || {});
+        return h !== null && !h.left ? h.name : box.title;
+    }
+
+    /** "Drop to add to Team 1 (member 5 of 6)", or the team is full. */
+    function joinLabel(org, boxes, target) {
+        const lead = leadOf(org, target);
+        const team = teamList(org, boxes).find((t) => t.box_id === lead) || {name: ''};
+        const n = memberCount(org, boxes, lead);
+        return n >= MAX_STAFF ? team.name + ' has ' + MAX_STAFF + ' of ' + MAX_STAFF + ' staff' : 'Drop to add to ' + team.name + ' (member ' + (n + 1) + ' of ' + MAX_STAFF + ')';
+    }
+
+    /** The words under a box being dragged: over a Team Leader box, over another box, or over nothing. */
+    function boxDropLabel(org, boxes, target, people) {
+        if (target === null || target === undefined) return 'Drop on a box to put it under it';
+        const box = boxes.find((b) => b.id === target);
+        if (!box) return 'Drop on a box to put it under it';
+        return org && leadOf(org, target) !== null ? joinLabel(org, boxes, target) : 'Drop to put under ' + dropName(box, people);
+    }
+
+    /**
+     * A person from "People not on the chart" dropped on a box: a vacant box (or one whose person left) is filled; on a
+     * Team Leader box a new member box is added with them; on any other box nothing. Answer {action, label}.
+     */
+    function personDrop(org, boxes, target, people) {
+        const box = boxes.find((b) => b.id === target);
+        const none = {action: null, label: 'Drop on a vacant box or a Team Leader'};
+        if (!box) return none;
+        const h = holderOf(box, people || {});
+        if (h === null || h.left) return {action: 'fill', label: 'Drop to put in ' + box.title};
+        if (org && leadOf(org, target) !== null) return {action: 'add', label: joinLabel(org, boxes, target)};
+        return none;
+    }
+
+    /** "People not on the chart": the people in no box whose name has the search, by name, with their avatar. */
+    function peopleRows(list, boxes, query) {
+        const placed = new Set(boxes.map((box) => String(box.user_id)));
+        const q = String(query || '').trim().toLowerCase();
+        return (list || []).filter((p) => !placed.has(String(p.id)) && (q === '' || p.name.toLowerCase().includes(q)))
+            .slice().sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
+            .map((p) => ({id: p.id, name: p.name, role: p.role === undefined ? null : p.role, initials: initials(p.name), color: avatarColor(p.id)}));
+    }
+
     const lib = {
+        NODE_H_HEAD: NODE_H + HEAD_H, HEAD_H, GAP_X, GAP_Y, TEAM_GAP, TEAM_PAD, TEAM_PAD_TOP, TEAM_FOOT, BUS_DROP, MAX_POSITION,
+        hiddenBoxes, hasHeader, chartPlaces, busPath, teamLabel, teamAreas, underCount, levelBadge, initials, AVATAR_COLORS, avatarColor,
+        zoomLabel, positionBody, TIDY_QUESTION, collapsedKey, readCollapsed, boxDropLabel, personDrop, peopleRows,
         TEAM_COLORS, DEFAULT_COMMISSION, leadOf, teamList, teamOf, teamColor, isLeaderBox, canMakeTeam, joinChoices, teamMembers, commissionLines, moveTeamNote,
         MAX_STAFF, BOX_PAGES, teamPagesLine, isUnconnected, childrenIds, underChoices, personChoices, personMoveHint, boxForm, saveBody, heldTeam,
         removeQuestion, deleteLineQuestion, leaderLabel, memberCount, roleNames, seeAllChanges, HISTORY_KINDS, historyUrl, historyChange, historyTime, lineMiddle,

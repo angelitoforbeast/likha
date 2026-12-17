@@ -39,7 +39,7 @@ test('413 layout: top-down, each box below its parent and centred over its child
     assert.equal(at.b.x + L.NODE_W / 2, (at.c.x + at.e.x + L.NODE_W) / 2, 'a parent is centred over its children');
 });
 
-test('413 layout: ~100 boxes, no two boxes overlap, and a wide team of leaves is stacked in one column', () => {
+test('413 layout: ~100 boxes, no two boxes overlap; spec 419b: leaves hang side by side in one row, never stacked', () => {
     const boxes = [b('top')];
     for (let m = 0; m < 4; m++) {
         boxes.push(b(`m${m}`, 'top'));
@@ -55,16 +55,11 @@ test('413 layout: ~100 boxes, no two boxes overlap, and a wide team of leaves is
     for (let i = 0; i < list.length; i++) {
         for (let j = i + 1; j < list.length; j++) assert.ok(!overlaps(list[i][1], list[j][1]), `${list[i][0]} overlaps ${list[j][0]}`);
     }
-    assert.equal(at.s000.x, at.s005.x, 'six leaves under one box stack in one column');
-    assert.ok(at.s005.y > at.s000.y);
-    assert.equal(at.s000.stacked, true);
-    assert.equal(at.t00.stacked, false);
-    const width = Math.max(...list.map(([, p]) => p.x)) + L.NODE_W;
-    assert.ok(width <= 12 * (L.NODE_W + 40 + 32), `the chart stays readable: ${width}px wide`);
-    // Three leaves stay side by side (stacking starts at four).
+    assert.equal(at.s000.y, at.s005.y, 'six leaves under one box: one row');
+    assert.ok(at.s005.x > at.s000.x);
+    assert.ok(Object.values(at).every((p) => !p.stacked), 'nothing is stacked (spec 419b)');
     const three = L.layoutChart([b('p'), b('x', 'p'), b('y', 'p'), b('z', 'p')]);
     assert.equal(three.x.y, three.z.y);
-    assert.equal(three.x.stacked, false);
 });
 
 test('413 layout: a box whose parent is gone sits at the top; a loop is drawn, not followed forever', () => {
@@ -177,17 +172,17 @@ test('413 opening view (as the bot 104): fit while box text stays 12 px or more 
     assert.equal(L.SMALLEST_BOX_TEXT, 14);
     assert.equal(L.READABLE_ZOOM, 12 / 14);
     assert.equal(L.FIT_MAX_ZOOM, 1);
-    assert.equal(L.NODE_W, 264, "the bot's box width");
+    assert.equal(L.NODE_W, 216, "spec 419b: the person card's width (the mockup's)");
     const P = (x, y) => ({x, y, stacked: false});
 
     // One box on a big canvas: fitted, never above 100%, centred.
     const one = L.openingView({a: P(0, 0)}, 1000, 700);
-    assert.deepEqual(one, {x: 1000 / 2 - (L.NODE_W / 2), y: 700 / 2 - (120 / 2), z: 1, fit: true});
+    assert.deepEqual(one, {x: 1000 / 2 - (L.NODE_W / 2), y: 700 / 2 - (L.NODE_H / 2), z: 1, fit: true});
 
     // Fits at READABLE_ZOOM or more: still a fit (the canvas less 15% on each side).
     const mid = L.openingView({a: P(226, 0), b: P(0, 200), c: P(452, 200)}, 900, 600);
     assert.equal(mid.fit, true);
-    assert.equal(mid.z, Math.min(1, 900 * 0.7 / (452 + L.NODE_W), 600 * 0.7 / 320));
+    assert.equal(mid.z, Math.min(1, 900 * 0.7 / (452 + L.NODE_W), 600 * 0.7 / (200 + L.NODE_H)));
     assert.ok(mid.z >= L.READABLE_ZOOM);
 
     // The bot's 20-box chart (about 2000 px wide), wide or on a phone: READABLE_ZOOM on the top box, centred across,
@@ -281,13 +276,15 @@ test('417 an answer from before 417 (no teams list, no Team Leader boxes) reads 
     assert.equal(L.isLeaderBox(null, 'a'), false);
 });
 
-test('417 Make team: a box with no level or the team level, in no team, with no team below', () => {
-    assert.equal(L.canMakeTeam(org417, chart417, 'c'), true);
+test('417 Make team (spec 419b: only a box of the team level), in no team, with no team below', () => {
+    const withC = {...org417, boxes: {...org417.boxes, c: {level: 'team-leader', team: null}}};
+    assert.equal(L.canMakeTeam(withC, chart417, 'c'), true);
+    assert.equal(L.canMakeTeam(org417, chart417, 'c'), false, 'spec 419b: no level is not the team level (even when its person\'s role is)');
     assert.equal(L.canMakeTeam(org417, chart417, 'a'), false, 'has a team');
     assert.equal(L.canMakeTeam(org417, chart417, 'a1'), false, 'in a team');
     assert.equal(L.canMakeTeam(org417, chart417, 'ceo'), false, 'another level');
-    const noLevel = {...org417, boxes: {...org417.boxes, ceo: {level: null, team: null}}};
-    assert.equal(L.canMakeTeam(noLevel, chart417, 'ceo'), false, 'a team below');
+    const teamLevelCeo = {...org417, boxes: {...org417.boxes, ceo: {level: 'team-leader', team: null}}};
+    assert.equal(L.canMakeTeam(teamLevelCeo, chart417, 'ceo'), false, 'a team below');
     assert.equal(L.canMakeTeam(null, chart417, 'c'), false);
 });
 
@@ -336,10 +333,11 @@ test('417-1 the layout gives a box of its own size its place and never stacks it
     const boxes = [t('m'), t('t1', 'm'), t('t2', 'm'), t('t3', 'm'), t('t4', 'm')];
     const sizes = {t1: {w: 300, h: 260}, t2: {w: 300, h: 300}, t3: {w: 300, h: 260}, t4: {w: 300, h: 260}};
     const places = L.layoutChart(boxes, sizes);
-    assert.deepEqual(['t1', 't2', 't3', 't4'].map((id) => places[id].y), [200, 200, 200, 200], 'side by side under the Manager');
-    assert.equal(places.t2.x - places.t1.x, 300 + 32);
+    const row = L.NODE_H + L.GAP_Y;
+    assert.deepEqual(['t1', 't2', 't3', 't4'].map((id) => places[id].y), [row, row, row, row], 'side by side under the Manager');
+    assert.equal(places.t2.x - places.t1.x, 300 + L.GAP_X);
     assert.deepEqual([places.t2.w, places.t2.h], [300, 300]);
-    assert.equal(L.layoutChart(boxes).t2.stacked, true, 'boxes still stack');
+    assert.equal(L.layoutChart(boxes).t2.stacked, undefined, 'spec 419b: boxes never stack');
 });
 
 // ---- Spec 419 (the bot's 108): the org chart made easy. The same cases as the bot's library. ----
@@ -397,16 +395,20 @@ test('419 the Person choices: the current person, people in no box, then people 
     assert.deepEqual(left, {current: '99', choices: [{value: '99', label: 'Left the company', name: 'Left the company', from: null}]});
 });
 
-test('419 Remove the box: what moves up, and what happens to its team', () => {
-    // CEO > (A > (A1 > A2), B > B1, C); team Glow on A and B (joined).
-    assert.deepEqual(L.removeQuestion(org417, chart417, 'a1'), {title: 'Remove the box A1?', text: 'The 1 box under it moves up under A.'});
-    assert.deepEqual(L.removeQuestion(org417, chart417, 'ceo'), {title: 'Remove the box CEO?', text: 'The 3 boxes under it become not connected.'});
-    assert.deepEqual(L.removeQuestion(org417, chart417, 'c'), {title: 'Remove the box C?', text: ''});
-    assert.equal(L.removeQuestion(org417, chart417, 'a').text, 'The 1 box under it moves up under CEO. The team Glow stays with the other Team Leader.');
+test('419 Remove the box (spec 419b: a box with a person can go): the contract\'s question', () => {
+    // CEO > (A > (A1 > A2), B > B1, C); team Glow on A and B (joined). A1 holds Mia.
+    const people = {21: 'Mia'};
+    const withMia = chart417.map((box) => (box.id === 'a1' ? {...box, user_id: 21} : box));
+    assert.deepEqual(L.removeQuestion(org417, withMia, 'a1', people),
+        {title: 'Remove the box?', text: 'Mia goes back to People not on the chart; the boxes under it move up to A.'});
+    assert.deepEqual(L.removeQuestion(org417, chart417, 'a1', people), {title: 'Remove the box?', text: 'The boxes under it move up to A.'});
+    assert.deepEqual(L.removeQuestion(org417, chart417, 'ceo', people), {title: 'Remove the box?', text: 'The boxes under it become not connected.'});
+    assert.deepEqual(L.removeQuestion(org417, chart417, 'c', people), {title: 'Remove the box?', text: ''});
+    const ria = [...chart417.filter((box) => box.id !== 'c'), {...t('c', 'ceo'), user_id: 24}];
+    assert.equal(L.removeQuestion(org417, ria, 'c', {24: 'Ria'}).text, 'Ria goes back to People not on the chart.');
+    assert.equal(L.removeQuestion(org417, chart417, 'a', people).text, 'The boxes under it move up to CEO. The team Glow stays with the other Team Leader.');
     const alone = {...org417, boxes: {...org417.boxes, b: {level: 'team-leader', team: null}}, teams: [{...org417.teams[0], leaders: ['a']}]};
-    assert.equal(L.removeQuestion(alone, chart417, 'a').text, 'The 1 box under it moves up under CEO. The team Glow is removed and its pages become unassigned.');
-    const two = [...chart417, t('a3', 'a')];
-    assert.equal(L.removeQuestion(alone, two, 'a').text, 'The 2 boxes under it move up under CEO. The team Glow is removed and its pages become unassigned.');
+    assert.equal(L.removeQuestion(alone, chart417, 'a', people).text, 'The boxes under it move up to CEO. The team Glow is removed and its pages become unassigned.');
 });
 
 test('419 Delete line: its question; the line bar sits at the middle of the line', () => {
@@ -442,4 +444,174 @@ test('419 the History: the filter in order, its address, the change and the time
     assert.equal(L.historyChange({before: 'Liza Tan', after: ''}), 'Liza Tan');
     assert.equal(L.historyChange({before: null, after: null}), null);
     assert.equal(L.historyTime('2026-12-17T01:40:00+00:00', 'Asia/Manila'), 'Dec 17, 2026, 9:40 AM');
+});
+
+// ---- Spec 419b (the bot's 108b): the networking look, free placement, the people panel. ----
+// CEO > (M1 > TL (Team 1) > S1..S4, M2 > TL0 (team level, no team yet)), as the owner's mockup.
+const o = (id, parent_id = null, user_id = null, title = id.toUpperCase()) => ({id, parent_id, user_id, title});
+const chart419b = [o('ceo', null, 1, 'Chief Executive Officer'), o('m1', 'ceo', null, 'Manager 1'), o('m2', 'ceo', null, 'Manager 2'),
+    o('tl', 'm1', 2, 'Marketing - OIC'), o('s1', 'tl', 3, 'Marketing Staff 1'), o('s2', 'tl', 4, 'Marketing Staff 2'), o('s3', 'tl', 5, 'Marketing Staff 3'),
+    o('s4', 'tl', 6, 'Marketing Staff 4'), o('tl0', 'm2', null, 'Team Leader')];
+const people419b = {1: 'Angelito Forbes', 2: 'Vanessa Lopez', 3: 'Xander Quinitio', 4: 'Rey Claveria', 5: 'Franz Villanueva', 6: 'Francis Avila', 7: 'Kristine Bautista'};
+const org419b = {
+    levels: [{id: 'ceo', name: 'CEO'}, {id: 'manager', name: 'Manager'}, {id: 'team-leader', name: 'Team Leader'}, {id: 'staff', name: 'Marketing Staff'}],
+    team_level: 'team-leader',
+    roles: {},
+    boxes: {
+        ceo: {level: 'ceo', team: null}, m1: {level: 'manager', team: null}, m2: {level: 'manager', team: null},
+        tl: {level: 'team-leader', team: {name: 'Team 1', pages: 'all'}}, tl0: {level: 'team-leader', team: null},
+        s1: {level: 'staff', team: null}, s2: {level: 'staff', team: null}, s3: {level: 'staff', team: null}, s4: {level: 'staff', team: null},
+    },
+    teams: [{box_id: 'tl', name: 'Team 1', leaders: ['tl'], commission: null}],
+    leader_boxes: ['tl', 'tl0'],
+    layout: {},
+};
+const rectsOverlap = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+
+test('419b team members hang as ONE horizontal row under the Team Leader, inside the tinted team area', () => {
+    const at = L.chartPlaces(org419b, chart419b);
+    const staff = ['s1', 's2', 's3', 's4'];
+    assert.deepEqual(new Set(staff.map((id) => at[id].y)).size, 1, 'one row');
+    staff.slice(1).forEach((id, i) => assert.equal(at[id].x, at[staff[i]].x + L.NODE_W + L.GAP_X, 'side by side, in chart order'));
+    assert.ok(Object.values(at).every((p) => !p.stacked), 'no vertical side stack');
+    assert.equal(at.tl.h, L.NODE_H + L.HEAD_H, 'a Team Leader card has the team header');
+    assert.equal(at.tl0.h, L.NODE_H + L.HEAD_H, 'a team-level box with no team: "No team yet" header');
+    assert.equal(at.m1.h, L.NODE_H);
+    assert.equal(at.tl.x + L.NODE_W / 2, (at.s1.x + at.s4.x + L.NODE_W) / 2, 'the leader is centred over its members');
+    assert.equal(at.s1.y, at.tl.y + at.tl.h + L.GAP_Y + L.TEAM_GAP);
+    assert.equal(at.tl.y, at.tl0.y, 'siblings of a row share their top');
+
+    const areas = L.teamAreas(org419b, chart419b, at);
+    assert.equal(areas.length, 1);
+    const area = areas[0];
+    assert.equal(area.lead, 'tl');
+    assert.equal(area.label, 'Team 1 \u00b7 4 of 6 staff');
+    assert.equal(area.full, false);
+    assert.deepEqual(area.color, L.TEAM_COLORS[0]);
+    for (const id of staff) assert.ok(at[id].x >= area.x && at[id].x + at[id].w <= area.x + area.w && at[id].y >= area.y && at[id].y + at[id].h <= area.y + area.h, id + ' inside');
+    assert.ok(area.y > at.tl.y + at.tl.h, 'the leader card sits above the area');
+    const boxes = Object.entries(at);
+    for (const [id, p] of boxes) if (!staff.includes(id)) assert.ok(!rectsOverlap(p, area), id + ' is outside the team area');
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert.ok(!rectsOverlap(boxes[i][1], boxes[j][1]), boxes[i][0] + ' / ' + boxes[j][0]);
+
+    // A team with no staff yet: an empty area under its leader (for "+ Add member").
+    const empty = L.teamAreas(org419b, chart419b.filter((box) => !staff.includes(box.id)), L.chartPlaces(org419b, chart419b.filter((box) => !staff.includes(box.id))));
+    assert.equal(empty[0].label, 'Team 1 \u00b7 0 of 6 staff');
+    assert.ok(empty[0].w >= L.NODE_W);
+    // Six staff: full ("+ Add member" hides).
+    const six = [...chart419b, o('s5', 'tl'), o('s6', 's1')];
+    assert.equal(L.teamAreas(org419b, six, L.chartPlaces(org419b, six))[0].full, true);
+    assert.equal(L.teamLabel('Glow', 1), 'Glow \u00b7 1 of 6 staff');
+});
+
+test('419b two Team Leaders: side by side at the top of the team, both leaders\' members in the one row below', () => {
+    const two = [...chart419b, o('tl2', 'm1', 7, 'Marketing - OIC'), o('s5', 'tl2')];
+    const org = {...org419b, boxes: {...org419b.boxes, tl2: {level: 'team-leader', team: {name: 'Team 1', pages: 'all', with: 'tl'}}, s5: {level: 'staff', team: null}},
+        teams: [{box_id: 'tl', name: 'Team 1', leaders: ['tl', 'tl2'], commission: null}], leader_boxes: ['tl', 'tl0', 'tl2']};
+    const at = L.chartPlaces(org, two);
+    assert.equal(at.tl2.y, at.tl.y);
+    assert.equal(at.tl2.x, at.tl.x + L.NODE_W + L.GAP_X, 'right beside the first leader');
+    assert.deepEqual(new Set(['s1', 's2', 's3', 's4', 's5'].map((id) => at[id].y)).size, 1);
+    assert.ok(at.s5.x > at.s4.x, "the second leader's staff after the first's");
+    const area = L.teamAreas(org, two, at)[0];
+    assert.equal(area.label, 'Team 1 \u00b7 5 of 6 staff');
+    assert.ok(at.s5.x + at.s5.w <= area.x + area.w);
+    // A joined box above or below the first leader is never drawn beside it (no loop).
+    const below = [...chart419b, o('tl3', 's1')];
+    const orgBelow = {...org, boxes: {...org.boxes, tl3: {level: 'team-leader', team: {name: 'Team 1', pages: 'all', with: 'tl'}}}, teams: [{box_id: 'tl', name: 'Team 1', leaders: ['tl', 'tl3'], commission: null}]};
+    assert.ok(L.chartPlaces(orgBelow, below).tl3.y > L.chartPlaces(orgBelow, below).s1.y);
+});
+
+test('419b bus lines: down from the parent\'s "+", across, down into each child\'s top; siblings share the bus', () => {
+    assert.equal(L.busPath(100, 100, 300, 200), 'M100,100 V' + (200 - L.BUS_DROP) + ' H300 V200');
+    assert.equal(L.busPath(100, 100, 100, 200), 'M100,100 V200', 'straight down');
+    assert.equal(L.busPath(100, 100, 300, 110), 'M100,100 V105 H300 V110', 'a child close below: the middle');
+    const at = L.chartPlaces(org419b, chart419b);
+    const bus = (id) => L.busPath(at.tl.x + at.tl.w / 2, at.tl.y + at.tl.h, at[id].x + at[id].w / 2, at[id].y).split(' ')[1];
+    assert.equal(bus('s1'), bus('s4'), 'one bus for a row');
+});
+
+test('419b free placement: a saved place wins over the automatic layout; Tidy up is no saved places', () => {
+    const auto = L.chartPlaces(org419b, chart419b);
+    const moved = L.chartPlaces({...org419b, layout: {s2: {x: 900, y: -50}, gone: {x: 1, y: 1}}}, chart419b);
+    assert.deepEqual([moved.s2.x, moved.s2.y, moved.s2.free], [900, -50, true]);
+    assert.deepEqual([moved.s2.auto.x, moved.s2.auto.y], [auto.s2.x, auto.s2.y], 'where Tidy up puts it back');
+    for (const id of ['ceo', 'm1', 'tl', 's1', 's3']) assert.deepEqual([moved[id].x, moved[id].y, !!moved[id].free], [auto[id].x, auto[id].y, false], id + ' stays');
+    assert.equal(moved.gone, undefined);
+    assert.deepEqual(L.positionBody('s2', 12.6, -3.2), {positions: {s2: {x: 13, y: -3}}});
+    assert.deepEqual(L.positionBody('s2', 250000, -250000), {positions: {s2: {x: 100000, y: -100000}}});
+    assert.equal(L.TIDY_QUESTION.title, 'Tidy up?');
+    assert.equal(L.TIDY_QUESTION.text, 'Every box goes back to the automatic layout.');
+    assert.deepEqual(L.chartPlaces({...org419b, layout: undefined}, chart419b), auto, 'an answer from before 419b');
+});
+
+test('419b collapse a branch: the boxes under it are not drawn; "N under" still counts them; remembered per user', () => {
+    const at = L.chartPlaces(org419b, chart419b, new Set(['m1']));
+    assert.ok(at.m1);
+    for (const id of ['tl', 's1', 's4']) assert.equal(at[id], undefined, id + ' hidden');
+    assert.deepEqual([...L.hiddenBoxes(chart419b, ['m1'])].sort(), ['s1', 's2', 's3', 's4', 'tl']);
+    assert.equal(L.teamAreas(org419b, chart419b, at).length, 0, 'no team area while its leader is hidden');
+    assert.equal(L.teamAreas(org419b, chart419b, L.chartPlaces(org419b, chart419b, ['tl'])).length, 0, 'nor while its members are folded');
+    assert.equal(L.underCount(chart419b, 'm1'), 5);
+    assert.equal(L.underCount(chart419b, 'ceo'), 8);
+    assert.equal(L.underCount(chart419b, 's1'), 0);
+    assert.equal(L.collapsedKey(7), 'org-chart-collapsed:7');
+    assert.deepEqual(L.readCollapsed('["m1","x"]', chart419b), ['m1'], 'only boxes still in the chart');
+    assert.deepEqual(L.readCollapsed('not json', chart419b), []);
+});
+
+test('419b the person card: initials on a colour per person, level badge "L<n>"', () => {
+    assert.equal(L.initials('Angelito Forbes'), 'AF');
+    assert.equal(L.initials('  mylene  de la garcia '), 'MG');
+    assert.equal(L.initials('Kris'), 'K');
+    assert.equal(L.initials(''), '?');
+    assert.equal(L.avatarColor(12), L.avatarColor(12), 'stable');
+    assert.ok(L.AVATAR_COLORS.includes(L.avatarColor(12)));
+    assert.notEqual(L.avatarColor(1), L.avatarColor(2));
+    assert.equal(L.levelBadge(org419b, 'm1'), 'L2');
+    assert.equal(L.levelBadge(org419b, 's1'), 'L4');
+    assert.equal(L.levelBadge(org419b, 'nope'), null);
+    assert.equal(L.zoomLabel(0.9), '90%');
+    assert.equal(L.zoomLabel(0.564), '56%');
+});
+
+test('419b Make team shows only on a team-level box with no team, not inside a team (the live "Marketing Staff" bug)', () => {
+    assert.equal(L.canMakeTeam(org419b, chart419b, 'tl0'), true);
+    assert.equal(L.canMakeTeam(org419b, chart419b, 'tl'), false, 'leads a team');
+    assert.equal(L.canMakeTeam(org419b, chart419b, 's1'), false, 'a staff box');
+    // The live case: a box under a Team Leader with no level (made before 419b) whose person's role is on the team level.
+    const live = {...org419b, boxes: {...org419b.boxes, s1: {level: null, team: null}}, leader_boxes: ['tl', 'tl0', 's1']};
+    assert.equal(L.canMakeTeam(live, chart419b, 's1'), false);
+    // Even a box set to the team level is not offered inside a team.
+    const inside = {...org419b, boxes: {...org419b.boxes, s1: {level: 'team-leader', team: null}}};
+    assert.equal(L.canMakeTeam(inside, chart419b, 's1'), false);
+    assert.equal(L.canMakeTeam(org419b, chart419b, 'm1'), false, 'a manager');
+    // Join an existing team is offered beside Make team (Team 1 for TL0).
+    assert.deepEqual(L.joinChoices(org419b, chart419b, 'tl0').map((c) => c.box_id), ['tl']);
+});
+
+test('419b dragging: what a drop does, in words', () => {
+    // A box dragged over another box.
+    assert.equal(L.boxDropLabel(org419b, chart419b, 'm2', people419b), 'Drop to put under Manager 2');
+    assert.equal(L.boxDropLabel(org419b, chart419b, 'ceo', people419b), 'Drop to put under Angelito Forbes');
+    assert.equal(L.boxDropLabel(org419b, chart419b, 'tl', people419b), 'Drop to add to Team 1 (member 5 of 6)');
+    assert.equal(L.boxDropLabel(org419b, chart419b, null, people419b), 'Drop on a box to put it under it');
+    // A person from the side panel: a vacant box is filled; on a Team Leader, a new member box; else nothing.
+    assert.deepEqual(L.personDrop(org419b, chart419b, 'm2', people419b), {action: 'fill', label: 'Drop to put in Manager 2'});
+    assert.deepEqual(L.personDrop(org419b, chart419b, 'tl', people419b), {action: 'add', label: 'Drop to add to Team 1 (member 5 of 6)'});
+    assert.deepEqual(L.personDrop(org419b, chart419b, 's1', people419b), {action: null, label: 'Drop on a vacant box or a Team Leader'});
+    const six = [...chart419b, o('s5', 'tl'), o('s6', 'tl', 9)];
+    assert.deepEqual(L.personDrop(org419b, six, 'tl', people419b), {action: 'add', label: 'Team 1 has 6 of 6 staff'});
+    // A box whose person left: vacant.
+    const left = chart419b.map((box) => (box.id === 's1' ? {...box, user_id: 99} : box));
+    assert.equal(L.personDrop(org419b, left, 's1', people419b).action, 'fill');
+});
+
+test('419b People not on the chart: in no box, by name, searched', () => {
+    const list = [{id: 7, name: 'Kristine Bautista', role: 'Marketing Staff 1'}, {id: 8, name: 'Paolo Mendoza', role: 'Order Checker'},
+        {id: 3, name: 'Xander Quinitio', role: 'Marketing Staff 1'}, {id: 9, name: 'carlo Ramirez', role: null}];
+    assert.deepEqual(L.peopleRows(list, chart419b, '').map((p) => p.id), [9, 7, 8], 'in no box, by name');
+    assert.deepEqual(L.peopleRows(list, chart419b, '  KRIS ').map((p) => p.id), [7]);
+    assert.deepEqual(L.peopleRows(list, chart419b, 'zzz'), []);
+    assert.deepEqual(L.peopleRows(list, chart419b, '')[1], {id: 7, name: 'Kristine Bautista', role: 'Marketing Staff 1', initials: 'KB', color: L.avatarColor(7)});
 });

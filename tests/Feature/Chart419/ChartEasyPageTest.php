@@ -62,30 +62,33 @@ final class ChartEasyPageTest extends Org389TestCase
         $code = $this->script($html);
 
         // The toolbar, in the bot's order.
-        $order = array_map(fn (string $id) => strpos($html, 'id="' . $id . '"'), ['oc-add', 'oc-levels-open', 'oc-history-open', 'oc-zoom-in', 'oc-zoom-out', 'oc-fit']);
+        // Spec 419b (the owner's mockup): zoom out, the zoom, zoom in; then Fit to screen, Tidy up, People not on the chart.
+        $order = array_map(fn (string $id) => strpos($html, 'id="' . $id . '"'), ['oc-add', 'oc-levels-open', 'oc-history-open', 'oc-zoom-out', 'oc-zoom-in', 'oc-fit', 'oc-tidy', 'oc-people-open']);
         $this->assertNotContains(false, $order);
         $sorted = $order;
         sort($sorted);
-        $this->assertSame($sorted, $order, 'Add a box, Levels and roles, History, Zoom in, Zoom out, Fit to screen');
-        foreach (['Add a box', 'Levels and roles', 'History', 'Zoom in', 'Zoom out', 'Fit to screen', 'Delete line', 'data-line-bar'] as $text) {
+        $this->assertSame($sorted, $order, 'Add a box, Levels and roles, History, Zoom out, Zoom in, Fit to screen, Tidy up, People not on the chart');
+        foreach (['Add a box', 'Levels and roles', 'History', 'Zoom in', 'Zoom out', 'Fit to screen', 'Tidy up', 'People not on the chart', 'Delete line', 'data-line-bar'] as $text) {
             $this->assertStringContainsString($text, $html, $text);
         }
-        $this->assertStringContainsString("Boxes from the top down. Drag from a box's bottom dot to another box to put it under; click a line to delete it; click a box to change it.", $html);
+        $this->assertStringContainsString('Drag a box anywhere and it stays there. Drop it on another box to put it under it. Click a box to change it.', $html);
 
         // The texts of the panels and the questions, as the bot's (contract 419).
         foreach (["button('primary', 'Save',", "button('secondary', 'Cancel',", "'Discard your changes?', 'You changed this box and did not save.'", "'Discard', 'danger', 'Keep editing'",
-            "Or drag from a box's bottom dot to this box.", "'Not connected'", "'Take the person out first.'", "'This box can lead a team. Members are the boxes under it (up to 6).'",
+            "Or drag from a box's bottom dot to this box.", "'Not connected'", "'This box can lead a team. Members are the boxes under it (up to 6).'",
             "'Join an existing team'", "'Team Leader: ' + leader", "Team members are the boxes under the Team Leader's box. Add boxes under it to add members (up to 6).",
             "'The boxes stay. Its pages are in no team until another team takes them.'", "'Members: '", "'Save team'", "'Join team'", "'Sees all pages'",
             "Sees all pages: with Page access follows the org chart on, people with this role see every page's data. Without it they see only their team's pages. It never opens screens.",
             "section('Roles', roleParts)", "'Save roles'", "see_all: L.seeAllChanges(seeRows, ticked)", "'No changes yet.'", "'Show changes'", "L.historyUrl(filter.value)",
             "if (r.status === 403) $('oc-history-open').hidden = true;", "{parent_id: null}", "Object.assign({save: true}, L.saveBody(read(), now, org !== null))",
-            'Its old line up is replaced.', 'L.removeQuestion(org, boxes(), id)', 'L.deleteLineQuestion('] as $text) {
+            'Its old line up is replaced.', 'L.removeQuestion(org, boxes(), id, people)', 'L.deleteLineQuestion('] as $text) {
             $this->assertStringContainsString($text, $code, $text);
         }
         // No per-field buttons, no roster form (spec 417 amendment 1 undone), no team card.
         foreach (["'Rename'", "'Move under'", "'Set level'", "'Fill'", "'Move person'", "'Empty the box'", 'Marketing OICs', 'No second OIC', 'Facebook Pages assigned to',
-            'oc-teamcard', 'L.teamCard', 'L.canvasBoxes', 'release: true', "'Roles and levels'"] as $gone) {
+            'oc-teamcard', 'L.teamCard', 'L.canvasBoxes', 'release: true', "'Roles and levels'",
+            // Spec 419b: a box with a person can be removed; "Not in a box" became the People not on the chart panel.
+            'Take the person out first.', 'Not in a box'] as $gone) {
             $this->assertStringNotContainsString($gone, $html, $gone);
         }
 
