@@ -383,11 +383,11 @@
       + '<label class="block text-[13px] font-medium text-gray-700">Used for<select data-cused class="mt-1 w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm"><option value="both">Both</option><option value="orders">Orders pages</option><option value="appointments">Appointments pages</option></select></label>'
       + '<p data-cnote class="text-xs text-gray-500">The page editor shows the column on pages of that type. Used for is your company\'s own choice.</p></div>'
       + '<div class="flex items-center gap-2 border-t border-gray-200 px-5 py-3"><button type="button" data-close class="' + U.btn.ghost + ' ml-auto">Cancel</button>'
-      + '<button type="button" data-cchange hidden class="' + U.btn.ghost + '">Change Used for</button>'
+      + '<button type="button" data-cchange hidden class="' + U.btn.primary + '">Change Used for</button>'
       + '<button type="button" data-cadd class="' + U.btn.primary + '">' + ic(D.plus) + 'Add column</button></div>', {width: 'max-w-[440px]'});
-    var nameEl = d.box.querySelector('[data-cname]'), note = d.box.querySelector('[data-cnote]'), change = d.box.querySelector('[data-cchange]');
+    var nameEl = d.box.querySelector('[data-cname]'), note = d.box.querySelector('[data-cnote]'), change = d.box.querySelector('[data-cchange]'), add = d.box.querySelector('[data-cadd]');
     nameEl.focus();
-    nameEl.addEventListener('input', function () { change.hidden = true; });
+    nameEl.addEventListener('input', function () { change.hidden = true; add.hidden = false; });
     d.box.querySelector('[data-cadd]').addEventListener('click', function () {
       var name = nameEl.value.trim(), used = d.box.querySelector('[data-cused]').value;
       if (!name) { nameEl.focus(); return; }
@@ -399,6 +399,7 @@
           note.textContent = '"' + (r.data.label || name) + '" is already a column, used for ' + USED[r.data.used_for || 'both'] + '. Nothing was changed.'
             + (canSetUp() ? ' To make it ' + USED[used] + ', press Change Used for.' : ' Only the CEO or Owner can change what it is used for.');
           change.hidden = !canSetUp() || r.data.used_for === used;
+          add.hidden = !change.hidden;
           return;
         }
         d.close();
