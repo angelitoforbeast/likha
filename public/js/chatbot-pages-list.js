@@ -14,7 +14,7 @@
   var PER = 50;
   // Spec 421b: the whole window wide; Bot type after Bot; flow and product wrap to two lines instead of being cut.
   // The minimums fit a 1440 window with the bot's sidebar (about 1100 px); Open / Copy / More show over the row's end.
-  var COLS = 'grid grid-cols-[32px_minmax(170px,1.5fr)_64px_minmax(104px,0.6fr)_minmax(88px,0.7fr)_minmax(120px,1.3fr)_minmax(124px,1fr)_minmax(130px,1.3fr)_minmax(72px,0.5fr)_minmax(104px,0.8fr)_24px] items-center gap-x-3';
+  var COLS = 'grid grid-cols-[32px_minmax(140px,1.5fr)_64px_minmax(92px,0.6fr)_minmax(76px,0.7fr)_minmax(104px,1.3fr)_minmax(124px,1fr)_minmax(140px,1.3fr)_minmax(68px,0.5fr)_minmax(96px,0.8fr)_24px] items-center gap-x-3';
 
   // st.f: the column filters (spec 421b amendment 1 B), applied by the site; in the address as f_<name>=….
   var st = {data: null, q: '', filter: 'all', level: '', sort: 'active', page: 1, selected: new Set(), error: '', f: U.filterRead(location.search)};
@@ -164,7 +164,7 @@
   var statusLabel = function (v) { return STATUS[v] || (v.charAt(0).toUpperCase() + v.slice(1)); };
   // Spec 424: the page's type, Orders or Appointments.
   var typeLabel = function (v) { return ((st.data && st.data.page_types) || {orders: 'Orders', appointments: 'Appointments'})[v] || v; };
-  var typePill = function (v) { return '<span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-medium whitespace-nowrap ' + (v === 'appointments' ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-200' : 'bg-gray-100 text-gray-700 ring-1 ring-gray-200') + '">' + esc(typeLabel(v || 'orders')) + '</span>'; };
+  var typePill = function (v) { return '<span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[12px] font-medium whitespace-nowrap ' + (v === 'appointments' ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-200' : 'bg-gray-100 text-gray-700 ring-1 ring-gray-200') + '">' + esc(typeLabel(v || 'orders')) + '</span>'; };
   var colOn = function (col) { return col === 'today' ? ('today_min' in st.f || 'today_max' in st.f) : col === 'edited' ? ('by' in st.f || 'since' in st.f) : col in st.f; };
   function colf(col, label) {
     return '<button type="button" data-colf="' + col + '" aria-haspopup="dialog" aria-label="Filter ' + esc(label) + '" title="Filter ' + esc(label) + '" class="ml-1 w-6 h-6 grid place-items-center rounded-md hover:bg-gray-200/70 ' + (colOn(col) ? 'text-blue-700 bg-blue-100' : 'text-gray-400') + '">' + FUNNEL + '</button>';
