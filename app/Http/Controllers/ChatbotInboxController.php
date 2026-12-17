@@ -78,8 +78,11 @@ class ChatbotInboxController extends Controller
         return ctype_digit($pageId) ? (BotcakeChat::pageMap()[$pageId] ?? null) : null;
     }
 
-    /** @return array{0: string, 1: string, 2: string} [page_id, page, psid] o 422 */
-    private function target(Request $request, bool $needPsid = true): array
+    /**
+     * @param bool $list the call reads a list of the page (conversations, field keys): the Team filter narrows it
+     * @return array{0: string, 1: string, 2: string} [page_id, page, psid] o 422
+     */
+    private function target(Request $request, bool $needPsid = true, bool $list = false): array
     {
         $pageId = $this->str($request, 'page_id', 30);
         $psid = $this->str($request, 'psid', 30);
@@ -88,8 +91,11 @@ class ChatbotInboxController extends Controller
         Company::ensurePage($page); // spec 368b: another company's page is not found
         // Spec 419: with the company's "Page access follows the org chart" switch on, a page outside the team is not found
         // either (reads, sends, pauses, sequences); switch off, CEO/Owner: every page, as before. Spec 419 amendment 2:
-        // and a page outside the teams picked in the Team filter (only narrows).
-        if (!TeamScope::has(TeamScope::picked(TeamScope::byChart()), $page)) abort(404);
+        // the lists of a page outside the teams picked in the Team filter too (only narrows). Spec 419-5: the filter
+        // never decides a permission, so the checks on one conversation (thread, panel, send, pause, sequence) follow the
+        // org chart only.
+        $pages = TeamScope::byChart();
+        if (!TeamScope::has($list ? TeamScope::picked($pages) : $pages, $page)) abort(404);
 
         return [$pageId, $page, $psid];
     }
@@ -116,8 +122,8 @@ class ChatbotInboxController extends Controller
     public function conversations(Request $request)
     {
         $this->checkAccess();
-        [$pageId] = $this->target($request, false);
-        $window = array_key_exists($this->str($request, 'window', 5), Inbox::WINDOWS) ? $this->str($request, 'window', 5) : '7d';
+        [$pageId] = $this->target($request, false, true);
+        $window =array_key_exists($this->str($request, 'window', 5), Inbox::WINDOWS) ? $this->str($request, 'window', 5) : '7d';
         $tab = in_array($this->str($request, 'tab', 10), ['bot', 'human'], true) ? $this->str($request, 'tab', 10) : '';
 
         $status = in_array($this->str($request, 'status', 10), Inbox::STATUSES, true) ? $this->str($request, 'status', 10) : '';
@@ -163,8 +169,8 @@ class ChatbotInboxController extends Controller
     public function fieldKeys(Request $request)
     {
         $this->checkAccess();
-        [$pageId] = $this->target($request, false);
-        $keys = Cache::remember('chatbot.inbox.field-keys.' . $pageId, 60, fn () => DB::table('chatbot_customer_values')->where('page_id', (int) $pageId)
+        [$pageId] = $this->target($request, false, true);
+        $keys =Cache::remember('chatbot.inbox.field-keys.' . $pageId, 60, fn () => DB::table('chatbot_customer_values')->where('page_id', (int) $pageId)
             ->distinct()->limit(400)->pluck('key')->filter(fn ($k) => !str_starts_with((string) $k, '__'))->sort()->values()->all());
 
         return response()->json(['keys' => array_map(fn ($k) => ['key' => $k, 'label' => mb_strtoupper($k)], $keys)]);
