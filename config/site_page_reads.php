@@ -38,4 +38,6 @@ return [
     'hold' => Pages\Shipping\HoldRead::class,
     'hold-download' => Pages\Shipping\HoldDownloadRead::class,
     'supply' => Pages\Shipping\SupplyRead::class,
+    // Spec 423: Supply Finance (Transactions), view only; access by SupplyAccess (PageReadAccess).
+    'finance-supply' => Pages\FinanceSupplyRead::class,
 ];

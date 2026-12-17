@@ -43,7 +43,9 @@ class TransactionsListTest extends SupplyFinanceTestCase
 
         $html = $this->actingAs($this->ceo())->get('/finance/supply')->assertOk()->getContent();
 
-        $this->assertStringContainsString('+₱222.00', $html);
+        // Spec 423: a line's total carries no "+" (the rows are order lines); a payment still shows −₱.
+        $this->assertStringContainsString('₱222.00', $html);
+        $this->assertStringNotContainsString('+₱222.00', $html);
         $this->assertStringContainsString('−₱333.00', $html);
         $this->assertStringContainsString('₱111.00', $html);
         $this->assertStringNotContainsString('+₱111.00', $html);

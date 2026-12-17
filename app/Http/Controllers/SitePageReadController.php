@@ -8,6 +8,7 @@ use App\Services\SiteIdentity\People;
 use App\Services\SiteRead\SiteReadResponse;
 use App\Services\SiteReads\Pages\PageExport;
 use App\Services\SiteReads\Pages\PageRead;
+use App\Services\SiteReads\Pages\PageReadAccess;
 use App\Services\SiteReads\Pages\PageReadLimits;
 use App\Services\SiteReads\Pages\PageReadRefused;
 use App\Services\SiteReads\Pages\ReadBudget;
@@ -29,7 +30,8 @@ use Throwable;
  * - the actor is listed as an exact pair (a "*" actor reads only with a Page list, which a page read has none of: 403);
  * - `site_user` is given (digits, else 422 `filters`) and is an active person of the read's company (else 403 `actor`);
  * - every other parameter is one the read names in rules() and passes them (else 422 `filters`);
- * - their role's site menu shows the page (NavAccess::allows on navPath(), else 403 `actor`);
+ * - their role's site menu shows the page (NavAccess::allows on navPath(), else 403 `actor`); a read that implements
+ *   PageReadAccess (spec 423) answers this with its own rule instead;
  * - their team pages (spec 389, TeamPages): none left is 403 `actor`; a list narrows the read (`_team_pages`).
  * Then the read, in one time budget (ReadBudget; too_slow) with its caps (too_large, or the table's rows cut with
  * `meta.capped`), answered as {"key","built_at","data","meta":{"rows","capped"}} (no-store, at most 1 MiB).
@@ -52,7 +54,9 @@ class SitePageReadController extends Controller
         /** @var PageRead $read */
         $read = app($class);
         if ($read->key() !== $key) return SiteReadResponse::error('not_found');
-        [$refused, $p, $user] = self::person($ctx, $read->rules(), $read->navPath(), 'page');
+        // Spec 423: a read with its own access rule (PageReadAccess) replaces the role-menu check with it.
+        $allows = $read instanceof PageReadAccess ? fn (User $u, string $role) => $read->allowsPerson($u, $role) : null;
+        [$refused, $p, $user] = self::person($ctx, $read->rules(), $read->navPath(), 'page', $allows);
         if ($refused !== null) return $refused;
 
         $maxRows = $read instanceof PageReadLimits ? $read->maxRows() : self::MAX_ROWS;
@@ -119,11 +123,12 @@ class SitePageReadController extends Controller
     /**
      * The checks before a read or an export, in order: an exact actor pair, `site_user` (digits) and only the rules'
      * parameters (empty = left out), valid; an active person of this company whose role's menu shows $navPath and whose
-     * team has pages. [refusal or null, the parameters with `_team_pages`, the person].
+     * team has pages. [refusal or null, the parameters with `_team_pages`, the person]. $allows (spec 423,
+     * PageReadAccess): the read's own rule in place of the role menu.
      *
      * @return array{0: ?Response, 1: array<string, mixed>, 2: ?User}
      */
-    private static function person(array $ctx, array $rules, string $navPath, string $route): array
+    private static function person(array $ctx, array $rules, string $navPath, string $route, ?\Closure $allows = null): array
     {
         $p = $ctx['params'];
         if ($ctx['scope'] !== SiteReadGuard::SCOPE_SITE) return [SiteReadResponse::error('actor'), [], null];
@@ -144,7 +149,7 @@ class SitePageReadController extends Controller
             $user = User::find((int) $raw);
             if ($user === null) return [SiteReadResponse::error('actor'), [], null];
             $role = preg_replace('/\s+/u', ' ', trim((string) ($person['profile']?->role ?? $user->role ?? '')));
-            if (!NavAccess::allows($role, $navPath)) return [SiteReadResponse::error('actor'), [], null];
+            if (!($allows !== null ? $allows($user, $role) : NavAccess::allows($role, $navPath))) return [SiteReadResponse::error('actor'), [], null];
             $team = TeamPages::visibleTo((int) $raw, $co);
             if ($team === []) return [SiteReadResponse::error('actor'), [], null];
         } catch (Throwable $e) {

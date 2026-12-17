@@ -388,6 +388,12 @@
         {{ $slot }}
       </div>
 
+    @elseif (request()->routeIs('finance.supply.index', 'finance.supply.show'))
+      {{-- Spec 423: the Supply Finance sheet uses the whole width (the other Supply Finance tabs keep the usual one). --}}
+      <div data-wide-page class="w-full px-4 py-6 sm:px-6 lg:px-8">
+        {{ $slot }}
+      </div>
+
     @else
       <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         {{ $slot }}
