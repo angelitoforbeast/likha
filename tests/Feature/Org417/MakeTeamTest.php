@@ -149,7 +149,10 @@ class MakeTeamTest extends Org411TestCase
         $this->team($ceo, $a, ['join' => $b])->assertOk();
         $this->w($ceo, 'PATCH', "chart/boxes/{$sa}", ['parent_id' => null])->assertOk();
         $this->w($ceo, 'PATCH', "chart/boxes/{$a}", ['user_id' => null])->assertOk();
-        $this->assertSame(OrgChart::TEAM_FIRST, $this->refusal($this->w($ceo, 'DELETE', "chart/boxes/{$a}", []), 422, 'chart_refused')['message']);
+        // Spec 419: a box with a team can go: a shared team goes on with the other Team Leader box.
+        $this->w($ceo, 'DELETE', "chart/boxes/{$a}", [])->assertOk();
+        $this->assertSame('Glow', $this->stored()['org']['boxes'][$b]['team']['name']);
+        $this->assertArrayNotHasKey($a, $this->stored()['org']['boxes']);
     }
 
     public function test_S_417_4_existing_teams_read_the_same_without_a_data_move(): void

@@ -280,7 +280,7 @@ class OrgChartCanvasTest extends Org411TestCase
         $this->bothRefuse($admin, 'PATCH', "boxes/{$a}", ['team' => ['name' => 'A', 'pages' => ['alpha fb']]], 403, 'forbidden');
         // The chart's own sentences.
         $this->bothRefuse($ceo, 'PATCH', "boxes/{$m}", ['parent_id' => $a], 422, 'chart_refused', OrgChart::CYCLE);
-        $this->bothRefuse($ceo, 'DELETE', "boxes/{$m}", [], 422, 'chart_refused', OrgChart::HAS_CHILDREN);
+        $this->bothRefuse($ceo, 'DELETE', "boxes/{$m}", [], 422, 'chart_refused', 'Take Mona Manager out of this box first.');
         $this->bothRefuse($ceo, 'PATCH', "boxes/{$a}", ['team' => ['name' => 'A', 'pages' => ['not a page of ours']]], 422, 'chart_refused', OrgChart::UNKNOWN_PAGE);
         $this->bothRefuse($ceo, 'PATCH', "boxes/{$a}", ['title' => str_repeat('x', 81)], 422, 'chart_refused', OrgChart::TITLE);
         $this->bothRefuse($ceo, 'PUT', 'levels', ['levels' => [['id' => 'ceo', 'name' => 'CEO']]], 422, 'chart_refused', OrgChart::LEVELS_COUNT);

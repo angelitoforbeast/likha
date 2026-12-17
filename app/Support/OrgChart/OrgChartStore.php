@@ -90,6 +90,37 @@ final class OrgChartStore
         // Spec 417: each team once (its Team Leader boxes, its commission rule, off) and the Team Leader boxes.
         $out['teams'] = self::teams($chart);
         $out['leader_boxes'] = self::leaderBoxes($chart);
+        // Spec 419: each role's "Sees all pages", and the boxes connected to no box above them that are not on the top
+        // level (drawn "Not connected"; with the switch on they see no pages).
+        $out['roles_see_all'] = RolePageAccess::view($co);
+        $out['unconnected'] = self::unconnected($chart);
+
+        return $out;
+    }
+
+    /**
+     * Spec 419: the boxes with no box above them whose level (their own, else their person's role's) is not the top
+     * level and whose person is not the Owner or the CEO. In chart order.
+     *
+     * @return list<string>
+     */
+    public static function unconnected(OrgChart $chart): array
+    {
+        $top = $chart->org()['levels'][0]['id'] ?? null;
+        $roots = array_values(array_filter($chart->boxes(), fn ($b) => $b['parent_id'] === null));
+        $ids = array_values(array_filter(array_column($roots, 'user_id')));
+        $roles = [];
+        foreach ($ids === [] ? [] : People::rowsOf($ids) as $id => $row) {
+            if (!People::inactive($row['profile']?->status)) $roles[(int) $id] = People::shape($row)['role'];
+        }
+        $out = [];
+        foreach ($roots as $box) {
+            $role = $box['user_id'] === null ? null : ($roles[$box['user_id']] ?? null);
+            if (\App\Support\AccountRoles::isCeoOrOwner($role)) continue;
+            $level = $chart->meta($box['id'])['level'] ?? $chart->roleLevel($role);
+            if ($top !== null && $level === $top) continue;
+            $out[] = $box['id'];
+        }
 
         return $out;
     }
@@ -145,8 +176,10 @@ final class OrgChartStore
 
         return self::change($co, $body, function (OrgChart $c) use ($body, $parent, $editor) {
             $editor->parent($c, $parent);
+            $next = $c->addBox($body['title'] ?? null, $parent, $body['add_key'] ?? null);
 
-            return $c->addBox($body['title'] ?? null, $parent, $body['add_key'] ?? null);
+            // Spec 419: a 7th box under a team is refused.
+            return $next->lastAdded() === null ? $next : TeamRoster::capped($c, $next, (string) $next->lastAdded());
         });
     }
 
@@ -163,6 +196,7 @@ final class OrgChartStore
     public static function patch(string $co, string $box, array $body, ChartEditor $editor): array
     {
         $box = self::boxId($box);
+        if (($body['save'] ?? false) === true) return self::save($co, $box, $body, $editor);
         $given = array_values(array_filter(self::PATCH_KEYS, fn ($k) => array_key_exists($k, $body)));
         if (count($given) !== 1) throw IdentityError::invalid('Send exactly one of title, parent_id, user_id, level or team.');
 
@@ -200,20 +234,85 @@ final class OrgChartStore
     {
         $parent = self::parentId($body['parent_id']);
 
-        return self::change($co, $body, function (OrgChart $c) use ($box, $parent, $editor) {
-            $editor->box($c, $box);
-            $editor->parent($c, $parent);
-            $next = $c->reparent($box, $parent);
-            // Spec 417 amendment 1: a team card moves as one (its second OIC's box goes along); a box moved into a team
-            // never makes it more than 6 staff.
-            if ($c->leadOf($box) === $box) {
-                foreach (array_slice($c->leadersOf($box), 1) as $joiner) {
-                    $editor->box($c, $joiner);
-                    $next = $next->reparent($joiner, $parent);
+        return self::change($co, $body, fn (OrgChart $c) => self::moveBox($c, $box, $parent, $editor));
+    }
+
+    /**
+     * A box (and everything under it) under $parent; null deletes its line up (spec 419: it becomes not connected).
+     * A team's first box moves with its second Team Leader box; a box moved into a team never makes it more than 6 staff.
+     */
+    private static function moveBox(OrgChart $c, string $box, ?string $parent, ChartEditor $editor): OrgChart
+    {
+        $editor->box($c, $box);
+        if ($parent === null) $editor->unlink($c, $box);
+        else $editor->parent($c, $parent);
+        $next = $c->reparent($box, $parent);
+        if ($c->leadOf($box) === $box) {
+            foreach (array_slice($c->leadersOf($box), 1) as $joiner) {
+                $editor->box($c, $joiner);
+                $next = $next->reparent($joiner, $parent);
+            }
+        }
+
+        return TeamRoster::capped($c, $next, $box);
+    }
+
+    /** Spec 419: the keys of the box panel's one Save. */
+    public const SAVE_KEYS = ['title', 'parent_id', 'level', 'user_id'];
+
+    /**
+     * Spec 419: the box panel's one Save: any of title, parent_id (null: not connected), level and user_id (null: empty
+     * the box; a person in another box moves here and their box stays, vacant; someone else in this box is taken out
+     * first), with `save: true`, in one write: all or nothing. A field equal to the box's current value is no change.
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    private static function save(string $co, string $box, array $body, ChartEditor $editor): array
+    {
+        $given = array_values(array_filter(self::SAVE_KEYS, fn ($k) => array_key_exists($k, $body)));
+        if ($given === [] || array_key_exists('team', $body)) throw IdentityError::invalid('Send one or more of title, parent_id, level and user_id.');
+        $parent = in_array('parent_id', $given, true) ? self::parentId($body['parent_id']) : null;
+        $person = in_array('user_id', $given, true) && $body['user_id'] !== null ? $body['user_id'] : null;
+
+        return self::change($co, $body, function (OrgChart $c) use ($co, $box, $body, $given, $parent, $person, $editor) {
+            if ($c->box($box) === null) throw new BoxMissing();
+            $start = $c;
+            if (in_array('title', $given, true) && $body['title'] !== $c->box($box)['title']) {
+                $editor->box($start, $box);
+                $c = $c->rename($box, $body['title']);
+            }
+            if (in_array('parent_id', $given, true) && $parent !== $c->box($box)['parent_id']) {
+                $c = self::moveBox($c, $box, $parent, $editor);
+            }
+            if (in_array('level', $given, true) && $body['level'] !== $c->meta($box)['level']) {
+                $editor->organize($start, $box);
+                $editor->level($start, $body['level']);
+                $c = $c->setBoxLevel($box, $body['level']);
+            }
+            if (in_array('user_id', $given, true)) {
+                $now = $c->box($box)['user_id'];
+                if ($person === null) {
+                    if ($now !== null) {
+                        $editor->box($start, $box);
+                        $c = $c->takeOut($box);
+                    }
+                } else {
+                    [$id, $name] = self::eligible($co, $person);
+                    if ($id !== $now) {
+                        $editor->box($start, $box);
+                        if ($now !== null) $c = $c->takeOut($box);
+                        $from = $c->boxOf($id);
+                        if ($from !== null) {
+                            $editor->box($start, (string) $from['id']);
+                            $c = $c->move($id, $box);
+                        } else {
+                            $c = $c->put($box, $id, $name);
+                        }
+                    }
                 }
             }
 
-            return TeamRoster::capped($c, $next, $box);
+            return TeamRoster::capped($start, $c, $box);
         });
     }
 
@@ -252,6 +351,8 @@ final class OrgChartStore
 
                 return $c->setTeam($box, $team, $pages);
             }
+            // Spec 419: a new team only on a box with at most 6 boxes under it (its staff).
+            if ($team !== null && $c->leadOf($box) === null) TeamRoster::fits($c, $box);
             $holders = $c->holders($pages);
             $editor->pages($c, $team, $holders, $target);
             if ($team !== null && $team['pages'] !== OrgChart::ALL_PAGES) {
@@ -348,6 +449,7 @@ final class OrgChartStore
             $name = $pages[\App\Support\Company::pageKey($given)] ?? $given;
         }
         $key = \App\Support\Company::pageKey($name);
+        ChartLog::actAs($actorId);
 
         $result = null;
         [$chart, $version] = self::change($co, $body, function (OrgChart $c) use ($actorId, $name, $key, $pages, &$result) {
@@ -382,14 +484,17 @@ final class OrgChartStore
     {
         $box = self::boxId($box);
 
-        return self::change($co, $body, function (OrgChart $c) use ($box, $editor) {
+        return self::change($co, $body, function (OrgChart $c) use ($co, $box, $editor) {
             // Unlike the bot's chart (a box already gone is no change), a box not in this company's chart is 404: the
             // version check has already refused a stale double submit.
             if ($c->box($box) === null) throw new BoxMissing();
             $editor->box($c, $box);
+            // Spec 419: the boxes under it move up to its boss; a team on it is removed (pages in no team) unless a
+            // second Team Leader box carries it on. That is a team change: the same check as "Remove team".
+            if ($c->meta($box)['team'] !== null) $editor->organize($c, $box);
             $occupant = $c->box($box)['user_id'];
 
-            return $c->remove($box, $occupant === null ? null : self::nameOf($occupant));
+            return $c->remove($box, $occupant === null ? null : self::nameOf($occupant), TeamPages::companyPages($co));
         });
     }
 
@@ -430,10 +535,14 @@ final class OrgChartStore
     /** @return array{0: OrgChart, 1: int} */
     public static function roles(string $co, array $body, ChartEditor $editor): array
     {
-        return self::change($co, $body, function (OrgChart $c) use ($body, $editor) {
-            $editor->levels();
+        // Spec 419: {roles?, see_all?}: the role map and/or each role's "Sees all pages" ({role: bool}), in one write.
+        if (!array_key_exists('roles', $body) && !array_key_exists('see_all', $body)) throw IdentityError::invalid('Send roles or see_all.');
 
-            return $c->setRoles($body['roles'] ?? null);
+        return self::change($co, $body, function (OrgChart $c) use ($co, $body, $editor) {
+            $editor->levels();
+            if (array_key_exists('see_all', $body)) RolePageAccess::set($co, $body['see_all']);
+
+            return array_key_exists('roles', $body) ? $c->setRoles($body['roles']) : $c;
         });
     }
 
@@ -492,6 +601,8 @@ final class OrgChartStore
                 DB::table('app_settings')->updateOrInsert(['key' => self::chartKey($co)],
                     ['value' => OrgChart::encode($next->toArray()), 'updated_at' => now()]);
                 DB::table('app_settings')->where('key', self::versionKey($co))->update(['value' => (string) $version, 'updated_at' => now()]);
+                // Spec 419 amendment 3: one history row per thing that changed, in the same transaction.
+                ChartLog::diff($co, $chart, $next);
 
                 return [$next, $version];
             });

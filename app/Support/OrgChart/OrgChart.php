@@ -203,29 +203,51 @@ final class OrgChart
         return (new self($boxes, $this->adds, null, $this->org))->checked();
     }
 
-    /** Removes a box with no boxes under it and no one in it. A box already gone changes nothing. */
-    public function remove(string $id, ?string $occupantName = null): self
+    /**
+     * Removes a box with no one in it. A box already gone changes nothing.
+     *
+     * Spec 419: a box with boxes under it can go too: the boxes directly under it move up to its boss (or become not
+     * connected when it had none). A team on it goes first (setTeam null: a team shared with a second Team Leader box goes
+     * on with that box; else the team is removed and its pages are in no team).
+     *
+     * @param  array<string, string>  $companyPages  page key => name (for the pages the removed team last held)
+     */
+    public function remove(string $id, ?string $occupantName = null, array $companyPages = []): self
     {
         if (!isset($this->boxes[$id])) return $this;
-        if ($this->below($id) !== []) throw new ChartRefused(self::HAS_CHILDREN);
         if ($this->boxes[$id]['user_id'] !== null) throw new ChartRefused('Take ' . ($occupantName ?? 'the person') . ' out of this box first.');
-        $org = $this->org;
+        $chart = $this;
+        if (($this->org['boxes'][$id]['team'] ?? null) !== null) $chart = $this->setTeam($id, null, $companyPages);
+        $parent = $chart->boxes[$id]['parent_id'];
+        $org = $chart->org;
         if ($org !== null) {
-            // Spec 389: a team goes first (its pages would silently lose their team); the box's level goes with it, and
-            // the pages it last held are now last held by the box above it (none at the top).
-            if (($org['boxes'][$id]['team'] ?? null) !== null) throw new ChartRefused(self::TEAM_FIRST);
+            // Spec 389: the box's level goes with it, and the pages it last held are now last held by the box above it
+            // (none at the top).
             unset($org['boxes'][$id]);
-            $parent = $this->boxes[$id]['parent_id'];
             foreach ($org['held'] as $key => $box) {
                 if ($box !== $id) continue;
                 if ($parent === null) unset($org['held'][$key]);
                 else $org['held'][$key] = $parent;
             }
         }
-        $boxes = $this->boxes;
+        $boxes = $chart->boxes;
         unset($boxes[$id]);
+        foreach ($boxes as $bid => $b) {
+            if ($b['parent_id'] === $id) $boxes[$bid]['parent_id'] = $parent;
+        }
 
-        return (new self($boxes, $this->adds, null, $org))->checked();
+        return (new self($boxes, $chart->adds, null, $org))->checked();
+    }
+
+    /** @return list<string> the ids of the boxes directly under this one, in chart order */
+    public function children(string $id): array
+    {
+        $out = [];
+        foreach ($this->boxes as $bid => $b) {
+            if ($b['parent_id'] === $id) $out[] = (string) $bid;
+        }
+
+        return $out;
     }
 
     /** The same boxes with no add keys (an import starts its own list). */
@@ -385,6 +407,8 @@ final class OrgChart
     // ---- Spec 417: Make team on a Team Leader box; a second Team Leader box joins the team ----
 
     public const NO_TEAM_TO_JOIN = 'Choose a team that is still in the chart.';
+    public const MAX_LEADERS = 2;
+    public const LEADERS_FULL = 'A team can have at most 2 Marketing OICs.';
     public const OWN_TEAM_FIRST = 'This box has a team of its own. Remove it first.';
     public const BAD_COMMISSION = 'The commission rule could not be read.';
     public const COMMISSION_BASE = 'prof_profit';
@@ -801,6 +825,11 @@ final class OrgChart
         $meta = $org['boxes'][$id] ?? ['level' => null, 'team' => null];
         if ($meta['team'] !== null && !isset($meta['team']['with'])) throw new ChartRefused(self::OWN_TEAM_FIRST);
         if (($meta['team']['with'] ?? null) === $lead) return $this;
+        // Spec 419: a team has 1 or 2 Team Leader boxes (a box inside a team is refused as nested first).
+        foreach ($this->above($id) as $up) {
+            if ($this->leadOf($up) !== null) throw new ChartRefused(self::TEAM_NESTED);
+        }
+        if (count($this->leadersOf($lead)) >= self::MAX_LEADERS) throw new ChartRefused(self::LEADERS_FULL);
         $meta['team'] = ['with' => $lead];
         if ($meta['level'] === null) $meta['level'] = $org['team_level'];
         $org['boxes'][$id] = $meta;
@@ -890,8 +919,10 @@ final class OrgChart
         if (!is_array($roles) || ($roles !== [] && array_is_list($roles))) throw $broken;
         $outRoles = [];
         foreach ($roles as $role => $level) {
+            // Spec 419 amendment 2: an old spelling of a role (e.g. "Marketing", now "Marketing Staff 1") still reads.
+            $role = \App\Support\AccountRoles::canonical((string) $role) ?? (string) $role;
             if (!in_array($role, self::mappableRoles(), true) || !is_string($level) || !isset($ids[$level])) throw $broken;
-            $outRoles[$role] = $level;
+            $outRoles[$role] ??= $level;
         }
 
         $metas = $raw['boxes'] ?? [];

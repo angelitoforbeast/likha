@@ -98,9 +98,8 @@ class TeamCardTest extends Org411TestCase
             'staff' => [$p[3]->id, $p[4]->id, $p[5]->id, $p[6]->id, $p[7]->id, $p[0]->id, $p[1]->id]]);
         $this->assertSame(TeamRoster::STAFF_FULL, $this->refusal($r, 422, 'chart_refused')['message']);
         $this->assertSame($before, $this->stored());
-        // Nor by putting a 7th person in a box of the team.
-        $extra = $this->box($ceo, 'Extra', $b);
-        $r = $this->w($ceo, 'PATCH', "chart/boxes/{$extra}", ['user_id' => $p[1]->id]);
+        // Nor by adding a 7th box under the team (spec 419: members are the boxes under the Team Leader).
+        $r = $this->w($ceo, 'POST', 'chart/boxes', ['title' => 'Extra', 'parent_id' => $b, 'add_key' => str_repeat('e', 32)]);
         $this->assertSame(TeamRoster::STAFF_FULL, $this->refusal($r, 422, 'chart_refused')['message']);
 
         // One OIC again: the second OIC's box goes, the staff and pages stay.

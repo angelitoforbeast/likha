@@ -31,6 +31,7 @@ final class ChartEditor
     public static function of(int $userId, ?string $role): self
     {
         $canonical = AccountRoles::canonical($role);
+        ChartLog::actAs($userId); // spec 419 amendment 3: the history's "who"
 
         return new self($userId, $canonical ?? $role, AccountRoles::isCeoOrOwner($role), $canonical === AccountRoles::ADMIN && AccountRoles::adminLive());
     }
@@ -47,13 +48,26 @@ final class ChartEditor
         return $this->top || $this->admin;
     }
 
-    /** The box a Manager edits under, or null (not a Manager of this chart). */
+    /**
+     * The box a branch editor edits under, or null (not one in this chart). Spec 389: a Manager (a role on a manager
+     * level, sitting in a box). Spec 419 amendment 3: also anyone whose box has boxes under it (an OIC / Team Leader):
+     * they edit only their own branch, strictly below their box.
+     */
     public function managerBox(OrgChart $chart): ?string
     {
-        if ($this->managesBoxes() || !$chart->isManagerLevel($chart->roleLevel($this->role))) return null;
+        if ($this->managesBoxes()) return null;
         $box = $chart->boxOf($this->userId);
+        if ($box === null) return null;
+        $id = (string) $box['id'];
+        if ($chart->isManagerLevel($chart->roleLevel($this->role)) || $chart->children($id) !== []) return $id;
 
-        return $box === null ? null : (string) $box['id'];
+        return null;
+    }
+
+    /** Spec 419 amendment 3: the branch box (managerBox) by its newer name. */
+    public function branchBox(OrgChart $chart): ?string
+    {
+        return $this->managerBox($chart);
     }
 
     /** May change anything at all in this chart (the page's and the API's first check). */
@@ -77,6 +91,17 @@ final class ChartEditor
         if ($mine === null || $parent === null) throw new IdentityError('forbidden');
         if ($chart->box($parent) === null) return; // the chart's own refusal
         if ($parent !== $mine && !$this->below($chart, $parent)) throw new IdentityError('forbidden');
+    }
+
+    /**
+     * Spec 419: "Delete line" on this box (it becomes not connected). A branch editor may do it on a box strictly below
+     * their own; the box then leaves their branch.
+     */
+    public function unlink(OrgChart $chart, string $box): void
+    {
+        if ($this->managesBoxes()) return;
+        if ($this->managerBox($chart) === null) throw new IdentityError('forbidden');
+        $this->box($chart, $box);
     }
 
     /** The level or the team of this box. */

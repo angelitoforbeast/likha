@@ -221,6 +221,7 @@ final class TeamPages
     {
         $key = \App\Support\CompanySetting::companyKey(self::BY_CHART, $co);
         $now = now();
+        if (self::byChart($co) !== $on) ChartLog::write($co, ChartLog::KIND_SWITCH, $on ? 'page_access_on' : 'page_access_off', 'Page access follows the org chart', $on ? 'Off' : 'On', $on ? 'On' : 'Off');
         if (DB::table('app_settings')->where('key', $key)->exists()) {
             DB::table('app_settings')->where('key', $key)->update(['value' => $on ? '1' : '0', 'updated_at' => $now]);
         } else {

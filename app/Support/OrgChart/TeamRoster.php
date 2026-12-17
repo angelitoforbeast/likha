@@ -63,19 +63,28 @@ final class TeamRoster
         return array_values(array_filter(array_map(fn ($b) => (string) $b['id'], $c->boxes()), fn ($id) => isset($in[$id])));
     }
 
-    /** The people in a team's staff boxes (every box of the team but its OIC boxes). */
+    /**
+     * A team's staff boxes: every box of the team but its OIC boxes. Spec 419: members are the boxes under the Team Leader,
+     * so a box counts whether someone sits in it or not (spec 417 amendment 1 counted the people).
+     */
     public static function staffCount(OrgChart $c, string $lead): int
     {
         $leaders = array_flip($c->leadersOf($lead));
         $n = 0;
         foreach (self::boxesOf($c, $lead) as $id) {
-            if (!isset($leaders[$id]) && $c->box($id)['user_id'] !== null) $n++;
+            if (!isset($leaders[$id])) $n++;
         }
 
         return $n;
     }
 
-    /** A change that would put a 7th person in a team's staff is refused (spec 417 amendment 1). */
+    /** Spec 419: making a team on a box with more than 6 boxes under it is refused. */
+    public static function fits(OrgChart $c, string $box): void
+    {
+        if (count($c->below($box)) > self::MAX_STAFF) throw new ChartRefused(self::STAFF_FULL);
+    }
+
+    /** A change that would put a 7th box in a team's staff is refused (spec 417 amendment 1; spec 419: boxes). */
     public static function capped(OrgChart $before, OrgChart $after, string $box): OrgChart
     {
         $lead = $after->box($box) === null ? null : $after->teamBoxOf($box);

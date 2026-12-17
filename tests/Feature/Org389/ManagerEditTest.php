@@ -93,8 +93,8 @@ class ManagerEditTest extends Org389TestCase
         $this->w($admin, 'PATCH', "chart/boxes/{$b}", ['title' => 'Renamed by the Admin'])->assertOk();
         $this->refusal($this->level($admin, $b, 'staff'), 403, 'forbidden');
         $this->refusal($this->team($admin, $b, ['name' => 'X', 'pages' => []]), 403, 'forbidden');
-        // A box with a team can't be removed by anyone until the team is removed.
-        $this->assertSame(\App\Support\OrgChart\OrgChart::TEAM_FIRST, $this->refusal($this->w($admin, 'DELETE', "chart/boxes/{$this->teamOf2}", []), 422, 'chart_refused')['message']);
+        // Spec 419: removing a box with a team removes the team too: a team change, which an Admin may not make.
+        $this->refusal($this->w($admin, 'DELETE', "chart/boxes/{$this->teamOf2}", []), 403, 'forbidden');
         $this->assertSame(\App\Support\OrgChart\OrgChart::TEAM_FIRST, $this->refusal($this->level($this->ceo, $this->teamOf2, 'staff'), 422, 'chart_refused')['message']);
     }
 
@@ -106,7 +106,17 @@ class ManagerEditTest extends Org389TestCase
         $s = $this->box($this->ceo, 'Staff', $this->teamOf2);
         $this->fill($this->ceo, $s, $staff);
         $v = $this->ver();
-        foreach ([$lead, $staff] as $who) {
+        // Spec 419 amendment 3: a Team Leader with boxes under them edits only their branch; never their own team's pages,
+        // never boxes outside it, never the role map.
+        $this->refusal($this->w($lead, 'PATCH', "chart/boxes/{$this->teamOf2}", ['team' => ['name' => 'Two', 'pages' => ['P1']]]), 403, 'forbidden');
+        $this->refusal($this->w($lead, 'PATCH', "chart/boxes/{$this->box2}", ['title' => 'X']), 403, 'forbidden');
+        $this->refusal($this->w($lead, 'POST', 'chart/boxes', ['title' => 'X', 'parent_id' => $this->box2, 'add_key' => str_repeat('d', 32)]), 403, 'forbidden');
+        $this->refusal($this->w($lead, 'PUT', 'chart', ['mode' => 'roles', 'roles' => []]), 403, 'forbidden');
+        $this->assertSame($v, $this->ver());
+        $this->w($lead, 'PATCH', "chart/boxes/{$s}", ['title' => 'Renamed by the lead'])->assertOk();
+        $this->actingAs($lead)->get('/org-chart')->assertOk();
+        $v = $this->ver();
+        foreach ([$staff] as $who) {
             foreach ([
                 ['POST', 'chart/boxes', ['title' => 'X', 'parent_id' => $this->teamOf2, 'add_key' => str_repeat('c', 32)]],
                 ['PATCH', "chart/boxes/{$s}", ['title' => 'X']],

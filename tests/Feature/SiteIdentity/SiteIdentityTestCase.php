@@ -71,6 +71,7 @@ abstract class SiteIdentityTestCase extends TestCase
             'database/migrations/2025_07_06_021724_create_permission_tables.php',
             'database/migrations/2026_02_26_000001_add_created_by_to_allowed_ips_table.php',
             'database/migrations/2026_04_10_000003_create_app_settings_table.php',
+            'database/migrations/2026_12_17_419300_create_org_change_logs_table.php',
             'database/migrations/2026_05_20_160000_add_password_plain_to_users.php',
             'database/migrations/2026_11_29_298000_add_created_by_to_users.php',
             'database/migrations/2026_12_11_369000_encrypt_password_plain_on_users.php',

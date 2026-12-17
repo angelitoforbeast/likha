@@ -186,8 +186,10 @@ class ChartApiTest extends SiteIdentityTestCase
         $this->add($ceo, 'Top')->assertOk();
         $top = $this->boxId($ceo, 'Top');
         $this->add($ceo, 'Under', $top)->assertOk();
-        $this->assertSame(OrgChart::HAS_CHILDREN, $this->assertError($this->api('DELETE', "chart/boxes/{$top}", ['version' => $this->version($ceo)], $ceo), 422, 'chart_refused')['message']);
+        // Spec 419: a box with boxes under it can go; they move up (here: not connected).
         $under = $this->boxId($ceo, 'Under');
+        $this->api('DELETE', "chart/boxes/{$top}", ['version' => $this->version($ceo)], $ceo)->assertOk();
+        $this->assertNull(collect($this->api('GET', 'chart', null, $ceo)->json('chart.boxes'))->firstWhere('id', $under)['parent_id']);
         $this->api('PATCH', "chart/boxes/{$under}", ['user_id' => $ceo->id, 'version' => $this->version($ceo)], $ceo)->assertOk();
         $this->assertSame('Take Rosa Cruz out of this box first.', $this->assertError($this->api('DELETE', "chart/boxes/{$under}", ['version' => $this->version($ceo)], $ceo), 422, 'chart_refused')['message']);
         $this->add($ceo, 'Other')->assertOk();

@@ -145,6 +145,10 @@ final class RolePageAccess
             $key = self::key((string) $role);
             if (!isset($known[$key]) || !is_bool($on)) throw new ChartRefused(self::UNKNOWN_ROLE);
             if (self::fixed($known[$key])) continue;
+            // Spec 419 amendment 3: each change in the history.
+            if (($current[$known[$key]] ?? null) !== $on) {
+                ChartLog::write($co, ChartLog::KIND_ACCESS, 'sees_all_changed', $known[$key], ($current[$known[$key]] ?? false) ? 'On' : 'Off', $on ? 'On' : 'Off');
+            }
             $current[$known[$key]] = $on;
         }
         self::write($co, $current);

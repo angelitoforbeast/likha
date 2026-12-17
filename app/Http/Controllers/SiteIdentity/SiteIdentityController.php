@@ -187,6 +187,25 @@ class SiteIdentityController extends Controller
         }, tagged: true);
     }
 
+    /**
+     * Spec 419 amendment 3 GET chart/history (?kind=chart|role|switch|role_access): the org chart and role history the
+     * actor may see, newest first, at most 200 rows: {history: [{id, at, actor, kind, action, label, box_id, user_id,
+     * subject, before, after}]}. Owner, CEO and Admin see all; a branch editor the history of their branch; anyone else
+     * 403 `forbidden`.
+     */
+    public function chartHistory(Request $request): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) use ($request) {
+            $editor = ChartEditor::of($actor->id, $actor->role);
+            [$chart] = OrgChartStore::read($actor->company);
+            if (!$editor->managesBoxes() && ($chart === null || !$editor->mayEdit($chart))) throw new IdentityError('forbidden');
+            $kind = $request->query('kind');
+            $kind = is_string($kind) && in_array($kind, [\App\Support\OrgChart\ChartLog::KIND_CHART, \App\Support\OrgChart\ChartLog::KIND_ROLE, \App\Support\OrgChart\ChartLog::KIND_SWITCH, \App\Support\OrgChart\ChartLog::KIND_ACCESS], true) ? $kind : null;
+
+            return ['history' => \App\Support\OrgChart\ChartLog::visible($actor->company, $editor, $chart, $kind)];
+        }, tagged: true);
+    }
+
     /** Spec 411 PUT chart/levels: the levels, body {version, levels} as the /org-chart page saves them; Owner and CEO only. */
     public function chartLevels(Request $request): Response
     {

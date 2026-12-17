@@ -71,6 +71,7 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['POST', 'chart/moves', 'site-identity.chart.moves'],
         // Spec 411: the team picker's pages, the levels and the role map.
         ['GET', 'chart/pages', 'site-identity.chart.pages'],
+        ['GET', 'chart/history', 'site-identity.chart.history'],
         ['PUT', 'chart/levels', 'site-identity.chart.levels'],
         ['PUT', 'chart/roles', 'site-identity.chart.roles'],
         // Spec 413b: the company's page access switch, for the bot's Levels and roles panel.

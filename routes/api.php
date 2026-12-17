@@ -95,6 +95,8 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::put('/chart', 'importChart')->name('chart.import');
         // Spec 411: the team picker's pages, and the levels and role map as their own writes.
         Route::get('/chart/pages', 'chartPages')->name('chart.pages');
+        // Spec 419 amendment 3: the org chart and role history.
+        Route::get('/chart/history', 'chartHistory')->name('chart.history');
         Route::put('/chart/levels', 'chartLevels')->name('chart.levels');
         Route::put('/chart/roles', 'chartRoles')->name('chart.roles');
         // Spec 413b: the page access switch, for the bot's Levels and roles panel.

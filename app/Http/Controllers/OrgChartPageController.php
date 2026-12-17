@@ -104,6 +104,17 @@ class OrgChartPageController extends Controller
         return response()->json(['page_access_by_chart' => \App\Support\OrgChart\TeamPages::byChart($co)]);
     }
 
+    /** Spec 419 amendment 3: the history this person may see (?kind=chart|role|switch|role_access), newest first. */
+    public function history(Request $request): JsonResponse
+    {
+        [$co, $editor] = $this->company();
+        [$chart] = OrgChartStore::read($co);
+        $kind = $request->query('kind');
+        $kind = is_string($kind) && in_array($kind, ['chart', 'role', 'switch', 'role_access'], true) ? $kind : null;
+
+        return response()->json(['history' => \App\Support\OrgChart\ChartLog::visible($co, $editor, $chart, $kind)]);
+    }
+
     /**
      * The signed-in user's company and editor, when they may edit its chart (CEO, Owner, Admin, or a Manager of it);
      * else 404.

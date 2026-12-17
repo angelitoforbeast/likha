@@ -927,6 +927,8 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('org-chart')->controller(\App\
         Route::put('/roles', 'roles')->name('.roles');
         // Spec 411 amendment 3: "Page access follows the org chart" (Owner and CEO).
         Route::put('/page-access', 'pageAccess')->name('.page-access');
+        // Spec 419 amendment 3: the org chart and role history (Owner, CEO, Admin: all; a branch editor: their branch).
+        Route::get('/history', 'history')->name('.history');
     });
 
 // Users list (CEO and Admin of the company; spec 379: no password is shown) + password reset
