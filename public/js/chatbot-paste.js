@@ -63,6 +63,29 @@
     return (/^im/.test(m[2] || m[4] || '') ? 'seq_img_' : 'seq_') + (+m[3]);
   }
 
+  /**
+   * Spec 427, the old Seq order rule (spec 152) on a row without header: when the position order puts a link in a
+   * follow-up text or a text in a follow-up image, the follow-up cells go by what they are, in sheet order: links to
+   * Seq Img n, n+1, … and texts to Seq n, n+1, …, n = the first follow-up column's number; blanks get no field. keys:
+   * the position field per cell; the answer is the keys to use (the same keys when the order fits).
+   */
+  var SEQ = /^seq_(img_)?(\d+)$/;
+  function seqByContent(cells, keys, columns) {
+    var known = Object.create(null), at = [];
+    columns.forEach(function (c) { known[c.key] = true; });
+    keys.forEach(function (k, i) { if (k && SEQ.test(k)) at.push(i); });
+    var val = function (i) { return String(cells[i] == null ? '' : cells[i]).trim(); };
+    var misfit = at.some(function (i) { return val(i) !== '' && !!SEQ.exec(keys[i])[1] !== isLinkOnly(val(i)); });
+    if (!misfit) return keys;
+    var n = +SEQ.exec(keys[at[0]])[2], next = {img: n, text: n}, out = keys.slice();
+    at.forEach(function (i) {
+      if (val(i) === '') { out[i] = null; return; }
+      var kind = isLinkOnly(val(i)) ? 'img' : 'text', k = (kind === 'img' ? 'seq_img_' : 'seq_') + next[kind]++;
+      out[i] = known[k] ? k : null;
+    });
+    return out;
+  }
+
   // The column a header name stands for (its key or label, any case or spacing; with sheet also the staff's names), or null.
   function namer(columns, sheet) {
     var byNorm = Object.create(null), byKey = Object.create(null);
@@ -118,10 +141,11 @@
     var header = isHeader(rows[0], columns, sheet) ? rows[0] : null, cells = rows[header ? 1 : 0] || [];
     var start = 0;
     columns.forEach(function (c, i) { if (c.key === startKey) start = i; });
-    return cells.map(function (_, i) {
+    var keys = cells.map(function (_, i) {
       var c = header ? find(header[i]) : columns[start + i];
       return c ? c.key : null;
     });
+    return sheet && !header ? seqByContent(cells, keys, columns) : keys;
   }
 
   /**
@@ -242,6 +266,12 @@
       rows.forEach(function (r) { width = Math.max(width, r.length); });
       for (var i = 0; i < width; i++) map[i] = columns[start + i] || null;
       rows.forEach(function (r) { r.forEach(function (v, i) { if (!map[i] && v.trim() !== '') out.dropped++; }); });
+      // Spec 427: Page settings' one row goes by the old Seq order rule when the position order does not fit it.
+      if (input.sheet && rows.length === 1) {
+        var byKey = Object.create(null);
+        columns.forEach(function (c) { byKey[c.key] = c; });
+        map = seqByContent(rows[0], map.map(function (c) { return c ? c.key : null; }), columns).map(function (k) { return k ? byKey[k] : null; });
+      }
     }
 
     if (rows.length !== 1 && rows.length !== targets.length) {

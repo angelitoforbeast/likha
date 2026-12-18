@@ -234,6 +234,44 @@ class PasteSheetColumns427Test extends TestCase
         $this->assertSame(['Follow-up 1 text'], $p['conflicts'], 'a second value for Seq 1 is named, not put in');
     }
 
+    /**
+     * The second live case (page "Frame Perfection", 2026-12-18): a row of 10 follow-up texts then 10 image links put
+     * the texts in Follow-up 1–10 text and the images in Follow-up 11+ (image and text). Every layout of that row must
+     * give the images to Follow-up 1–10 image and the texts to Follow-up 1–10 text, and nothing to 11–20.
+     */
+    public function test_S_427_3_ten_texts_then_ten_images_go_to_follow_up_1_to_10_never_11_to_20(): void
+    {
+        $texts = array_map(fn ($n) => self::text($n), range(1, 10));
+        $imgs = array_map(fn ($n) => self::img($n), range(1, 10));
+        $gapped = [];
+        foreach ($texts as $t) array_push($gapped, '', $t); // the old grid's layout with its image columns left empty
+        $want = [];
+        for ($n = 1; $n <= 10; $n++) { $want[] = 'seq_img_' . $n . '|' . self::img($n); $want[] = 'seq_' . $n . '|' . self::text($n); }
+        $guess = array_merge(array_map(fn ($n) => 'seq_' . $n, range(1, 10)), array_map(fn ($n) => 'seq_img_' . $n, range(1, 10)));
+
+        foreach (['texts then images, from Follow-up 1 image' => [self::line([...$texts, ...$imgs]), 'seq_img_1', $guess],
+            'texts in the old layout (empty image columns), then images' => [self::line([...$gapped, ...$imgs]), 'seq_img_1', array_merge(array_merge(...array_map(fn ($n) => [null, 'seq_' . $n], range(1, 10))), array_slice($guess, 10))],
+            'texts then images, from Follow-up 1 text' => [self::line([...$texts, ...$imgs]), 'seq_1', $guess],
+            'header "Follow-up 1 text" … "Follow-up 10 image"' => [self::line([...array_map(fn ($n) => "Follow-up $n text", range(1, 10)), ...array_map(fn ($n) => "Follow-up $n image", range(1, 10))]) . "\n" . self::line([...$texts, ...$imgs]), 'price', $guess],
+        ] as $case => [$text, $start, $guesses]) {
+            // The guesses the AI gets, and the header/position mapping without the AI.
+            $this->assertSame($guesses, $this->call('positionKeys', $text, self::columns(), $start, true), $case . ': guesses');
+            $plan = $this->plan($text, true, $start);
+            $this->assertNull($plan['error'], $case);
+            $this->assertSame($want, self::changed($plan), $case . ': fallback');
+            // The AI keeping the guesses: the same preview.
+            $row = $this->call('aiRow', $text, self::columns(), true);
+            $mapping = array_map(fn ($k, $i) => ['cell' => $i, 'key' => $k, 'confidence' => 'high'], $guesses, array_keys($guesses));
+            $p = $this->call('aiChanges', ['cells' => $row['cells'], 'mapping' => $mapping, 'fields' => self::fields(), 'current' => [], 'blanksEmpty' => false]);
+            $this->assertSame($want, self::inFieldOrder(array_map(fn ($c) => $c['key'] . '|' . $c['value'], $p['changes'])), $case . ': AI');
+        }
+
+        // The old grid's own order (image, text, image, text …) still goes by position.
+        $old = [];
+        for ($n = 1; $n <= 10; $n++) array_push($old, self::img($n), self::text($n));
+        $this->assertSame($want, self::changed($this->plan(self::line($old), true, 'seq_img_1')));
+    }
+
     public function test_S_427_8_without_the_sheet_option_the_old_callers_read_as_before(): void
     {
         // The old grid's Edit, the list's bulk paste and Table view do not pass sheet: the staff header is not read there.
