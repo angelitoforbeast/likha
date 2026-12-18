@@ -486,7 +486,8 @@
       };
       return '<label class="grid grid-cols-[28px_1fr] sm:grid-cols-[28px_180px_1fr_1fr] gap-x-4 gap-y-1 items-start px-4 sm:px-5 py-2.5 border-b border-gray-100 cursor-pointer ' + (on ? '' : 'opacity-55') + '">'
         + '<span class="pt-0.5"><input type="checkbox" data-pick="' + esc(c.key) + '" ' + (on ? 'checked' : '') + ' class="sr-only">' + U.cbx(on) + '</span>'
-        + '<div><div class="text-[13px] font-medium text-gray-900">' + esc(c.label) + '</div><div class="text-[11px] text-gray-400">' + esc((TABS.find(function (t) { return t[0] === f.group; }) || ['', ''])[1]) + '</div></div>'
+        + '<div><div class="text-[13px] font-medium text-gray-900">' + esc(c.label) + '</div><div class="text-[11px] text-gray-400">' + esc((TABS.find(function (t) { return t[0] === f.group; }) || ['', ''])[1]) + '</div>'
+        + (c.note ? '<div class="text-[11px] ' + (c.note === 'Not sure: check this' ? 'text-amber-700' : 'text-gray-500') + '">' + esc(c.note) + '</div>' : '') + '</div>'
         + '<div class="col-start-2 sm:col-start-auto text-[13px] leading-[1.45] text-gray-500 line-clamp-2">' + cell('was') + '</div><div class="col-start-2 sm:col-start-auto text-[13px] leading-[1.45] text-gray-800 line-clamp-2">' + cell('new') + '</div></label>';
     };
     var list = function (changes, same, note) {
@@ -505,6 +506,27 @@
     // Paste a row
     // Amendment 421-4: Auto by default (P.autoStart: the page's name or ID first is the old Sheets layout, else PRICE).
     var rowText = '', startKey = 'auto', blanks = 'keep';
+    // Spec 427: the old grid's paste (specs 141/152). The AI picks each value's field (paste-map) with the header names or
+    // the old sheet order from "Starting at field" as its guesses, then the Seq order rule; without an answer (AI off or
+    // failed, 30 s) the header/position mapping is used, as the old grid did. ai.seq: only the last paste's answer counts.
+    var ai = {seq: 0, state: null, row: null, mapping: null, missing: [], note: ''}, aiTimer = null, AI_WAIT_MS = 30000;
+    var startFor = function () { return startKey === 'auto' ? P.autoStart(rowText, [{page: pg.page, page_id: pg.page_id}], cols) : startKey; };
+    var askAi = function () {
+      clearTimeout(aiTimer);
+      var seq = ++ai.seq, row = rowText.trim() && !P.isCopy(rowText) ? P.aiRow(rowText, cols, true) : null;
+      ai = {seq: seq, state: row ? 'asking' : null, row: row, mapping: null, missing: [], note: ''};
+      if (!row) return;
+      var guesses = P.positionKeys(rowText, cols, startFor(), true);
+      aiTimer = setTimeout(function () {
+        Promise.race([api('paste-map', 'POST', {page: pg.page, cells: row.cells, header: row.header, guesses: guesses}),
+          new Promise(function (ok) { setTimeout(function () { ok({ok: false, data: {}}); }, AI_WAIT_MS); })]).then(function (r) {
+          if (seq !== ai.seq) return;
+          if (r.ok && Array.isArray(r.data.mapping)) { ai.state = 'mapped'; ai.mapping = r.data.mapping; ai.missing = Array.isArray(r.data.missing) ? r.data.missing : []; }
+          else { ai.state = 'fallback'; ai.note = r.data.note || 'AI could not map this paste, so the header/position mapping was used.'; }
+          if (tab === 'row') paintRow(false);
+        });
+      }, 400);
+    };
     var planRow = function () {
       rowPlan = [];
       var note = '';
@@ -519,17 +541,30 @@
           var v = String(c.values[k]);
           if (v === (cur[k] || '')) same++; else changes.push({key: k, label: f.label, old: cur[k] || '', value: v});
         });
+      } else if (ai.state === 'asking') {
+        return {html: '<p class="mx-6 mt-4 text-sm text-gray-500">Asking AI which field each value goes to…</p>', n: 0};
+      } else if (ai.state === 'mapped') {
+        var m = P.aiChanges({cells: ai.row.cells, mapping: ai.mapping, fields: st.data.fields, current: cur, blanksEmpty: blanks === 'clear'});
+        changes = m.changes; same = m.same;
+        var item = P.itemMismatch(ai.row.cells, ai.row.cells.map(function (_, i) { var x = ai.mapping.find(function (y) { return y && y.cell === i; }); return x ? x.key : null; }), cur.item_name_in_jnt_dashboard);
+        var miss = P.missingText(ai.missing);
+        note = ['AI picked a field for each value: check them.', m.conflicts.length ? 'Two values went to ' + m.conflicts.join(', ') + ': the first one is shown.' : '',
+          miss ? miss.text : '', item ? 'The pasted texts mention ' + item.pasted + "; this page's item is " + item.page + '. Check you copied the right row.' : ''].filter(Boolean).join(' ');
       } else {
-        var res = P.plan({text: rowText, columns: cols, targets: [{page: pg.page, cells: cur}], startKey: startKey === 'auto' ? P.autoStart(rowText, [{page: pg.page, page_id: pg.page_id}], cols) : startKey, blanksEmpty: blanks === 'clear', firstRowOnly: true});
+        var res = P.plan({text: rowText, columns: cols, targets: [{page: pg.page, cells: cur}], startKey: startFor(), blanksEmpty: blanks === 'clear', firstRowOnly: true, sheet: true});
         if (res.error) return {html: '<p class="mx-6 mt-4 text-sm text-red-600">' + esc(res.error) + '</p>', n: 0};
+        var notes = [ai.note];
         res.changes.forEach(function (c) {
           var f = F(c.key);
           if (!f || !f.editable || f.secret || c.key === 'shop_details') return;
           if (c.status === 'changed') changes.push({key: c.key, label: f.label, old: c.old, value: c.value});
-          else if (c.status === 'flagged') note = 'Some cells are not image links and are left out.';
+          else if (c.status === 'flagged') notes.push('Some cells are not image links and are left out.');
           else same++;
         });
-        if (res.extraRows) note = 'Only the first row is used.';
+        // The old grid's notes (spec 427): the header's names that are not a field, the rows past the first.
+        if (res.ignored.length) notes.push('Not a field, ignored: ' + res.ignored.join(', ') + '.');
+        if (res.extraRows) notes.push('Only the first row is used.');
+        note = notes.filter(function (x, i) { return x && notes.indexOf(x) === i; }).join(' ');
       }
       rowPlan = changes;
       return {html: list(changes, same, note), n: changes.filter(function (c) { return !off[c.key]; }).length};
@@ -603,11 +638,11 @@
       if (tab === 'row') paintRow(full); else paintOther(full);
     };
     box.addEventListener('input', function (e) {
-      if (e.target.matches('[data-ptext]')) { rowText = e.target.value; off = {}; paintRow(false); }
+      if (e.target.matches('[data-ptext]')) { rowText = e.target.value; off = {}; askAi(); paintRow(false); }
       if (e.target.matches('[data-pq]')) paintOther(false);
     });
     box.addEventListener('change', function (e) {
-      if (e.target.matches('[data-pstart]')) { startKey = e.target.value; paintRow(false); }
+      if (e.target.matches('[data-pstart]')) { startKey = e.target.value; askAi(); paintRow(false); }
       if (e.target.name === 'p-blanks') { blanks = e.target.value; paintRow(false); }
       if (e.target.matches('[data-pick]')) { var k = e.target.dataset.pick; if (off[k]) delete off[k]; else off[k] = true; paint(false); }
     });

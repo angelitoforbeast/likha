@@ -53,6 +53,51 @@
 
   var RESERVED = ['active', 'flow'];
 
+  // Spec 427: the names of the staff's own page sheet, for Page settings > Paste a row only (option sheet): "Seq 2a",
+  // "Seq Img 2a", "Follow-up text 2", "Follow-up 2 image" (any case or spacing, a or b at the end) and the page columns.
+  var SHEET_NAMES = {page: '_page', pagename: '_page', pageid: '_page_id', qty: 'quantity'};
+  function sheetKey(name) {
+    var n = norm(name), m = /^(seq|sequence|followup)(img|image|text)?(\d+)(img|image|text)?[ab]?$/.exec(n);
+    if (SHEET_NAMES[n]) return SHEET_NAMES[n];
+    if (!m || (m[2] && m[4])) return null;
+    return (/^im/.test(m[2] || m[4] || '') ? 'seq_img_' : 'seq_') + (+m[3]);
+  }
+
+  /**
+   * Spec 427, the old Seq order rule (spec 152) on a row without header: when the position order puts a link in a
+   * follow-up text or a text in a follow-up image, the follow-up cells go by what they are, in sheet order: links to
+   * Seq Img n, n+1, … and texts to Seq n, n+1, …, n = the first follow-up column's number; blanks get no field. keys:
+   * the position field per cell; the answer is the keys to use (the same keys when the order fits).
+   */
+  var SEQ = /^seq_(img_)?(\d+)$/;
+  function seqByContent(cells, keys, columns) {
+    var known = Object.create(null), at = [];
+    columns.forEach(function (c) { known[c.key] = true; });
+    keys.forEach(function (k, i) { if (k && SEQ.test(k)) at.push(i); });
+    var val = function (i) { return String(cells[i] == null ? '' : cells[i]).trim(); };
+    var misfit = at.some(function (i) { return val(i) !== '' && !!SEQ.exec(keys[i])[1] !== isLinkOnly(val(i)); });
+    if (!misfit) return keys;
+    var n = +SEQ.exec(keys[at[0]])[2], next = {img: n, text: n}, out = keys.slice();
+    at.forEach(function (i) {
+      if (val(i) === '') { out[i] = null; return; }
+      var kind = isLinkOnly(val(i)) ? 'img' : 'text', k = (kind === 'img' ? 'seq_img_' : 'seq_') + next[kind]++;
+      out[i] = known[k] ? k : null;
+    });
+    return out;
+  }
+
+  // The column a header name stands for (its key or label, any case or spacing; with sheet also the staff's names), or null.
+  function namer(columns, sheet) {
+    var byNorm = Object.create(null), byKey = Object.create(null);
+    columns.forEach(function (c) { byNorm[norm(c.key)] = c; byNorm[norm(c.label)] = c; byKey[c.key] = c; });
+    return function (v) {
+      var c = byNorm[norm(v)];
+      if (c) return c;
+      var k = sheet ? sheetKey(v) : null;
+      return k && byKey[k] ? byKey[k] : null;
+    };
+  }
+
   // Ang link ng larawan: http(s), may host, walang espasyo o letrang hindi ASCII (gaya ng tinatanggap ng server).
   function isImageLink(v) {
     return /^https?:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?([\/?#][\x21-\x7e]*)?$/i.test(v);
@@ -70,38 +115,64 @@
   }
 
   // Header kapag kalahati man lang ng may laman sa unang linya ay pangalan ng field (kasama ang ACTIVE at FLOW).
-  function isHeader(first, columns) {
-    var byNorm = {};
-    columns.forEach(function (c) { byNorm[norm(c.key)] = c; byNorm[norm(c.label)] = c; });
-    var named = first.filter(function (v) { return norm(v) !== ''; });
-    var hits = named.filter(function (v) { return byNorm[norm(v)] || RESERVED.indexOf(norm(v)) !== -1; }).length;
+  // sheet (spec 427): the staff's sheet names count too (Page settings > Paste a row).
+  function isHeader(first, columns, sheet) {
+    var named = first.filter(function (v) { return norm(v) !== ''; }), find = namer(columns, sheet);
+    var hits = named.filter(function (v) { return find(v) || RESERVED.indexOf(norm(v)) !== -1; }).length;
     return hits > 0 && hits * 2 >= named.length;
   }
 
   // Ang ipapadala sa AI (Edit ng isang page): ang unang data row, at ang header line bilang hint lang kung mayroon.
   // null kapag walang value na may laman: walang tawag.
-  function aiRow(text, columns) {
+  function aiRow(text, columns, sheet) {
     var rows = parseTsv(text);
     if (!rows.length) return null;
-    var header = isHeader(rows[0], columns || []) ? rows[0] : null, cells = rows[header ? 1 : 0];
+    var header = isHeader(rows[0], columns || [], sheet) ? rows[0] : null, cells = rows[header ? 1 : 0];
     if (!cells || !cells.some(function (v) { return v.trim() !== ''; })) return null;
     return { cells: cells, header: header };
   }
 
   // Ang hula ayon sa ayos ng sheet, kada cell ng row para sa AI: ang pangalan sa header kung mayroon, kung wala ay ang
   // ayos mula sa "Starting at field" (gaya ng plan). null = walang field (hindi kilalang header, lampas sa huling field).
-  function positionKeys(text, columns, startKey) {
+  function positionKeys(text, columns, startKey, sheet) {
     var rows = parseTsv(text);
     if (!rows.length) return [];
-    var byNorm = {};
-    columns.forEach(function (c) { byNorm[norm(c.key)] = c; byNorm[norm(c.label)] = c; });
-    var header = isHeader(rows[0], columns) ? rows[0] : null, cells = rows[header ? 1 : 0] || [];
+    var find = namer(columns, sheet);
+    var header = isHeader(rows[0], columns, sheet) ? rows[0] : null, cells = rows[header ? 1 : 0] || [];
     var start = 0;
     columns.forEach(function (c, i) { if (c.key === startKey) start = i; });
-    return cells.map(function (_, i) {
-      var c = header ? byNorm[norm(header[i])] : columns[start + i];
+    var keys = cells.map(function (_, i) {
+      var c = header ? find(header[i]) : columns[start + i];
       return c ? c.key : null;
     });
+    return sheet && !header ? seqByContent(cells, keys, columns) : keys;
+  }
+
+  /**
+   * Spec 427: the old grid's AI mapping (POST paste-map: the AI's field per cell, then the Seq order rule) as the Page
+   * settings preview. input: { cells, mapping: [{cell, key, confidence, note}], fields: [{key, label, editable, secret}],
+   * current: {key: value}, blanksEmpty }. Each cell goes to its field exactly as pasted (applyMapping), blanks kept
+   * unless blanksEmpty; a field two cells point at takes the first and is named in conflicts. Answer: { changes:
+   * [{key, label, old, value, note}], same, conflicts: [label] }; note: "Not sure: check this" (low) or the AI's note.
+   */
+  function aiChanges(input) {
+    var fields = Object.create(null), cur = input.current || {}, cells = input.cells || [], keys = [], conf = [], notes = [];
+    (input.fields || []).forEach(function (f) { if (f.editable && !f.secret && f.key !== 'shop_details') fields[f.key] = f; });
+    (input.mapping || []).forEach(function (m) {
+      if (m && fields[m.key] && keys.indexOf(m.key) === -1) { keys[m.cell] = m.key; conf[m.cell] = m.confidence; notes[m.cell] = m.note || ''; }
+    });
+    var out = { changes: [], same: 0, conflicts: [] };
+    (input.mapping || []).forEach(function (m) {
+      if (m && fields[m.key] && keys[m.cell] !== m.key && String(cells[m.cell] == null ? '' : cells[m.cell]).trim() !== '' && out.conflicts.indexOf(fields[m.key].label) === -1) out.conflicts.push(fields[m.key].label);
+    });
+    var at = {};
+    keys.forEach(function (k, i) { if (k) at[k] = i; });
+    applyMapping(cells.map(function (_, i) { return keys[i] ? cells[i] : ''; }), cells.map(function (_, i) { return keys[i] || null; }), !!input.blanksEmpty).changes.forEach(function (c) {
+      var old = String(cur[c.key] == null ? '' : cur[c.key]), i = at[c.key];
+      if (c.value === old) { out.same++; return; }
+      out.changes.push({ key: c.key, label: fields[c.key].label, old: old, value: c.value, note: conf[i] === 'low' ? 'Not sure: check this' : notes[i] });
+    });
+    return out;
   }
 
   // Ang mga Seq na walang column pa (missing ng paste-map): ang linya sa preview, ang pangalan ng button at ang mga
@@ -159,7 +230,8 @@
   /**
    * Ang plano ng isang paste. input: { text, columns: [{key, label, kind}] (ang mga botfield na puwedeng i-paste, sa
    * ayos ng grid), targets: [{page, cells: {key: value}}] (sa ayos ng grid), startKey (para sa ayon sa ayos; default
-   * ang unang column), blanksEmpty, firstRowOnly (isang page lang: ang unang data row lang ang ginagamit) }.
+   * ang unang column), blanksEmpty, firstRowOnly (isang page lang: ang unang data row lang ang ginagamit), sheet (spec 427: the
+   * header may use the staff's sheet names; Page settings only) }.
    * Sagot: { error, byName, ignored (mga header na hindi kilala), reserved (may ACTIVE o FLOW), dropped (mga value na
    * lampas sa huling column), extraRows (mga row na hindi ginamit dahil sa firstRowOnly), changes: [{page, key, label, value, old, status}] }. Status: changed, unchanged, blank
    * (walang binabago dahil hindi naka-tick ang "Paste blanks as empty") o flagged (hindi link sa column ng larawan).
@@ -171,12 +243,11 @@
     if (!targets.length) { out.error = 'Tick at least one page.'; return out; }
     if (!rows.length) { out.error = 'Paste a block copied from Google Sheets.'; return out; }
 
-    var byNorm = {};
-    columns.forEach(function (c) { byNorm[norm(c.key)] = c; byNorm[norm(c.label)] = c; });
+    var find = namer(columns, input.sheet);
 
     var first = rows[0];
     var map = []; // index ng pasted na column => column (o null = laktaw)
-    var header = isHeader(first, columns);
+    var header = isHeader(first, columns, input.sheet);
     if (header) rows = rows.slice(1);
     if (input.firstRowOnly && rows.length > 1) { out.extraRows = rows.length - 1; rows = rows.slice(0, 1); }
     if (header) {
@@ -184,7 +255,7 @@
       first.forEach(function (v, i) {
         var k = norm(v);
         if (RESERVED.indexOf(k) !== -1) { out.reserved = true; map[i] = null; }
-        else if (byNorm[k]) map[i] = byNorm[k];
+        else if (find(v)) map[i] = find(v);
         else { map[i] = null; if (k !== '') out.ignored.push(String(v).trim()); }
       });
       if (!rows.length) { out.error = 'Only a header line was pasted: add the values under it.'; return out; }
@@ -195,6 +266,12 @@
       rows.forEach(function (r) { width = Math.max(width, r.length); });
       for (var i = 0; i < width; i++) map[i] = columns[start + i] || null;
       rows.forEach(function (r) { r.forEach(function (v, i) { if (!map[i] && v.trim() !== '') out.dropped++; }); });
+      // Spec 427: Page settings' one row goes by the old Seq order rule when the position order does not fit it.
+      if (input.sheet && rows.length === 1) {
+        var byKey = Object.create(null);
+        columns.forEach(function (c) { byKey[c.key] = c; });
+        map = seqByContent(rows[0], map.map(function (c) { return c ? c.key : null; }), columns).map(function (k) { return k ? byKey[k] : null; });
+      }
     }
 
     if (rows.length !== 1 && rows.length !== targets.length) {
@@ -349,7 +426,7 @@
     return { text: toTsv(parseTsv(text).map(function (r) { return r.slice(cut); })), startKey: startKey, cut: cut };
   }
   root.ChatbotPaste = { parseTsv: parseTsv, toTsv: toTsv, plan: plan, autoStart: autoStart, autoRows: autoRows, isImageLink: isImageLink, isLinkOnly: isLinkOnly, linkWarning: linkWarning,
-    aiRow: aiRow, mapConflicts: mapConflicts, applyMapping: applyMapping, positionKeys: positionKeys, missingText: missingText, itemMismatch: itemMismatch,
+    aiRow: aiRow, aiChanges: aiChanges, sheetKey: sheetKey, mapConflicts: mapConflicts, applyMapping: applyMapping, positionKeys: positionKeys, missingText: missingText, itemMismatch: itemMismatch,
     COPY_MARK: COPY_MARK, COPY_MAX: COPY_MAX, COPY_ONLY: COPY_ONLY, INVISIBLE: INVISIBLE, startsCopy: startsCopy, isCopy: isCopy, hasCopy: hasCopy, hasCopyCell: hasCopyCell, makeCopy: makeCopy, readCopy: readCopy,
     ownText: ownText, splitCopyForPaste: splitCopyForPaste, pastedFieldsNowLocked: pastedFieldsNowLocked };
 })(typeof self !== 'undefined' ? self : globalThis);
