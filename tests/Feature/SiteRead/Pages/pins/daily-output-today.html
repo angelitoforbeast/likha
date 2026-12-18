@@ -189,7 +189,7 @@
       html[data-nav-rail] .lk-rail-toggle i { transform: rotate(180deg); }
       html[data-nav-rail] .lk-scroll { padding: .25rem .75rem 1.5rem; scrollbar-width: none; }
       html[data-nav-rail] .lk-label, html[data-nav-rail] .lk-badge, html[data-nav-rail] .lk-chevron, html[data-nav-rail] .lk-pin,
-      html[data-nav-rail] .lk-empty p { display: none; }
+      html[data-nav-rail] .lk-empty p, html[data-nav-rail] .lk-pin-note { display: none; }
       html[data-nav-rail] .lk-section-head { height: .75rem; padding: 0; pointer-events: none; }
       html[data-nav-rail] .lk-section-head::after { content: ""; flex: 1; height: 1px; margin: 0 .5rem; background: var(--lk-line); }
       html[data-nav-rail] .lk-section + .lk-section { margin-top: .5rem; }
