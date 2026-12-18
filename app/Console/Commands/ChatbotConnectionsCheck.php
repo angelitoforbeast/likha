@@ -96,7 +96,8 @@ class ChatbotConnectionsCheck extends Command
     private function facebookName(FacebookName $facebook, string $page, array $probed, \DateTimeInterface $since, array &$counts): void
     {
         try {
-            $counts[$facebook->lookup($page, $probed, $since) !== null ? 'facebook_names' : 'facebook_unknown']++;
+            // Spec 430: nightly() asks Meta only for a page ID never checked before.
+            $counts[$facebook->nightly($page, $probed, $since) !== null ? 'facebook_names' : 'facebook_unknown']++;
         } catch (Throwable $e) {
             report($e);
             $counts['errors']++;

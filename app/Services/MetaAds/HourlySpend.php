@@ -42,9 +42,10 @@ class HourlySpend
      * One request per selected ad account per day (plus pages). A rate limit or block on any account stops the run
      * ("skipped"): asking again within the hour would only extend it, and the next hourly run tries again.
      * $pause: seconds between requests, for a backfill over many days.
+     * $scheduled (spec 430): the hourly run of the schedule, which skips while this company's sync runs or just ended.
      * @param list<string> $days Y-m-d
      */
-    public function run(array $days, int $pause = 0): UploadLog
+    public function run(array $days, int $pause = 0, bool $scheduled = false): UploadLog
     {
         $log = UploadLog::create([
             'type' => self::LOG_TYPE, 'disk' => 'api', 'path' => 'meta', 'status' => 'processing', 'started_at' => now(),
@@ -53,6 +54,13 @@ class HourlySpend
         ]);
         if (!Sync::writeMode() || !Sync::accounts()) {
             $log->update(['status' => 'skipped', 'error_message' => !Sync::writeMode() ? 'Write mode is off.' : Sync::NO_ACCOUNTS, 'finished_at' => now()]);
+            return $log;
+        }
+        // Spec 430: one hour without the hourly is cheaper than both on Meta together (the limit hit pauses every Meta call
+        // and the sync loses accounts); the next hour tries again.
+        if ($scheduled && ($why = Sync::hourlyBlocked()) !== null) {
+            $log->update(['status' => 'skipped', 'error_message' => "Meta sync: {$why}, run skipped", 'finished_at' => now()]);
+            Log::info('MetaAds hourly: run skipped', ['reason' => $why]);
             return $log;
         }
 

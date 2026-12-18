@@ -158,6 +158,20 @@ class Sync
             . $until->format('g:i A') . '.', 'until' => $until];
     }
 
+    /**
+     * Spec 430: why the scheduled hourly run (meta-ads:hourly) skips now, by the same rule as Sync now: this company's sync
+     * is queued or running, or one ended less than COOLDOWN_MINUTES ago. Both read Meta through the same app, and an
+     * hourly run on top of a sync tripped its request limit, which made the sync skip accounts. A run unfinished for longer
+     * than OVERLAP_MINUTES is dead and does not block (running()). null = it can run.
+     */
+    public static function hourlyBlocked(): ?string
+    {
+        $blocked = self::syncNowBlocked();
+        if ($blocked === null) return null;
+
+        return $blocked['until'] === null ? 'sync running' : 'sync just finished';
+    }
+
     /** The next automatic sync for the page, Manila: the due time, or the next tick when it is already due. */
     public static function nextRun(): ?Carbon
     {

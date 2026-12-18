@@ -50,7 +50,8 @@ class MetaAdsHourly extends Command
             $pause = max(0, (int) $this->option('pause'));
         }
 
-        $log = $hourly->run($days, $pause);
+        // Spec 430: the scheduled run skips while this company's sync runs or just ended; a backfill is asked for by hand.
+        $log = $hourly->run($days, $pause, (bool) $this->option('scheduled'));
         $this->info("Meta hourly #{$log->id} " . implode(', ', [reset($days), end($days)]) . ": {$log->status}, rows {$log->processed_rows}");
         if ($log->error_message) $this->warn($log->error_message);
 

@@ -30,8 +30,26 @@ class FacebookName
     /** Ang Graph lookup ay sa Test at sa gabi-gabing run: maikli, at walang ulit sa rate limit (isang tawag bawat connection). */
     private const GRAPH_TIMEOUT = 10;
 
+    /** Spec 430: set during nightly(), so lookup() asks Meta only for a page ID never checked before. */
+    private bool $metaOnce = false;
+
     public function __construct(private PageSettings $settings, private ForbeastPageSetup $forbeast, private Connections $connections, private Graph $graph)
     {
+    }
+
+    /**
+     * Spec 430: the nightly run's lookup. The gateways are probed as in lookup(), but the Meta Ads connections are asked
+     * only when this page ID has no name check saved yet (any source, unknown too): asking again every night failed every
+     * time and only used up the Meta app's request limit. Save and Test still use lookup(), which asks Meta.
+     */
+    public function nightly(string $page, array $skip, \DateTimeInterface $since): ?array
+    {
+        $this->metaOnce = true;
+        try {
+            return $this->lookup($page, $skip, $since);
+        } finally {
+            $this->metaOnce = false;
+        }
     }
 
     /** Isinusulat ang pangalang nabasa ng $source para sa $pageId, at ang subok. */
@@ -97,7 +115,9 @@ class FacebookName
             if ($this->fromProbe($page, $pageId, $p, $gw)) return ['name' => $p['name'], 'source' => $gw];
         }
 
-        foreach ($this->connections->all() as $c) {
+        // Spec 430: in the nightly run, an ID already checked gets no Meta call; the check is stamped below as before.
+        $askMeta = !$this->metaOnce || $last === null || $last['id'] !== $pageId;
+        foreach ($askMeta ? $this->connections->all() : [] as $c) {
             if (($c['status'] ?? 'ok') === 'expired') continue;
             $token = $this->connections->token($c);
             if ($token === null || $token === '') continue;
