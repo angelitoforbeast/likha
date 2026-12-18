@@ -52,22 +52,22 @@ class PageSettings421bTest extends ChatblastTestCase
         $data = $this->list();
         $type = array_column($data['pages'], 'bot_type', 'page');
         ksort($type);
-        $this->assertSame(['Page Dos' => 'Incepxionbot', 'Page Tres' => 'Botcake', 'Page Uno' => 'Botcake'], $type);
-        $this->assertSame(['Botcake', 'Incepxionbot'], $data['facets']['type']);
-        $this->assertSame('Incepxionbot', $this->getJson('/chatbot/pages-api/page?page=2002')->assertOk()->json('page.bot_type'));
+        $this->assertSame(['Page Dos' => 'IncepxionBot', 'Page Tres' => 'Botcake', 'Page Uno' => 'Botcake'], $type);
+        $this->assertSame(['Botcake', 'IncepxionBot'], $data['facets']['type']);
+        $this->assertSame('IncepxionBot', $this->getJson('/chatbot/pages-api/page?page=2002')->assertOk()->json('page.bot_type'));
     }
 
     public function test_421b_b_the_column_filters_are_applied_by_the_site_and_combine(): void
     {
         $this->actingAs($this->user());
         $this->assertCount(3, $this->list()['pages']);
-        $this->assertSame(['Page Dos'], $this->names($this->list(['f_type' => 'Incepxionbot'])));
+        $this->assertSame(['Page Dos'], $this->names($this->list(['f_type' => 'IncepxionBot'])));
         $this->assertSame(['Page Tres'], $this->names($this->list(['f_active' => 'off'])));
         $this->assertSame(['Page Uno'], $this->names($this->list(['f_flow' => rawurlencode('Main Flow (from Copy, long name)')])), 'a flow name with a comma');
         $this->assertEqualsCanonicalizing(['Page Dos', 'Page Tres'], $this->names($this->list(['f_flow' => '(none)'])));
         $this->assertSame(['Page Uno'], $this->names($this->list(['f_product' => 'kape'])));
         // Two filters at once: both must hold.
-        $this->assertSame([], $this->names($this->list(['f_type' => 'Incepxionbot', 'f_product' => 'kape'])));
+        $this->assertSame([], $this->names($this->list(['f_type' => 'IncepxionBot', 'f_product' => 'kape'])));
         $this->assertSame(['Page Uno'], $this->names($this->list(['f_type' => 'Botcake', 'f_active' => 'on'])));
         // Status, chats today, last edited.
         $this->assertSame(['Page Uno'], $this->names($this->list(['f_status' => 'ready'])));
@@ -76,8 +76,8 @@ class PageSettings421bTest extends ChatblastTestCase
         $this->assertSame([], $this->list(['f_by' => 'Nobody here'])['pages']);
         $this->assertSame([], $this->list(['f_since' => now()->addDay()->toDateString()])['pages']);
         // The answer says what it filtered with, and how many pages there are without the filters.
-        $data = $this->list(['f_type' => 'Incepxionbot', 'f_unknown' => 'x']);
-        $this->assertSame(['type' => ['Incepxionbot']], $data['filters']);
+        $data = $this->list(['f_type' => 'IncepxionBot', 'f_unknown' => 'x']);
+        $this->assertSame(['type' => ['IncepxionBot']], $data['filters']);
         $this->assertSame(3, $data['total']);
     }
 
@@ -99,7 +99,8 @@ class PageSettings421bTest extends ChatblastTestCase
         $this->actingAs($this->user());
         $row = collect($this->list()['pages'])->firstWhere('page', 'Page Dos');
         $this->assertSame($this->getJson('/chatbot/pages-api/page?page=2002')->assertOk()->json('page.bot_type'), $row['bot_type']);
-        $this->assertSame('Forbeast', $row['bot_type']);
+        $this->assertSame('IncepxionBot', $row['bot_type']); // spec 426: Bot type is IncepxionBot on either gateway
+        $this->assertSame('Forbeast', $row['replies_via'], 'Replies via still names the gateway that answers');
     }
 
     public function test_421b_b_filter_params_are_cleaned(): void

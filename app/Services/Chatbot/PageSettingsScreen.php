@@ -251,9 +251,10 @@ class PageSettingsScreen
             $provider = ($v['chatbot.provider'] ?? '') === ChatbotProvider::GATEWAY ? ChatbotProvider::GATEWAY : ChatbotProvider::BOTCAKE;
             $out[] = [
                 'page' => $page, 'page_id' => $pageId, 'active' => ($v['chatbot.active'] ?? '1') !== '0',
-                'replies_via' => $via = $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::resolve($v['chatbot.' . Gateways::KEY] ?? null)) : 'Botcake',
-                // Spec 421b: the "Bot type" column, what answers for the page (the same value as Replies via).
-                'bot_type' => $via,
+                'replies_via' => $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::resolve($v['chatbot.' . Gateways::KEY] ?? null)) : 'Botcake',
+                // Spec 421b: the "Bot type" column, what answers for the page. Spec 426: Botcake or IncepxionBot, whichever
+                // gateway (forbeast or incepxionbot) carries a gateway page.
+                'bot_type' => self::botType($provider),
                 // Spec 424: Orders or Appointments.
                 'page_type' => $types[$page],
                 'flow' => $flow,
@@ -281,6 +282,19 @@ class PageSettingsScreen
     public const FILTER_ONE = ['active', 'page_type', 'status', 'product', 'today_min', 'today_max', 'by', 'since'];
     public const NONE = '(none)';
 
+    /**
+     * Spec 426: the Bot type column and filter, exactly these two, by the page's provider. Display only: the gateway keys,
+     * stored settings, "via" values and Gateways::LABELS / ChatbotConnections::BOTS (Health, Speed, Replies) are unchanged.
+     */
+    public const BOT_TYPES = [ChatbotProvider::BOTCAKE => 'Botcake', ChatbotProvider::GATEWAY => 'IncepxionBot'];
+    /** Spec 426: Bot type filter values in addresses saved before 426 (lower case), read as today's. */
+    public const OLD_BOT_TYPES = ['forbeast' => 'IncepxionBot', 'incepxionbot' => 'IncepxionBot', 'botcake' => 'Botcake'];
+
+    public static function botType(?string $provider): string
+    {
+        return self::BOT_TYPES[$provider === ChatbotProvider::GATEWAY ? ChatbotProvider::GATEWAY : ChatbotProvider::BOTCAKE];
+    }
+
     /** The column filters of a list call, cleaned: unknown names, empty and malformed values left out. @return array<string, mixed> */
     public static function filterParams(array $params): array
     {
@@ -290,6 +304,7 @@ class PageSettingsScreen
             if (!is_string($raw) || trim($raw) === '') continue;
             if (in_array($name, self::FILTER_LISTS, true)) {
                 $list = array_values(array_unique(array_filter(array_map(fn ($x) => mb_substr(trim(rawurldecode($x)), 0, 200), explode(',', $raw)), fn ($x) => $x !== '')));
+                if ($name === 'type') $list = array_values(array_unique(array_map(fn ($x) => self::OLD_BOT_TYPES[mb_strtolower($x)] ?? $x, $list)));
                 if ($list) $out[$name] = array_slice($list, 0, 50);
                 continue;
             }
@@ -322,7 +337,8 @@ class PageSettingsScreen
         $by = array_values(array_unique(array_filter(array_map(fn ($r) => $r['edited']['by'] ?? null, $rows))));
         sort($by, SORT_NATURAL | SORT_FLAG_CASE);
 
-        return ['type' => $pick('bot_type'), 'flow' => $pick('flow', true), 'team' => $pick('team', true), 'by' => $by,
+        // Spec 426: Bot type offers exactly Botcake and IncepxionBot, whichever the listed pages use.
+        return ['type' => array_values(self::BOT_TYPES), 'flow' => $pick('flow', true), 'team' => $pick('team', true), 'by' => $by,
             'status' => ['ready', 'problem', 'no_flow', ...array_keys(ProblemsPanel::LEVELS)]];
     }
 
@@ -561,7 +577,7 @@ class PageSettingsScreen
         return [
             'page' => [
                 'page' => $page, 'page_id' => $pageId ?: null, 'active' => ($values['active'] ?? '1') !== '0',
-                'provider' => $provider, 'replies_via' => $via = $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::active($page)) : 'Botcake', 'bot_type' => $via,
+                'provider' => $provider, 'replies_via' => $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::active($page)) : 'Botcake', 'bot_type' => self::botType($provider),
                 'flow' => $flow, 'flow_text' => $flow === null && trim((string) ($values['flow'] ?? '')) !== '' ? (string) $values['flow'] : null,
                 'status' => self::status($problems, $flow), 'team' => $this->teams()[Company::pageKey($page)] ?? null,
                 'today' => (int) ($this->todayChats()[$pageId] ?? 0), 'edited' => $edits[$this->settings->pageKey($page)] ?? null,
