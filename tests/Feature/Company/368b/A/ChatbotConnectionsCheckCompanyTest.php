@@ -38,7 +38,8 @@ class ChatbotConnectionsCheckCompanyTest extends ChatblastTestCase
             $m->shouldReceive('token')->andReturnUsing(fn (string $page) => '');
             $m->shouldReceive('retest')->never();
         });
-        $this->mock(FacebookName::class, fn ($m) => $m->shouldReceive('lookup')->andReturnUsing($record('facebook')));
+        // Spec 430: the nightly run looks the name up through nightly() (lookup() without the Meta retry).
+        $this->mock(FacebookName::class, fn ($m) => $m->shouldReceive('nightly')->andReturnUsing($record('facebook')));
     }
 
     public function test_S_368b_3_every_page_is_checked_as_its_own_company(): void
