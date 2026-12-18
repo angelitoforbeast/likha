@@ -117,4 +117,16 @@ class PageSettingsPasteMap427Test extends ChatblastTestCase
         for ($i = 1; $i < PageSettingsApi::PASTE_MAP_MAX; $i++) $this->pasteMap(['299'], null, ['price'])->assertOk();
         $this->pasteMap(['299'], null, ['price'])->assertStatus(429)->assertJsonPath('error', 'Too many pastes. Try again in a minute.');
     }
+
+    /** Review 427: one person has 30 AI pastes a minute across the old grid's route and Page settings, not 30 on each. */
+    public function test_S_427_the_old_grid_and_page_settings_share_one_limit(): void
+    {
+        $this->actingAs($this->user());
+        $this->ai([0 => 'price']);
+
+        for ($i = 0; $i < 20; $i++) $this->postJson('/chatbot/paste-map', ['page_name' => 'Daily Cart Shop', 'cells' => ['299']])->assertOk();
+        for ($i = 20; $i < PageSettingsApi::PASTE_MAP_MAX; $i++) $this->pasteMap(['299'], null, ['price'])->assertOk();
+        $this->pasteMap(['299'], null, ['price'])->assertStatus(429);
+        $this->postJson('/chatbot/paste-map', ['page_name' => 'Daily Cart Shop', 'cells' => ['299']])->assertStatus(429);
+    }
 }

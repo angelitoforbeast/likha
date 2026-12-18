@@ -521,8 +521,12 @@
         Promise.race([api('paste-map', 'POST', {page: pg.page, cells: row.cells, header: row.header, guesses: guesses}),
           new Promise(function (ok) { setTimeout(function () { ok({ok: false, data: {}}); }, AI_WAIT_MS); })]).then(function (r) {
           if (seq !== ai.seq) return;
+          off = {}; // the answer replaces the preview: every field is ticked again
           if (r.ok && Array.isArray(r.data.mapping)) { ai.state = 'mapped'; ai.mapping = r.data.mapping; ai.missing = Array.isArray(r.data.missing) ? r.data.missing : []; }
-          else { ai.state = 'fallback'; ai.note = r.data.note || 'AI could not map this paste, so the header/position mapping was used.'; }
+          else {
+            ai.state = 'fallback';
+            ai.note = r.data.note || (r.status === 429 && r.data.error ? r.data.error + ' The header/position mapping was used.' : 'AI could not map this paste, so the header/position mapping was used.');
+          }
           if (tab === 'row') paintRow(false);
         });
       }, 400);
@@ -544,7 +548,7 @@
       } else if (ai.state === 'asking') {
         return {html: '<p class="mx-6 mt-4 text-sm text-gray-500">Asking AI which field each value goes to…</p>', n: 0};
       } else if (ai.state === 'mapped') {
-        var m = P.aiChanges({cells: ai.row.cells, mapping: ai.mapping, fields: st.data.fields, current: cur, blanksEmpty: blanks === 'clear'});
+        var m = P.aiChanges({cells: ai.row.cells, mapping: ai.mapping, fields: st.data.fields.filter(shown), current: cur, blanksEmpty: blanks === 'clear'});
         changes = m.changes; same = m.same;
         var item = P.itemMismatch(ai.row.cells, ai.row.cells.map(function (_, i) { var x = ai.mapping.find(function (y) { return y && y.cell === i; }); return x ? x.key : null; }), cur.item_name_in_jnt_dashboard);
         var miss = P.missingText(ai.missing);
