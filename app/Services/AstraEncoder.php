@@ -122,7 +122,7 @@ class AstraEncoder
         return self::apiKeyInfo()['key'];
     }
 
-    /** ['key' => string|null, 'source' => 'settings'|'env_astra'|'env_openai'|'wala', 'masked' => '…1234'] — para sa settings page (hindi ipinapakita ang buong key). */
+    /** ['key' => string|null, 'source' => 'settings'|'company'|'env_astra'|'env_openai'|'wala', 'masked' => '…1234'] — para sa settings page (hindi ipinapakita ang buong key). */
     public static function apiKeyInfo(): array
     {
         try {
@@ -144,6 +144,21 @@ class AstraEncoder
         $k = (string) (config('services.openai.key') ?: env('OPENAI_API_KEY', ''));
         if (trim($k) !== '') return ['key' => trim($k), 'source' => 'env_openai', 'masked' => '…' . substr(trim($k), -4)];
         return ['key' => null, 'source' => 'wala', 'masked' => ''];
+    }
+
+    /**
+     * The KEY evidence line's label for a key source. A source without a label shows its own name, so a new source
+     * never stops the row before the model call (the company key source once did, and every row of that company failed).
+     */
+    public static function keySourceLabel(string $source): string
+    {
+        return [
+            'settings'   => 'settings page (database)',
+            'company'    => 'company settings',
+            'env_astra'  => '.env ASTRA_ENCODER_API_KEY',
+            'env_openai' => '.env OPENAI_API_KEY',
+            'wala'       => 'WALA',
+        ][$source] ?? $source;
     }
 
     /** I-save (encrypted) o burahin ang key mula sa settings page. */
@@ -286,7 +301,7 @@ class AstraEncoder
         $keyInfo = self::apiKeyInfo();
         $apiKey  = $keyInfo['key'];
         $this->keySource = $keyInfo['source'];
-        $this->evidence[] = 'KEY: ' . ['settings' => 'settings page (database)', 'env_astra' => '.env ASTRA_ENCODER_API_KEY', 'env_openai' => '.env OPENAI_API_KEY', 'wala' => 'WALA'][$keyInfo['source']];
+        $this->evidence[] = 'KEY: ' . self::keySourceLabel((string) $keyInfo['source']);
         if (!$apiKey) return $this->finish(['status' => 'failed', 'final_code' => null, 'message' => 'No OPENAI_API_KEY'], $t0);
 
         // Isang basa lang kada row, bago ang tawag sa model: ang buong row ay iisang set ng rules.

@@ -139,7 +139,7 @@
           Kasalukuyang gamit:
           @php $src = $astraKey['source'] ?? 'wala'; @endphp
           <span class="inline-block rounded px-2 py-0.5 text-xs font-semibold {{ $src === 'settings' ? 'bg-emerald-100 text-emerald-800' : ($src === 'wala' ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700') }}">
-            {{ ['settings' => 'Settings (database)', 'env_astra' => '.env ASTRA_ENCODER_API_KEY', 'env_openai' => '.env OPENAI_API_KEY (shared)', 'wala' => 'WALANG KEY'][$src] ?? $src }}
+            {{ ['settings' => 'Settings (database)', 'company' => 'Company settings', 'env_astra' => '.env ASTRA_ENCODER_API_KEY', 'env_openai' => '.env OPENAI_API_KEY (shared)', 'wala' => 'WALANG KEY'][$src] ?? $src }}
           </span>
           @if(!empty($astraKey['masked'])) <span class="font-mono text-gray-600 ml-1">{{ $astraKey['masked'] }}</span> @endif
         </div>
