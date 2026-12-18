@@ -28,7 +28,11 @@ class PageSettingsApi
         'changes' => 'GET', 'connections' => 'GET', 'ad-groups' => 'GET',
         'save' => 'POST', 'active' => 'POST', 'provider' => 'POST', 'cells' => 'POST', 'column' => 'POST',
         'upload' => 'POST', 'generate' => 'POST', 'generate-estimate' => 'POST', 'generate-status' => 'GET',
+        'paste-map' => 'POST',
     ];
+
+    /** Spec 427: Paste a row asks the AI per person at most this many times a minute (the old grid's paste-map throttle). */
+    public const PASTE_MAP_MAX = 30;
 
     /** Generate starts per person: at most this many in GENERATE_WINDOW seconds (each one is an AI question). */
     public const GENERATE_MAX = 30;
@@ -62,6 +66,7 @@ class PageSettingsApi
                 'cells' => $this->old('cells', ['changes' => $params['changes'] ?? null, 'blanks_empty' => !empty($params['blanks_empty'])], 'POST'),
                 'column' => $this->old('column', ['name' => self::str($params, 'name', 100), 'used_for' => self::str($params, 'used_for', 20), 'change' => !empty($params['change'])], 'POST'),
                 'ad-groups' => $this->adGroups($params),
+                'paste-map' => $this->pasteMap($params),
                 'upload' => $this->withPage($params, fn (string $p) => $this->upload($p, $params)),
                 'generate' => $this->withPage($params, fn (string $p) => $this->generate($p, $params)),
                 'generate-estimate' => $this->withPage($params, fn (string $p) => [200, app(PageGenerate::class)->estimate($p, is_array($params['form'] ?? null) ? $params['form'] : [])]),
@@ -158,6 +163,20 @@ class PageSettingsApi
         \Illuminate\Support\Facades\RateLimiter::hit($key, self::GENERATE_WINDOW);
 
         return [200, ['token' => app(PageGenerate::class)->start($page, $form, $only)]];
+    }
+
+    /**
+     * Spec 427: Page settings > Paste a row uses the old grid's paste (specs 141/152): the AI's field per cell with the
+     * sheet-order guesses, then the Seq order rule, through the old grid's own action. A mapping only, never a value.
+     */
+    private function pasteMap(array $params): array
+    {
+        $key = 'page-paste-map:' . Auth::id();
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($key, self::PASTE_MAP_MAX)) return [429, ['error' => 'Too many pastes. Try again in a minute.']];
+        \Illuminate\Support\Facades\RateLimiter::hit($key, 60);
+
+        return $this->old('pasteMap', ['page_name' => $this->pageName($params), 'cells' => $params['cells'] ?? null, 'header' => $params['header'] ?? null,
+            'guesses' => $params['guesses'] ?? null], 'POST');
     }
 
     private function adGroups(array $params): array
