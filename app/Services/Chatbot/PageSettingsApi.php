@@ -34,6 +34,9 @@ class PageSettingsApi
     /** Spec 427: Paste a row asks the AI per person at most this many times a minute (the old grid's paste-map throttle). */
     public const PASTE_MAP_MAX = 30;
 
+    /** The prefix of the old grid's paste-map throttle (routes/web.php, throttle:30,1,chatbot-paste-map). */
+    public const PASTE_MAP_LIMITER = 'chatbot-paste-map';
+
     /** Generate starts per person: at most this many in GENERATE_WINDOW seconds (each one is an AI question). */
     public const GENERATE_MAX = 30;
     public const GENERATE_WINDOW = 600;
@@ -171,7 +174,9 @@ class PageSettingsApi
      */
     private function pasteMap(array $params): array
     {
-        $key = 'page-paste-map:' . Auth::id();
+        // The old route's own limiter key (throttle:30,1,chatbot-paste-map: the prefix and the user's hashed id), so one
+        // person has PASTE_MAP_MAX a minute across the old grid and Page settings.
+        $key = self::PASTE_MAP_LIMITER . sha1((string) Auth::id());
         if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($key, self::PASTE_MAP_MAX)) return [429, ['error' => 'Too many pastes. Try again in a minute.']];
         \Illuminate\Support\Facades\RateLimiter::hit($key, 60);
 

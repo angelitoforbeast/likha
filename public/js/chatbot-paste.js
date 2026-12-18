@@ -64,23 +64,28 @@
   }
 
   /**
-   * Spec 427, the old Seq order rule (spec 152) on a row without header: when the position order puts a link in a
-   * follow-up text or a text in a follow-up image, the follow-up cells go by what they are, in sheet order: links to
-   * Seq Img n, n+1, … and texts to Seq n, n+1, …, n = the first follow-up column's number; blanks get no field. keys:
-   * the position field per cell; the answer is the keys to use (the same keys when the order fits).
+   * Spec 427, the old Seq order rule (spec 152) on a row without header: when the position order puts an IMAGE link
+   * in a follow-up text, the follow-up cells go by what they are, in sheet order: image links to Seq Img n, n+1, …
+   * and everything else (a shop link too) to Seq n, n+1, …, n = the first follow-up column's number; blanks get no
+   * field. keys: the position field per cell; the answer is the keys to use (the same keys when the order fits).
    */
   var SEQ = /^seq_(img_)?(\d+)$/;
+  // An image link: http(s), one word, ending in .jpg/.jpeg/.png/.webp/.gif (a query or # after it is fine) or a botcake.pro/i/ link.
+  function isImageValue(v) {
+    v = String(v == null ? '' : v).trim();
+    return /^https?:\/\/\S+$/i.test(v) && (/\.(jpe?g|png|webp|gif)([?#]\S*)?$/i.test(v) || /^https?:\/\/(www\.)?botcake\.pro\/i\//i.test(v));
+  }
   function seqByContent(cells, keys, columns) {
     var known = Object.create(null), at = [];
     columns.forEach(function (c) { known[c.key] = true; });
     keys.forEach(function (k, i) { if (k && SEQ.test(k)) at.push(i); });
     var val = function (i) { return String(cells[i] == null ? '' : cells[i]).trim(); };
-    var misfit = at.some(function (i) { return val(i) !== '' && !!SEQ.exec(keys[i])[1] !== isLinkOnly(val(i)); });
+    var misfit = at.some(function (i) { return !SEQ.exec(keys[i])[1] && isImageValue(val(i)); });
     if (!misfit) return keys;
     var n = +SEQ.exec(keys[at[0]])[2], next = {img: n, text: n}, out = keys.slice();
     at.forEach(function (i) {
       if (val(i) === '') { out[i] = null; return; }
-      var kind = isLinkOnly(val(i)) ? 'img' : 'text', k = (kind === 'img' ? 'seq_img_' : 'seq_') + next[kind]++;
+      var kind = isImageValue(val(i)) ? 'img' : 'text', k = (kind === 'img' ? 'seq_img_' : 'seq_') + next[kind]++;
       out[i] = known[k] ? k : null;
     });
     return out;
@@ -141,9 +146,11 @@
     var header = isHeader(rows[0], columns, sheet) ? rows[0] : null, cells = rows[header ? 1 : 0] || [];
     var start = 0;
     columns.forEach(function (c, i) { if (c.key === startKey) start = i; });
-    var keys = cells.map(function (_, i) {
+    var keys = [];
+    cells.forEach(function (_, i) {
       var c = header ? find(header[i]) : columns[start + i];
-      return c ? c.key : null;
+      // Spec 427 (sheet): only the first column named for a field gets it, as in plan.
+      keys.push(c && !(sheet && header && keys.indexOf(c.key) !== -1) ? c.key : null);
     });
     return sheet && !header ? seqByContent(cells, keys, columns) : keys;
   }
@@ -255,7 +262,8 @@
       first.forEach(function (v, i) {
         var k = norm(v);
         if (RESERVED.indexOf(k) !== -1) { out.reserved = true; map[i] = null; }
-        else if (find(v)) map[i] = find(v);
+        // Spec 427 (sheet): a second column for a field already named ("Seq 1b" after "Seq 1a") is listed, not used.
+        else if (find(v) && !(input.sheet && map.indexOf(find(v)) !== -1)) map[i] = find(v);
         else { map[i] = null; if (k !== '') out.ignored.push(String(v).trim()); }
       });
       if (!rows.length) { out.error = 'Only a header line was pasted: add the values under it.'; return out; }

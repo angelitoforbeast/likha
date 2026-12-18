@@ -272,6 +272,45 @@ class PasteSheetColumns427Test extends TestCase
         $this->assertSame($want, self::changed($this->plan(self::line($old), true, 'seq_img_1')));
     }
 
+    /** Review 427 (major): only an IMAGE link in a text slot reorders; a follow-up text that is a plain link stays a text. */
+    public function test_S_427_3_a_follow_up_text_that_is_a_shop_link_never_reorders_the_row(): void
+    {
+        $old = [];
+        for ($n = 1; $n <= 10; $n++) array_push($old, self::img($n), $n === 2 ? 'https://shopee.ph/x' : self::text($n));
+        $want = [];
+        for ($n = 1; $n <= 10; $n++) { $want[] = 'seq_img_' . $n . '|' . self::img($n); $want[] = 'seq_' . $n . '|' . ($n === 2 ? 'https://shopee.ph/x' : self::text($n)); }
+        $positions = [];
+        for ($n = 1; $n <= 10; $n++) array_push($positions, 'seq_img_' . $n, 'seq_' . $n);
+
+        $this->assertSame($positions, $this->call('positionKeys', self::line($old), self::columns(), 'seq_img_1', true), 'by position');
+        $this->assertSame($want, self::changed($this->plan(self::line($old), true, 'seq_img_1')));
+
+        // Texts first with a shop link among them, then images: the images still go to Seq Img 1…10, the link stays Seq 2.
+        $texts = array_map(fn ($n) => $n === 2 ? 'https://shopee.ph/x' : self::text($n), range(1, 10));
+        $imgs = array_map(fn ($n) => $n === 3 ? 'https://cdn.example.test/p3.JPG?w=600' : self::img($n), range(1, 10));
+        $keys = $this->call('positionKeys', self::line([...$texts, ...$imgs]), self::columns(), 'seq_img_1', true);
+        $this->assertSame(array_merge(array_map(fn ($n) => 'seq_' . $n, range(1, 10)), array_map(fn ($n) => 'seq_img_' . $n, range(1, 10))), $keys);
+    }
+
+    /** Review 427 (minor): a second column for the same field ("Seq 1a", "Seq 1b") is listed as ignored, never silently dropped. */
+    public function test_S_427_1_a_second_column_for_the_same_field_is_listed_as_ignored(): void
+    {
+        $text = self::line(['Seq 1a', 'Seq 1b', 'PRICE']) . "\n" . self::line(['first', 'second', '299']);
+        $plan = $this->plan($text);
+        $this->assertSame(['Seq 1b'], $plan['ignored']);
+        $this->assertSame(['price|299', 'seq_1|first'], self::changed($plan));
+        $this->assertSame(['seq_1', null, 'price'], $this->call('positionKeys', $text, self::columns(), 'price', true), 'the AI gets no second guess for Seq 1');
+    }
+
+    /** Review 427 (minors): the page type's fields only, a new answer ticks every field again, the limit's own words. */
+    public function test_S_427_the_editor_pastes_only_shown_fields_and_shows_the_limit(): void
+    {
+        $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-editor.js');
+        $this->assertStringContainsString('fields: st.data.fields.filter(shown)', $src);
+        $this->assertMatchesRegularExpression("/if \\(seq !== ai\\.seq\\) return;\\s*off = \\{\\};/", $src, 'the answer replaces the preview: no field stays unticked');
+        $this->assertStringContainsString("r.status === 429 && r.data.error", $src);
+    }
+
     public function test_S_427_8_without_the_sheet_option_the_old_callers_read_as_before(): void
     {
         // The old grid's Edit, the list's bulk paste and Table view do not pass sheet: the staff header is not read there.
