@@ -91,6 +91,23 @@
       align-items: center; justify-content: center; padding: 0; border: 1.5px solid #6366f1; border-radius: 999px; background: #fff; color: #4f46e5; cursor: crosshair; }
     .oc-plus:hover { background: #eef2ff; }
     .oc-plus:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+    /* Spec 435: a Team box: one card (456 x 310) with the team's header, "Team Leaders · n of 2" and its 2 slots, "Members ·
+       n of 6" and its 6 slots in 3 rows; an empty slot says "+ Add leader" / "+ Add member". */
+    .oc-node.oc-teambox { width: 456px; }
+    .oc-teambox .oc-band { height: 34px; font-size: 13px; }
+    .oc-slots { display: grid; gap: 6px; padding: 12px; }
+    .oc-slot-head { margin: 0; font-size: 12px; line-height: 18px; font-weight: 600; color: #475569; }
+    .oc-slot-grid + .oc-slot-head { margin-top: 6px; }
+    .oc-slot-grid { display: grid; grid-template-columns: 210px 210px; column-gap: 12px; row-gap: 8px; }
+    .oc-slot { display: flex; height: 44px; box-sizing: border-box; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 10px;
+      background: #fff; font: inherit; font-size: 13px; line-height: 18px; font-weight: 600; color: #0f172a; text-align: left; cursor: pointer; }
+    .oc-slot:hover { background: #f8fafc; }
+    .oc-slot:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+    .oc-slot.empty { border: 1.5px dashed #cbd5e1; background: #fcfdfe; color: #4f46e5; }
+    .oc-slot.left { color: #64748b; font-style: italic; }
+    .oc-slot:disabled { cursor: default; }
+    .oc-slot .oc-av { width: 28px; height: 28px; font-size: 11px; }
+    .oc-slot .oc-slot-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     /* Spec 419b: a team's area: its members' row on the team's tint, "Team 1 · 4 of 6 staff" and "+ Add member". */
     .oc-areas { position: absolute; left: 0; top: 0; }
     .oc-area { position: absolute; box-sizing: border-box; border: 1px solid var(--team-border); border-radius: 16px; background: var(--team-tint); }
@@ -443,7 +460,8 @@
     const whoText = (box) => { const h = holder(box); return h === null ? 'Vacant' : h.left ? 'Vacant (left)' : h.name; };
     const canBox = (id) => L.inScope(rights.boxes, rights.below, boxes(), id);
     const canOrg = (id) => org !== null && L.inScope(rights.org, rights.below, boxes(), id);
-    const canAdd = (parent) => L.canAddUnder(rights, boxes(), parent);
+    // Spec 435: no box goes into a Team box or a slot (its people go in through its slots).
+    const canAdd = (parent) => !(org !== null && parent !== null && (L.isTeamCard(org, parent) || L.slotOf(org, parent) !== null)) && L.canAddUnder(rights, boxes(), parent);
     // Spec 419b-2 B2: a co-leader drop is a team change: the dragged box and the team's first box in the person's reach.
     const canTeam = (id, target) => { const lead = org === null ? null : L.leadOf(org, target); return lead !== null && canOrg(id) && canOrg(lead); };
     const teamName = (lead) => (L.teamList(org, boxes()).find((t) => t.box_id === lead) || {name: ''}).name;
@@ -475,6 +493,7 @@
     // A Team Leader box carries its team's header (name, pages); a box of the team level with no team, "No team yet" and
     // "Make team" (only there: spec 419b item 8). A box with no box above it that is not the top: "Not connected".
     function nodeEl(box) {
+        if (org !== null && L.isTeamCard(org, box.id)) return cardEl(box);
         const meta = L.metaOf(org, box.id);
         const movable = canBox(box.id) && rights.boxes !== 'none';
         const h = holder(box), filled = h !== null && !h.left;
@@ -518,6 +537,38 @@
                 title: 'Add a box under this one. Or drag to a box to put it under this one.'}, icon('plus', 14)));
         }
         return node;
+    }
+
+    // Spec 435: a Team box: one card. Its header (the team's name and pages), "Team Leaders · n of 2" with 2 slots and
+    // "Members · n of 6" with 6 slots; a slot opens its panel (pick, change or remove the person; read-only without the
+    // rights of a team change). The boxes under it hang below it as under any box (its chevron folds them); no "+".
+    function cardEl(box) {
+        const card = L.cardView(org, boxes(), box.id, people);
+        const movable = canBox(box.id) && rights.boxes !== 'none';
+        const kids = L.cardChildren(org, boxes(), box.id).length > 0, folded = collapsed.includes(box.id);
+        const unconnected = L.isUnconnected(org, box.id);
+        const slot = (s) => el('button', {type: 'button', class: 'oc-slot' + (s.name === null ? ' empty' : '') + (s.left ? ' left' : ''), 'data-slot': s.role,
+            'data-slot-index': String(s.index), 'data-slot-box': s.box_id, 'aria-label': (s.role === 'leader' ? 'Team Leader slot ' : 'Member slot ') + (s.index + 1) + ': ' + s.label,
+            onclick: (ev) => { ev.stopPropagation(); leave(() => openSlot(box.id, s.role, s.box_id)); }}, [
+            s.name !== null ? el('span', {class: 'oc-av', style: 'background:' + s.color, 'aria-hidden': 'true', text: s.initials}) : null,
+            el('span', {class: 'oc-slot-name', text: s.label})]);
+        return el('div', {class: 'oc-node oc-teambox' + (unconnected ? ' unconnected' : '') + (movable ? ' movable' : '')
+                + (panel && (panel.kind === 'box' || panel.kind === 'team' || panel.kind === 'slot') && panel.id === box.id ? ' sel' : ''),
+            'data-id': box.id, 'data-kind': 'team', tabindex: '0', role: 'button', 'aria-label': 'Team box ' + card.name + '. Press Enter to open this box.'}, [
+            box.parent_id ? el('span', {class: 'oc-handle', title: movable ? 'Drag to move this box' : null}) : null,
+            el('div', {class: 'oc-band', 'data-team': '', style: 'background:' + (card.color ? card.color.band : '#0d9488'), title: card.pages}, [
+                el('span', {class: 'oc-team-name', text: card.name}), el('span', {style: 'flex:1'}),
+                unconnected ? el('span', {class: 'oc-band-pages', 'data-not-connected': '', text: 'Not connected'}) : null,
+                card.pagesShort ? el('span', {class: 'oc-band-pages', text: card.pagesShort}) : null,
+                kids ? el('button', {type: 'button', class: 'oc-chev', 'data-fold': box.id, style: 'position:static;flex:none', 'aria-expanded': folded ? 'false' : 'true',
+                    'aria-label': (folded ? 'Show' : 'Hide') + ' the boxes under ' + box.title, onclick: () => toggleFold(box.id)}, icon(folded ? 'down' : 'up', 13)) : null]),
+            el('div', {class: 'oc-slots'}, [
+                el('p', {class: 'oc-slot-head', 'data-slot-head': 'leader', text: card.leadersLabel}),
+                el('div', {class: 'oc-slot-grid'}, card.leaders.map(slot)),
+                el('p', {class: 'oc-slot-head', 'data-slot-head': 'member', text: card.membersLabel}),
+                el('div', {class: 'oc-slot-grid'}, card.members.map(slot)),
+            ]),
+        ]);
     }
 
     function render() {
@@ -632,7 +683,7 @@
     let drag = null;
 
     cv.addEventListener('pointerdown', (ev) => {
-        if (ev.target.closest('.oc-bar, .oc-sheet, .oc-minimap, .oc-make, .oc-linebar, .oc-chev, .oc-addm')) return;
+        if (ev.target.closest('.oc-bar, .oc-sheet, .oc-minimap, .oc-make, .oc-linebar, .oc-chev, .oc-addm, .oc-slot')) return;
         if (ev.pointerType === 'mouse' && ev.button !== 0) return;
         cv.setPointerCapture(ev.pointerId);
         viewMove++;
@@ -903,12 +954,13 @@
         const node = inCanvas ? under.closest('.oc-node') : null, id = node ? node.dataset.id : null;
         const r = id === null ? {action: null, label: null} : L.personDrop(org, boxes(), id, people);
         const ok = r.action === 'fill' ? canBox(id)
-            : r.action === 'add' ? canAdd(id) && L.memberCount(org, boxes(), L.leadOf(org, id)) < L.MAX_STAFF : false;
+            : r.action === 'add' ? canAdd(id) && L.memberCount(org, boxes(), L.leadOf(org, id)) < L.MAX_STAFF
+            : r.action === 'slot' ? canOrg(id) : false; // spec 435: a member slot is a team change
         pdrag.target = ok ? id : null;
         pdrag.action = ok ? r.action : null;
         if (id !== null) {
             const p = places[id];
-            showDrop(ok ? id : null, r.action !== null && !ok && r.action === 'fill' ? "You can't change this box." : r.label, p.x + wOf(id) + 12, p.y + 8);
+            showDrop(ok ? id : null, r.action !== null && !ok && r.action === 'fill' ? "You can't change this box." : r.action === 'slot' && !ok ? L.TEAM_RIGHTS : r.label, p.x + wOf(id) + 12, p.y + 8);
         } else if (inCanvas) {
             const w = toWorld(ev.clientX, ev.clientY);
             showDrop(null, 'Drop on a vacant box or a Team Leader', w.x + 16, w.y + 40);
@@ -929,6 +981,7 @@
         endPersonDrag();
         if (target === null) return;
         if (action === 'fill') return send('PATCH', '/org-chart/boxes/' + target, {save: true, user_id: person.id}, {done: () => {}});
+        if (action === 'slot') return send('PATCH', '/org-chart/boxes/' + target, L.slotBody('member', null, person.id), {done: () => {}});
         send('POST', '/org-chart/boxes', {title: (person.role || staffTitle(target)).slice(0, 80), parent_id: target, add_key: L.newAddKey((a) => crypto.getRandomValues(a)),
             user_id: person.id}, {done: () => {}});
     }
@@ -1107,7 +1160,7 @@
     function showPanel(kind, content) {
         sheet.replaceChildren(...content);
         sheet.hidden = false;
-        sheet.setAttribute('aria-label', {levels: 'Levels and roles', add: 'Add a box', team: 'Team', history: 'History', people: 'People not on the chart'}[kind] || 'Box details');
+        sheet.setAttribute('aria-label', {levels: 'Levels and roles', add: 'Add a box', team: 'Team', slot: 'Team slot', history: 'History', people: 'People not on the chart'}[kind] || 'Box details');
         sheet.scrollTop = 0;
         cv.dataset.panel = kind;
         drawMap();
@@ -1120,13 +1173,14 @@
         sheet.replaceChildren();
         delete cv.dataset.panel;
         drawMap();
-        if (was && (was.kind === 'box' || was.kind === 'team')) world.querySelectorAll('.oc-node.sel').forEach((n) => n.classList.remove('sel'));
+        if (was && (was.kind === 'box' || was.kind === 'team' || was.kind === 'slot')) world.querySelectorAll('.oc-node.sel').forEach((n) => n.classList.remove('sel'));
         if (history.replaceState && location.hash) history.replaceState(null, '', location.pathname + location.search);
     }
     function reopen() {
         if (!panel) return;
         if (panel.kind === 'box') return byId(panel.id) ? openBox(panel.id, true, panel.edits) : closePanel();
         if (panel.kind === 'team') return byId(panel.id) ? openBox(panel.id, true) : closePanel(); // saved: back to the box
+        if (panel.kind === 'slot') return byId(panel.id) ? openBox(panel.id, true) : closePanel(); // spec 435: back to the Team box
         if (panel.kind === 'levels') return openLevels();
         if (panel.kind === 'history') return;
         if (panel.kind === 'people') return panel.draw();
@@ -1142,11 +1196,16 @@
     function openBox(id, keepView, keep) {
         const box = byId(id);
         if (!box) return;
+        // Spec 435: a Team box has its own panel; a slot box (from a link) opens its Team box's slot.
+        if (org !== null && L.isTeamCard(org, id)) return openCard(id, keepView, keep);
+        const slotAt = org === null ? null : L.slotOf(org, id);
+        if (slotAt !== null && byId(slotAt.team)) return openSlot(slotAt.team, slotAt.role, id);
         panel = {kind: 'box', id, edits: {}};
         select(id);
         if (!keepView) centerOn(id);
         const meta = L.metaOf(org, id), mine = canBox(id), organize = canOrg(id);
-        const persons = L.personChoices(boxes(), id, people, (o) => canBox(o.id));
+        // Spec 435: someone in a Team box's slot is changed there (Remove from team), not taken out from another box.
+        const persons = L.personChoices(boxes(), id, people, (o) => canBox(o.id) && (org === null || L.slotOf(org, o.id) === null));
         const now = L.boxForm(box, meta.level, persons.current);
         const form = Object.assign({}, now, keep || {});
         // Values typed before a write elsewhere redrew the panel are kept when they are still offered; else the box's own.
@@ -1248,6 +1307,100 @@
         showPanel('box', parts);
     }
 
+    // Spec 435: a Team box's panel. Box: Title and Under with one Save (it holds no person and its level is the team
+    // level). Team: its name, pages and slots, Edit team and Remove team (with the rights of a team change; others read
+    // it only). Then Remove the box.
+    function openCard(id, keepView, keep) {
+        const box = byId(id);
+        panel = {kind: 'box', id, edits: {}};
+        select(id);
+        if (!keepView) centerOn(id);
+        const mine = canBox(id), organize = canOrg(id), card = L.cardView(org, boxes(), id, people);
+        const now = L.boxForm(box, null, '');
+        const form = Object.assign({}, now, keep || {});
+        const parts = [header(box.title, 'Team box · ' + card.leadersLabel + ' · ' + card.membersLabel, 'Close the box panel')];
+        const title = el('input', {class: 'oc-in', value: form.title, maxlength: '80', disabled: !mine, 'data-field': 'title'});
+        const under = el('select', {class: 'oc-in', disabled: !mine, 'data-field': 'under'},
+            L.underChoices(boxes(), id, people)
+                .filter((c) => c.id === (box.parent_id || '') || c.id === form.parent || (c.id === '' ? mine : L.canMoveUnder(boxes(), id, c.id) && canAdd(c.id)))
+                .map((c) => el('option', {value: c.id, text: c.label})));
+        under.value = form.parent;
+        if (under.value !== form.parent) under.value = now.parent;
+        const read = () => ({title: title.value, parent: under.value, level: '', person: ''});
+        const save = button('primary', 'Save', () => send('PATCH', '/org-chart/boxes/' + id, Object.assign({save: true}, L.saveBody(read(), now, false)),
+            {button: save, done: () => openBox(id, true)}));
+        const cancel = button('secondary', 'Cancel', () => { title.value = now.title; under.value = now.parent; update(); });
+        const bar = el('div', {class: 'oc-btns', 'data-save-bar': '', hidden: true}, [save, cancel]);
+        function update() {
+            const f = read();
+            panel.edits = {};
+            for (const k of ['title', 'parent']) if (f[k] !== now[k]) panel.edits[k] = f[k];
+            bar.hidden = !(mine && Object.keys(L.saveBody(f, now, false)).length > 0);
+            save.disabled = f.title.trim() === '';
+        }
+        title.addEventListener('input', update);
+        under.addEventListener('change', update);
+        dirtyNow = () => mine && Object.keys(L.saveBody(read(), now, false)).length > 0;
+        parts.push(section('Box', [el('label', {class: 'oc-field'}, ['Title', title]), el('label', {class: 'oc-field'}, ['Under', under]), errorSlot(true), bar]));
+        update();
+
+        const team = L.metaOf(org, id).team, list = team ? team.pages : [];
+        const seatRow = (s) => el('li', {}, button('secondary small', (s.role === 'leader' ? 'Team Leader: ' : 'Member: ') + s.label,
+            () => leave(() => openSlot(id, s.role, s.box_id)), {'data-slot': s.role, 'data-slot-box': s.box_id}));
+        parts.push(section('Team', [
+            el('p', {style: 'margin:0;font-size:16px;line-height:24px;font-weight:600;color:#111827;overflow-wrap:anywhere', 'data-team-summary': '', text: card.name}),
+            el('p', {class: 'oc-text', text: 'Pages: ' + (list === 'all' ? 'All pages' : list.length)}),
+            list !== 'all' && list.length > 0 ? el('ul', {class: 'oc-list'}, list.map((name) => el('li', {text: name}))) : null,
+            el('p', {class: 'oc-text', text: card.leadersLabel}),
+            el('ul', {class: 'oc-list', 'data-card-leaders': ''}, card.leaders.filter((s) => s.box_id !== null || !card.leadersFull).map(seatRow)),
+            el('p', {class: 'oc-text', text: card.membersLabel}),
+            el('ul', {class: 'oc-list', 'data-card-members': ''}, card.members.filter((s) => s.box_id !== null || !card.membersFull).map(seatRow)),
+            organize ? el('div', {class: 'oc-btns'}, [
+                button('secondary', 'Edit team', () => leave(() => openTeam(id, 'edit')), {'data-edit-team': id}),
+                button('danger', 'Remove team', () => askRemoveTeam(id), {'data-remove-team': id}),
+            ]) : el('p', {class: 'oc-hint', text: L.TEAM_RIGHTS}),
+        ]));
+        if (mine) parts.push(el('div', {class: 'oc-foot'}, [el('div', {}, button('danger', 'Remove the box', () => askRemove(id), {'data-remove-box': id}))]));
+        showPanel('box', parts);
+    }
+
+    // Spec 435: one slot of a Team box: pick a person (the people in no box), change them, or Remove from team. Someone in
+    // another box is refused by the server with why ("is in the box ..."). Read-only without the rights of a team change.
+    function openSlot(card, role, slotBox) {
+        const box = byId(card);
+        if (!box || org === null) return;
+        panel = {kind: 'slot', id: card, role, slot: slotBox};
+        select(card);
+        const organize = canOrg(card), info = L.cardView(org, boxes(), card, people);
+        const here = slotBox ? byId(slotBox) : null;
+        const roleName = role === 'leader' ? 'Team Leader' : 'Member';
+        const back = () => openBox(card, true);
+        const parts = [header(roleName + ' slot', info.name + ' · ' + (role === 'leader' ? info.leadersLabel : info.membersLabel), 'Close the slot', back)];
+        const choices = L.slotChoices(boxes(), slotBox, people);
+        const current = here && here.user_id !== null ? String(here.user_id) : '';
+        const pick = el('select', {class: 'oc-in', disabled: !organize, 'data-slot-person': ''},
+            [current === '' ? el('option', {value: '', text: 'Choose a person'}) : null, ...choices.map((c) => el('option', {value: c.value, text: c.label}))]);
+        pick.value = current;
+        const save = button('primary', current === '' ? (role === 'leader' ? 'Add leader' : 'Add member') : 'Save',
+            () => send('PATCH', '/org-chart/boxes/' + card, L.slotBody(role, slotBox, pick.value), {button: save, done: back}), {disabled: true});
+        pick.addEventListener('change', () => { save.disabled = pick.value === '' || pick.value === current; });
+        const full = slotBox === null && (role === 'leader' ? info.leadersFull : info.membersFull);
+        const rows = [el('label', {class: 'oc-field'}, ['Person', pick]),
+            el('p', {class: 'oc-hint', text: 'People in no box. Someone in another box is taken out of it first.'})];
+        if (full) rows.push(refusal(role === 'leader' ? L.leadersFull(info.name) : L.membersFull(info.name)));
+        if (!organize) rows.push(el('p', {class: 'oc-hint', text: L.TEAM_RIGHTS}));
+        rows.push(errorSlot(true));
+        if (organize && !full) rows.push(el('div', {class: 'oc-btns'}, [save, button('secondary', 'Cancel', back)]));
+        parts.push(section('Person', rows));
+        if (organize && slotBox !== null) {
+            parts.push(el('div', {class: 'oc-foot'}, [el('div', {}, button('danger', 'Remove from team', () => {
+                const q = L.slotRemoveQuestion(org, boxes(), card, slotBox, people);
+                ask(q.title, q.text, (b) => send('PATCH', '/org-chart/boxes/' + card, L.slotBody(role, slotBox, null), {button: b, busyText: 'Removing...', done: done(back)}), 'Remove from team');
+            }, {'data-remove-slot': slotBox}))]));
+        }
+        showPanel('slot', parts);
+    }
+
     // Spec 419b: a box with a person in it can be removed too: the person goes back to People not on the chart; the boxes
     // directly under it move up to its boss (or become not connected); a team it holds alone goes.
     function askRemove(id) {
@@ -1256,6 +1409,12 @@
     }
 
     function askRemoveTeam(id) {
+        // Spec 435: on a Team box, Remove team takes the Team box away with its slots (as Remove the box).
+        if (L.isTeamCard(org, id)) {
+            const q = L.removeQuestion(org, boxes(), id, people);
+            return ask('Remove the team ' + teamName(id) + '?', q.text,
+                (b) => send('PATCH', '/org-chart/boxes/' + id, {team: null}, {button: b, busyText: 'Removing...', done: done(closePanel)}), 'Remove team');
+        }
         const held = L.heldTeam(org, boxes(), id);
         ask('Remove the team ' + (held ? held.name : '') + '?', 'The boxes stay. Its pages are in no team until another team takes them.',
             (b) => send('PATCH', '/org-chart/boxes/' + id, {team: null}, {button: b, busyText: 'Removing...', done: done(() => openBox(id, true))}), 'Remove team');
@@ -1273,7 +1432,7 @@
         const team = held ? L.metaOf(org, lead).team : null;
         const leader = L.leaderLabel(box, who(box));
         const back = () => openBox(id, true);
-        const parts = [header(mode === 'join' ? 'Join an existing team' : mode === 'edit' ? 'Edit team' : 'Make team', 'Team Leader: ' + leader, 'Close the team form', back)];
+        const parts = [header(mode === 'join' ? 'Join an existing team' : mode === 'edit' ? 'Edit team' : 'Make team', L.isTeamCard(org, id) ? 'Team box' : 'Team Leader: ' + leader, 'Close the team form', back)];
 
         if (mode === 'join') {
             const joinable = L.joinChoices(org, boxes(), id);
@@ -1331,7 +1490,8 @@
         parts.push(
             section('Team', [el('label', {class: 'oc-field'}, ['Team name', name])]),
             section('Pages', [canAll ? el('label', {class: 'oc-check'}, [all, 'All pages (includes pages added later)']) : null, pickBlock,
-                el('p', {class: 'oc-hint', 'data-members-note': '', text: "Team members are the boxes under the Team Leader's box. Add boxes under it to add members (up to 6)."})]),
+                el('p', {class: 'oc-hint', 'data-members-note': '', text: L.isTeamCard(org, id) ? 'Its Team Leaders (up to 2) and members (up to 6) are picked in its slots.'
+                    : "Team members are the boxes under the Team Leader's box. Add boxes under it to add members (up to 6)."})]),
             section('Commission (off)', [el('ul', {class: 'oc-lines-list', 'data-commission': ''},
                 L.commissionLines(held && held.commission ? held.commission.rules : null, held ? held.leaders.length : 1).map((text) => el('li', {text})))]),
             el('div', {class: 'oc-foot'}, [errorSlot(true), el('div', {class: 'oc-btns'}, [save, button('secondary', 'Cancel', back)])]),
@@ -1473,11 +1633,31 @@
         let key = L.newAddKey((a) => crypto.getRandomValues(a));
         const under = parent === null ? null : byId(parent);
         const title = el('input', {class: 'oc-in', 'aria-label': 'New box title', placeholder: 'For example: Sales Lead, or Team 2', maxlength: '80'});
-        const add = button('primary', 'Add box', () => send('POST', '/org-chart/boxes', {title: title.value, parent_id: parent, add_key: key},
+        // Spec 435: first the kind: a Person box (as before) or a Team box (named "Team <n>", no pages yet: as Make team;
+        // greyed with why where a Team box can't go).
+        const kinds = L.addKinds(org, boxes(), rights, parent);
+        let kind = 'person';
+        const teamTitle = L.defaultTeamName(org, boxes());
+        const kindWhy = el('p', {class: 'oc-hint', 'data-kind-why': '', hidden: true});
+        const kindRow = el('div', {class: 'oc-btns', role: 'radiogroup', 'aria-label': 'Kind of box'}, kinds.map((k) => {
+            const radio = el('input', {type: 'radio', name: 'oc-add-kind', value: k.kind, checked: k.kind === 'person', disabled: k.disabled, 'data-add-kind': k.kind});
+            radio.addEventListener('change', () => {
+                kind = radio.value;
+                if (kind === 'team' && title.value.trim() === '') title.value = teamTitle;
+                if (kind === 'person' && title.value === teamTitle) title.value = '';
+                add.disabled = title.value.trim() === '';
+                add.textContent = kind === 'team' ? 'Add Team box' : 'Add box';
+            });
+            return el('label', {class: 'oc-check', title: k.why}, [radio, k.label]);
+        }));
+        const teamWhy = kinds.find((k) => k.kind === 'team');
+        if (teamWhy && teamWhy.why) { kindWhy.textContent = 'Team: ' + teamWhy.why; kindWhy.hidden = false; }
+        const add = button('primary', 'Add box', () => send('POST', '/org-chart/boxes', kind === 'team' ? L.teamBoxBody(title.value, parent, key) : {title: title.value, parent_id: parent, add_key: key},
             {button: add, busyText: 'Adding…', done: () => { key = L.newAddKey((a) => crypto.getRandomValues(a)); if (parent) openBox(parent, true); else closePanel(); }}), {disabled: true});
         title.addEventListener('input', () => { add.disabled = title.value.trim() === ''; });
         title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !add.disabled) add.click(); });
         showPanel('add', [header('Add a box', 'Under ' + (under ? under.title : 'the company (top)'), 'Close'),
+            section('Kind', [kindRow, kindWhy]),
             section('Title', [title, errorSlot(true), el('div', {}, add)])]);
         title.focus();
     }

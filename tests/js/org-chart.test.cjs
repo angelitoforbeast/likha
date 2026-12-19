@@ -718,3 +718,90 @@ test('419b-2 B7: the remove confirm says the person loses the pages when page ac
         'Mia Cruz goes back to People not on the chart; the boxes under it move up to A.', 'switch off');
     assert.equal(L.removeQuestion(on, chart417, 'a1', people).text, 'The boxes under it move up to A.', 'a vacant box');
 });
+// ---- Spec 435: the Team box, one box with slots for 2 Team Leaders and 6 members ----
+// A > M > North (a Team box: Ana in a leader slot, Mia and a vacant member slot), and a box "H" left hanging under it.
+const org435 = {
+    levels: org.levels, team_level: 'team-leader', roles: {CEO: 'ceo', Marketing: 'staff'},
+    boxes: {
+        a: {level: 'ceo', team: null}, m: {level: 'manager', team: null},
+        t: {level: 'team-leader', team: {name: 'North', pages: ['Beta FB']}, kind: 'team'},
+        l1: {level: 'team-leader', team: null, slot: 'leader', team_box: 't'},
+        s1: {level: 'staff', team: null, slot: 'member', team_box: 't'},
+        s2: {level: 'staff', team: null, slot: 'member', team_box: 't'},
+        old: {level: 'team-leader', team: {name: 'Old', pages: []}},
+    },
+    teams: [{box_id: 't', name: 'North', leaders: ['l1'], commission: {active: false, rules: []}, kind: 'team',
+        slots: {leaders: [{box_id: 'l1', user_id: 11}], members: [{box_id: 's1', user_id: 21}, {box_id: 's2', user_id: null}]}, max_leaders: 2, max_members: 6},
+        {box_id: 'old', name: 'Old', leaders: ['old'], commission: {active: false, rules: []}}],
+};
+const chart435 = [b('a'), b('m', 'a'), b('t', 'm'), b('l1', 't', 11), b('s1', 't', 21), b('s2', 't'), b('h', 't', 31), b('old', 'm'), b('tl', 'm')];
+const people435 = {11: 'Ana Oic', 21: 'Mia Staff', 31: 'Enzo Staff', 41: 'Joy Staff'};
+
+test('435-2 a Team box is one card of its own size; its slots are inside it and the boxes under it hang below', () => {
+    assert.equal(L.CARD_W, 456);
+    assert.equal(L.CARD_H, 310);
+    const at = L.chartPlaces(org435, chart435, []);
+    assert.deepEqual([at.t.w, at.t.h], [L.CARD_W, L.CARD_H]);
+    for (const slot of ['l1', 's1', 's2']) assert.equal(at[slot], undefined, slot + ' is drawn inside the card');
+    assert.ok(at.h.y >= at.t.y + L.CARD_H + L.GAP_Y, 'a box under the Team box hangs below the card');
+    assert.equal(at.t.x + L.CARD_W / 2, at.h.x + L.NODE_W / 2, 'centred over it');
+    assert.deepEqual(L.teamAreas(org435, chart435, at).map((a) => a.lead), ['old'], 'no team area around a Team box');
+    assert.deepEqual(L.cardChildren(org435, chart435, 't'), ['h']);
+    assert.equal(L.isTeamCard(org435, 't'), true);
+    assert.equal(L.isTeamCard(org435, 'old'), false);
+    assert.deepEqual(L.slotOf(org435, 's1'), {team: 't', role: 'member'});
+    assert.equal(L.slotOf(org435, 'h'), null);
+});
+
+test('435-2 the card: header, "Team Leaders · n of 2" with 2 slots, "Members · n of 6" with 6 slots, empty slots to add', () => {
+    const card = L.cardView(org435, chart435, 't', people435);
+    assert.deepEqual([card.name, card.pagesShort, card.pages], ['North', '1 page', 'Beta FB']);
+    assert.equal(card.leadersLabel, 'Team Leaders · 1 of 2');
+    assert.equal(card.membersLabel, 'Members · 2 of 6');
+    assert.equal(card.leaders.length, 2);
+    assert.equal(card.members.length, 6);
+    assert.deepEqual([card.leaders[0].name, card.leaders[0].initials, card.leaders[0].box_id], ['Ana Oic', 'AO', 'l1']);
+    assert.deepEqual([card.leaders[1].label, card.leaders[1].box_id], ['+ Add leader', null]);
+    assert.deepEqual(card.members.map((s) => s.label), ['Mia Staff', '+ Add member', '+ Add member', '+ Add member', '+ Add member', '+ Add member']);
+    assert.equal(card.members[1].box_id, 's2', 'a vacant slot box is an empty slot that keeps its box');
+    assert.equal(card.color, L.TEAM_COLORS[0]);
+    assert.equal(card.leadersFull, false);
+    assert.equal(card.membersFull, false, '3 of 6 counted: 2 member slots and the box under it');
+});
+
+test('435-1 "Add a box" asks Person or Team; a Team box is named "Team <n>" with no pages', () => {
+    const kinds = (rights, parent) => L.addKinds(org435, chart435, rights, parent).map((k) => [k.kind, k.label, k.disabled, k.why]);
+    assert.deepEqual(kinds(ceo, 'm'), [['person', 'Person', false, null], ['team', 'Team', false, null]]);
+    assert.deepEqual(kinds(ceo, 'h')[1], ['team', 'Team', true, L.TEAM_NESTED], 'teams don\'t nest');
+    assert.deepEqual(kinds({...manager, below: 'm'}, 'm')[1], ['team', 'Team', false, null], 'a branch editor under their own box');
+    assert.deepEqual(kinds({...manager, below: 'm'}, 'a')[1], ['team', 'Team', true, L.TEAM_RIGHTS]);
+    assert.deepEqual(kinds(admin, 'm')[1], ['team', 'Team', true, L.TEAM_RIGHTS], 'an Admin: no team rights');
+    assert.equal(L.defaultTeamName(org435, chart435), 'Team 3');
+    assert.deepEqual(L.teamBoxBody(' Team 3 ', 'm', 'k'), {kind: 'team', title: 'Team 3', parent_id: 'm', add_key: 'k', team: {name: 'Team 3', pages: []}});
+});
+
+test('435-3 a slot: who sits there, the people in no box, and its one write', () => {
+    assert.deepEqual(L.slotChoices(chart435, 'l1', people435), [{value: '11', label: 'Ana Oic'}, {value: '41', label: 'Joy Staff'}]);
+    assert.deepEqual(L.slotChoices(chart435, null, people435), [{value: '41', label: 'Joy Staff'}]);
+    assert.deepEqual(L.slotBody('member', null, '41'), {slot: {role: 'member', box_id: null, user_id: 41}});
+    assert.deepEqual(L.slotBody('leader', 'l1', null), {slot: {role: 'leader', box_id: 'l1', user_id: null}});
+    assert.deepEqual(L.slotRemoveQuestion(org435, chart435, 't', 'l1', people435),
+        {title: 'Remove Ana Oic from North?', text: 'Ana Oic goes back to People not on the chart. The slot is empty again.'});
+});
+
+test('435-5/7 drops on a Team box, the limits, and removing it', () => {
+    assert.deepEqual(L.boxDrop(org435, chart435, 't', people435, 'tl', {}, true), {action: null, label: L.IN_SLOTS});
+    assert.deepEqual(L.personDrop(org435, chart435, 't', people435), {action: 'slot', role: 'member', label: 'Drop to add as a member of North (3 of 6)'});
+    const full = [...chart435, b('x1', 't'), b('x2', 't'), b('x3', 't')];
+    assert.deepEqual(L.personDrop(org435, full, 't', people435), {action: null, label: 'North already has 6 members.'});
+    assert.equal(L.cardView(org435, full, 't', people435).membersFull, true);
+    assert.deepEqual(L.removeQuestion(org435, chart435, 't', people435), {title: 'Remove the box?',
+        text: 'Ana Oic, Mia Staff go back to People not on the chart. The boxes under it move up to M. The team North is removed and its pages become unassigned.'});
+    assert.deepEqual(L.joinChoices(org435, chart435, 'tl').map((c) => c.box_id), ['old'], 'a Team box is never joined');
+});
+
+test('435-8 an old-style team draws as before', () => {
+    const at = L.chartPlaces(org435, chart435, []);
+    assert.deepEqual([at.old.w, at.old.h], [L.NODE_W, L.NODE_H_HEAD]);
+    assert.equal(L.removeQuestion(org435, chart435, 'old', people435).text, 'The team Old is removed and its pages become unassigned.');
+});

@@ -138,10 +138,15 @@
      */
     function chartPlaces(org, boxes, collapsed) {
         const sizes = {}, partners = {};
-        for (const box of boxes) if (hasHeader(org, box.id)) sizes[box.id] = {w: NODE_W, h: NODE_H + HEAD_H};
-        const list = teamList(org, boxes);
+        // Spec 435: a Team box is one card of its own size; its slot boxes are drawn inside it, so they get no place.
+        const shown = boxes.filter((box) => slotOf(org, box.id) === null);
+        for (const box of shown) {
+            if (isTeamCard(org, box.id)) sizes[box.id] = {w: CARD_W, h: CARD_H};
+            else if (hasHeader(org, box.id)) sizes[box.id] = {w: NODE_W, h: NODE_H + HEAD_H};
+        }
+        const list = teamList(org, boxes).filter((team) => !isTeamCard(org, team.box_id));
         for (const team of list) if (team.leaders.length > 1) partners[team.box_id] = team.leaders.slice(1);
-        return layoutChart(boxes, sizes, {collapsed: collapsed || [], partners, teams: list.map((team) => team.box_id),
+        return layoutChart(shown, sizes, {collapsed: collapsed || [], partners, teams: list.map((team) => team.box_id),
             positions: (org && org.layout) || {}});
     }
 
@@ -475,7 +480,9 @@
         const parent = new Map(boxes.map((box) => [box.id, box.parent_id]));
         for (let at = parent.has(id) ? parent.get(id) : null; at !== null && at !== undefined && !above.has(at); at = parent.has(at) ? parent.get(at) : null) above.add(at);
         const title = (box) => (boxes.find((b) => b.id === box) || {title: 'a box'}).title;
+        // Spec 435: a Team box takes its leaders in its slots, never a joined box.
         return teamList(org, boxes)
+            .filter((team) => !isTeamCard(org, team.box_id))
             .filter((team) => !team.leaders.includes(id) && team.leaders.every((leader) => !below.has(leader) && !above.has(leader)))
             .map((team) => ({box_id: team.box_id, label: team.name + ' (' + team.leaders.map(title).join(', ') + ')'}));
     }
@@ -602,6 +609,7 @@
      * unassigned), a team with a second Team Leader stays with that one. `people` {id: name}.
      */
     function removeQuestion(org, boxes, id, people) {
+        if (isTeamCard(org, id)) return cardRemoveQuestion(org, boxes, id, people);
         const box = boxes.find((b) => b.id === id);
         const h = box ? holderOf(box, people || {}) : null;
         const boss = box && box.parent_id ? boxes.find((b) => b.id === box.parent_id) : undefined;
@@ -714,6 +722,7 @@
     function teamAreas(org, boxes, places) {
         const out = [];
         for (const team of teamList(org, boxes)) {
+            if (isTeamCard(org, team.box_id)) continue; // spec 435: a Team box is its own card, with no area around
             const leaders = team.leaders.filter((id) => places[id]);
             if (leaders.length === 0) continue;
             const members = new Set();
@@ -830,6 +839,8 @@
         if (target === null || target === undefined) return nothing;
         const box = boxes.find((b) => b.id === target);
         if (!box) return nothing;
+        // Spec 435: nothing is dropped into a Team box (its people go in through its slots).
+        if (isTeamCard(org, target) || slotOf(org, target) !== null) return {action: null, label: IN_SLOTS};
         const lead = org ? leadOf(org, target) : null;
         if (lead === null) return {action: 'under', label: 'Drop to put under ' + dropName(box, people)};
         const team = teamList(org, boxes).find((t) => t.box_id === lead) || {name: '', leaders: [lead]};
@@ -889,6 +900,12 @@
         const box = boxes.find((b) => b.id === target);
         const none = {action: null, label: 'Drop on a vacant box or a Team Leader'};
         if (!box) return none;
+        // Spec 435: on a Team box, a new member slot with them (refused at 6 members).
+        if (isTeamCard(org, target)) {
+            const card = cardView(org, boxes, target, people);
+            return card.membersFull ? {action: null, label: membersFull(card.name)}
+                : {action: 'slot', role: 'member', label: 'Drop to add as a member of ' + card.name + ' (' + (card.memberCount + 1) + ' of ' + MAX_MEMBERS + ')'};
+        }
         const h = holderOf(box, people || {});
         if (h === null || h.left) return {action: 'fill', label: 'Drop to put in ' + box.title};
         if (org && leadOf(org, target) !== null) return {action: 'add', label: joinLabel(org, boxes, target)};
@@ -904,7 +921,129 @@
             .map((p) => ({id: p.id, name: p.name, role: p.role === undefined ? null : p.role, initials: initials(p.name), color: avatarColor(p.id)}));
     }
 
+    // ---- Spec 435: the Team box, one box with slots for 2 Team Leaders and 6 members ----
+    // Stored as the server keeps it: the Team box holds the team (`kind: "team"`, no person); each filled slot is a box
+    // under it (`slot: "leader" | "member"`, `team_box`). A box hanging under a Team box is drawn below it as before.
+
+    /** The card: 2 columns of slots, a header, "Team Leaders · n of 2" and one row, "Members · n of 6" and 3 rows. */
+    const SLOT_W = 210;
+    const SLOT_H = 44;
+    const SLOT_GAP = 12;
+    const SLOT_ROW_GAP = 8;
+    const CARD_PAD = 12;
+    const CARD_HEAD = 34;
+    const SLOT_LABEL = 18;
+    const CARD_W = CARD_PAD * 2 + SLOT_W * 2 + SLOT_GAP;
+    const CARD_H = CARD_HEAD + CARD_PAD + (SLOT_LABEL + 6 + SLOT_H) + CARD_PAD + (SLOT_LABEL + 6 + SLOT_H * 3 + SLOT_ROW_GAP * 2) + CARD_PAD;
+    const MAX_MEMBERS = 6;
+    /** The server's refusals (OrgChart::IN_SLOTS, OrgChart::membersFull). */
+    const IN_SLOTS = 'Add people to a Team box in its slots.';
+    const membersFull = (name) => name + ' already has ' + MAX_MEMBERS + ' members.';
+    const TEAM_NESTED = "A team can't be inside another team.";
+
+    /** A Team box. */
+    const isTeamCard = (org, id) => metaOf(org, id).kind === 'team';
+    /** A slot box: {team: its Team box, role: 'leader' | 'member'}; null for any other box. */
+    function slotOf(org, id) {
+        const meta = metaOf(org, id);
+        return meta.slot ? {team: meta.team_box, role: meta.slot} : null;
+    }
+    /** A Team box's slot boxes by role, in chart order. */
+    function cardSlots(org, boxes, card) {
+        const out = {leaders: [], members: []};
+        for (const box of boxes) {
+            const s = slotOf(org, box.id);
+            if (s && box.parent_id === card) out[s.role === 'leader' ? 'leaders' : 'members'].push(box.id);
+        }
+        return out;
+    }
+
+    /**
+     * What the card shows (the bot draws the same): its header (team name, pages chip "1 page" and the pages line), the
+     * labels "Team Leaders · n of 2" and "Members · n of 6", and 2 + 6 slots: {role, index, box_id (null: an empty slot),
+     * user_id, name, left, initials, color, label ("+ Add leader" / "+ Add member" when empty)}. Full: no new slot of
+     * that role (the boxes left under the Team box count as members, as the server counts them).
+     */
+    function cardView(org, boxes, card, people) {
+        const team = metaOf(org, card).team;
+        const s = cardSlots(org, boxes, card);
+        const seat = (role, index, id) => {
+            const box = id ? boxes.find((b) => b.id === id) : null;
+            const h = box ? holderOf(box, people || {}) : null;
+            const name = h && !h.left ? h.name : null;
+            return {role, index, box_id: id || null, user_id: box ? box.user_id : null, name, left: !!(h && h.left), initials: name ? initials(name) : null,
+                color: name ? avatarColor(box.user_id) : null, label: name !== null ? name : h && h.left ? 'Left the company' : role === 'leader' ? '+ Add leader' : '+ Add member'};
+        };
+        const hanging = [...descendantsOf(boxes, card)].filter((id) => !s.leaders.includes(id)).length;
+        const name = team ? team.name : '';
+        return {box_id: card, name, pages: teamPagesLine(team), pagesShort: !team ? null : team.pages === 'all' ? 'All pages' : team.pages.length === 1 ? '1 page' : team.pages.length + ' pages',
+            color: teamColor(org, boxes, card), leaders: [0, 1].map((i) => seat('leader', i, s.leaders[i])), members: [0, 1, 2, 3, 4, 5].map((i) => seat('member', i, s.members[i])),
+            leaderCount: s.leaders.length, memberCount: s.members.length,
+            leadersLabel: 'Team Leaders · ' + s.leaders.length + ' of ' + MAX_LEADERS, membersLabel: 'Members · ' + s.members.length + ' of ' + MAX_MEMBERS,
+            leadersFull: s.leaders.length >= MAX_LEADERS, membersFull: hanging >= MAX_MEMBERS};
+    }
+
+    /** The boxes left hanging under a Team box (not its slots): drawn below the card with a line from it. */
+    const cardChildren = (org, boxes, card) => childrenIds(boxes, card).filter((id) => slotOf(org, id) === null);
+
+    /** "Add a box" asks for its kind: Person (as before) or Team, greyed with why when a Team box can't go there. */
+    function addKinds(org, boxes, rights, parent) {
+        let why = null;
+        if (!org) why = 'Teams need the levels of the chart.';
+        else if (!(rights.org === 'all' || (rights.org === 'below' && parent !== null && (parent === rights.below || inScope(rights.org, rights.below, boxes, parent))))) why = TEAM_RIGHTS;
+        else if (parent !== null && teamOf(org, boxes, parent) !== null) why = TEAM_NESTED;
+        return [{kind: 'person', label: 'Person', disabled: false, why: null}, {kind: 'team', label: 'Team', disabled: why !== null, why}];
+    }
+
+    /** A new Team box's name: "Team <n>", n one more than the teams there are (or the next name no team has), as the server. */
+    function defaultTeamName(org, boxes) {
+        const names = new Set(teamList(org, boxes).map((team) => String(team.name).toLowerCase()));
+        let n = names.size + 1;
+        while (names.has('team ' + n)) n++;
+        return 'Team ' + n;
+    }
+
+    /** The body of "Add a box" as a Team box: kind team, its title and its team (no pages yet: as Make team). */
+    const teamBoxBody = (name, parent, key) => ({kind: 'team', title: name.trim(), parent_id: parent, add_key: key, team: {name: name.trim(), pages: []}});
+
+    /** A slot's "Person": who sits there now, then the people in no box (someone in a box is taken out of it first). */
+    function slotChoices(boxes, slotBox, people) {
+        const here = slotBox ? boxes.find((b) => b.id === slotBox) : null;
+        const out = [];
+        if (here && here.user_id !== null && here.user_id !== undefined) {
+            const h = holderOf(here, people);
+            out.push({value: String(here.user_id), label: h.left ? 'Left the company' : h.name});
+        }
+        for (const person of unplaced(people, boxes)) out.push({value: String(person.id), label: person.name});
+        return out;
+    }
+
+    /** A slot's write: PATCH on the Team box with {slot: {role, box_id, user_id}} (user_id null: Remove from team). */
+    const slotBody = (role, slotBox, userId) => ({slot: {role, box_id: slotBox || null, user_id: userId === null || userId === '' ? null : Number(userId)}});
+
+    /** "Remove from team?": its question. */
+    function slotRemoveQuestion(org, boxes, card, slotBox, people) {
+        const box = boxes.find((b) => b.id === slotBox), name = box ? dropName(box, people) : 'This person';
+        const team = metaOf(org, card).team;
+        return {title: 'Remove ' + name + ' from ' + (team ? team.name : 'the team') + '?', text: name + ' goes back to People not on the chart. The slot is empty again.'};
+    }
+
+    /** "Remove the box?" on a Team box: its people back in People not on the chart, the boxes under it up, its team gone. */
+    function cardRemoveQuestion(org, boxes, card, people) {
+        const s = cardSlots(org, boxes, card);
+        const names = [...s.leaders, ...s.members].map((id) => holderOf(boxes.find((b) => b.id === id), people || {})).filter((h) => h && !h.left).map((h) => h.name);
+        const box = boxes.find((b) => b.id === card), boss = box && box.parent_id ? boxes.find((b) => b.id === box.parent_id) : undefined;
+        const lines = [];
+        if (names.length > 0) lines.push(names.join(', ') + (names.length === 1 ? ' goes' : ' go') + ' back to People not on the chart.');
+        if (cardChildren(org, boxes, card).length > 0) lines.push(boss ? 'The boxes under it move up to ' + boss.title + '.' : 'The boxes under it become not connected.');
+        const team = metaOf(org, card).team;
+        lines.push('The team ' + (team ? team.name : '') + ' is removed and its pages become unassigned.');
+        return {title: 'Remove the box?', text: lines.join(' ')};
+    }
+
     const lib = {
+        SLOT_W, SLOT_H, CARD_W, CARD_H, CARD_HEAD, MAX_MEMBERS, IN_SLOTS, membersFull, TEAM_NESTED, isTeamCard, slotOf, cardSlots, cardView, cardChildren,
+        addKinds, defaultTeamName, teamBoxBody, slotChoices, slotBody, slotRemoveQuestion, cardRemoveQuestion,
         NODE_H_HEAD: NODE_H + HEAD_H, HEAD_H, GAP_X, GAP_Y, TEAM_GAP, TEAM_PAD, TEAM_PAD_TOP, TEAM_FOOT, BUS_DROP, MAX_POSITION, LEADERS_TOP,
         hiddenBoxes, hasHeader, chartPlaces, busPath, teamLabel, teamAreas, underCount, levelBadge, initials, AVATAR_COLORS, avatarColor,
         zoomLabel, positionBody, TIDY_QUESTION, collapsedKey, readCollapsed, boxDropLabel, personDrop, peopleRows,
