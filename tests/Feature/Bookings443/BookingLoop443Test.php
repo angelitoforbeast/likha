@@ -154,13 +154,13 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame([0, 0], [$date['history'], $reply['history']], 'neither reads the chat history');
         foreach (['Never work out a calendar date yourself.', 'answer only its English name in lowercase: monday, tuesday,', 'answer like: next monday',
             'ngayon, today or mamaya: answer today. bukas or tomorrow: answer tomorrow.', 'Answer YYYY-MM-DD only when the customer writes a month and a day',
-            'A day in the customer\'s last message always replaces the saved day.',
-            '"may bakante po ba sa Tuesday para sa Dental Check-up?" -> tuesday', '"sa Monday po?" (saved day 2026-12-22) -> monday'] as $rule) {
+            '- If the last message gives no day, answer NONE.',
+            '"may bakante po ba sa Tuesday para sa Dental Check-up?" -> tuesday', '"10:30 AM po" -> NONE'] as $rule) {
             $this->assertStringContainsString($rule, $date['system']);
         }
-        foreach (['Always name the day exactly as it is written in the result (like "Monday, Dec 21")', 'Say there is no open time only when the result starts with NONE',
-            'OPEN (the result starts with OPEN): there are open times; list them', 'Never say there is no open time.', 'use po and opo, and niyo, kayo and inyo',
-            'never use mo, ka, iyo or iyong', 'Never ask for a mobile number or a phone number.', 'Do not start with "Pasensya na"', GenericBookingFlow::OPEN_RULE] as $rule) {
+        foreach (['Name days exactly as written in the result (like "Tuesday, Dec 22")', '- NONE: say there is no open time on that day and ask for another day.',
+            '- OPEN: say there are open times on that day, list the times as written', 'po and opo, and niyo, kayo and inyo', 'never in full English',
+            'never mo, ka, iyo or iyong', 'Never ask for a mobile number or a phone number.', 'Do not start with "Pasensya na"', GenericBookingFlow::OPEN_RULE] as $rule) {
             $this->assertStringContainsString($rule, $reply['system']);
         }
     }
@@ -172,7 +172,7 @@ class BookingLoop443Test extends BookingTestCase
         $flow = $this->flow();
         $look = ['booking intent' => 'TINGNAN_ORAS', 'booking service' => 'Cleaning', 'booking staff' => 'any', 'booking time' => 'NONE', 'booking answer' => 'May bakante po.'];
         $run = $this->turn($flow, 7010, 'may bakante po ba sa Tuesday para sa Cleaning?', $look + ['booking date' => 'tuesday']);
-        $this->assertSame(['n10:row_2', 'n13:open', 'n21:next'], array_slice(self::steps($run), 11, 3));
+        $this->assertSame(['n31:no', 'n32:next', 'n10:row_2', 'n13:open', 'n21:next'], array_slice(self::steps($run), 11, 5));
         $this->assertSame('2026-12-22', $this->field(7010, 'booking_date'));
         $this->assertStringStartsWith('OPEN: the open times for Cleaning on Tuesday, Dec 22: 9:00 AM', $this->field(7010, 'booking_result'));
         $this->assertStringContainsString('[OPEN: the open times for Cleaning on Tuesday, Dec 22:', $this->asked['booking answer'][0]['content']);
@@ -192,11 +192,11 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame([0, 10], [$decide['history'], $decide['max_tokens']]);
         $this->assertSame("Customer's last message: {{last_input}}\nAnswer with one word only: BOOK_NA, TINGNAN_ORAS, PALIT_ORAS, CANCEL or SAGOT.", $decide['user']);
         foreach (['The last message sent to the customer: [{{booking_answer}}]', 'Saved so far: service [{{booking_service}}]',
-            'A question about open days or times (like "may bakante po ba sa Tuesday?") is always TINGNAN_ORAS, even when the customer asked it before.',
+            'TINGNAN_ORAS - they ask which days or times are open (like "may bakante po ba sa Tuesday?" or "anong oras po available?"), even when they asked it before.',
             'BOOK_NA - ', 'TINGNAN_ORAS - ', 'PALIT_ORAS - ', 'CANCEL - ', 'SAGOT - ', 'Answer with the word only, nothing else.'] as $rule) {
             $this->assertStringContainsString($rule, $decide['system']);
         }
-        $this->assertStringContainsString('- When the result is empty: never say a day has no open time and never name a date or a day that is not in the result; ask for what is missing or answer their question.',
+        $this->assertStringContainsString('- Empty result otherwise: answer their message. When they want to book, ask only for what is missing (the service, the day or the time). Never say a day has no open time and never name a day or a time.',
             collect($graph['nodes'])->firstWhere('id', 'n28')['config']['system']);
     }
 
@@ -213,8 +213,8 @@ class BookingLoop443Test extends BookingTestCase
         // The old failure: a step word missing, nothing checked; the reply only gets an empty result.
         $run = $this->turn($flow, 7020, $q, ['booking intent' => 'Wala pong bakanteng oras sa Tuesday para', 'booking answer' => 'Para po saan pong service?']);
         $this->assertSame(['n1:next', 'n2:next', 'n33:no', 'n3:success', 'n4:no', 'n5:next', 'n28:success', 'n29:reply'], self::steps($run));
-        $this->assertStringContainsString('What the booking system did this turn: []', $this->asked['booking answer'][0]['content']);
-        $this->assertStringContainsString('When the result is empty: never say a day has no open time', $this->asked['booking answer'][0]['content']);
+        $this->assertStringContainsString('This turn\'s result from the booking system (always right): []', $this->asked['booking answer'][0]['content']);
+        $this->assertStringContainsString('Empty result otherwise: answer their message.', $this->asked['booking answer'][0]['content']);
         // Asked again: AI 1 gets only its prompt and the message (no "Wala..." lines), answers TINGNAN_ORAS, the open times are listed.
         $run = $this->turn($flow, 7020, $q, ['booking intent' => 'TINGNAN_ORAS', 'booking date' => 'tuesday', 'booking service' => 'Cleaning', 'booking staff' => 'any',
             'booking time' => 'NONE', 'booking answer' => 'May bakante po sa Tuesday, Dec 22: 9:00 AM, 9:15 AM. Anong oras po?']);
@@ -222,7 +222,7 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertStringNotContainsString('Wala pong bakanteng oras sa Tuesday, Dec 22', json_encode($this->asked['booking intent']));
         $this->assertSame("Customer's last message: {$q}\nAnswer with one word only: BOOK_NA, TINGNAN_ORAS, PALIT_ORAS, CANCEL or SAGOT.", $this->asked['booking intent'][1]['content']);
         $this->assertStringContainsString('The last message sent to the customer: [Para po saan pong service?]', $this->asked['booking intent'][0]['content']);
-        $this->assertSame(['n33:no', 'n3:success', 'n4:row_2', 'n6:success', 'n34:no', 'n7:success', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_2', 'n13:open', 'n21:next', 'n28:success'], array_slice(self::steps($run), 2, 13));
+        $this->assertSame(['n33:no', 'n3:success', 'n4:row_2', 'n6:success', 'n34:no', 'n7:success', 'n38:no', 'n8:success', 'n9:success', 'n31:no', 'n32:next', 'n10:row_2', 'n13:open', 'n21:next', 'n28:success'], array_slice(self::steps($run), 2, 15));
         $this->assertStringStartsWith('OPEN: the open times for Cleaning on Tuesday, Dec 22: 9:00 AM', $this->field(7020, 'booking_result'));
         $this->assertStringContainsString('[OPEN: the open times for Cleaning on Tuesday, Dec 22: 9:00 AM', $this->asked['booking answer'][0]['content']);
         $this->assertSame(['May bakante po sa Tuesday, Dec 22: 9:00 AM, 9:15 AM. Anong oras po?'], self::sends($run));
@@ -237,11 +237,13 @@ class BookingLoop443Test extends BookingTestCase
         $graph = json_decode((string) file_get_contents(self::dir() . '/flow.json'), true);
         $nodes = collect($graph['nodes'])->keyBy('id');
         $time = $nodes['n9']['config']['system'];
-        $this->assertStringContainsString('The times offered to the customer last: [{{booking_offer}}].', $time);
-        $this->assertStringContainsString('or picks or says yes to a time offered to them,', $time);
+        $this->assertStringContainsString('- When they pick or say yes to a time offered to them ([{{booking_offer}}])', $time);
+        $this->assertStringContainsString('"pa-book po ng Dental Check-up sa Tuesday, 10:30 AM" -> 10:30 AM', $time);
         $this->assertStringNotContainsString('{{booking_answer}}', $time);
-        $this->assertSame([['variable' => 'booking_time', 'rule' => 'contains_any', 'value' => 'am, pm, :, NONE']], $nodes['n31']['config']['rows']);
-        $this->assertSame([['op' => 'clear', 'field' => 'booking time', 'value' => '', 'separator' => ', ']], $nodes['n32']['config']['ops']);
+        // Fix (5): NONE is no time: it is cleared and the turn shows the open times (TINGNAN_ORAS).
+        $this->assertSame([['variable' => 'booking_time', 'rule' => 'contains_any', 'value' => 'am, pm, :']], $nodes['n31']['config']['rows']);
+        $this->assertSame([['op' => 'clear', 'field' => 'booking time', 'value' => '', 'separator' => ', '], ['op' => 'set', 'field' => 'booking intent', 'value' => 'TINGNAN_ORAS', 'separator' => ', ']],
+            $nodes['n32']['config']['ops']);
         $wires = array_map(fn ($e) => $e['from'] . ':' . $e['port'] . '>' . $e['to'], $graph['edges']);
         foreach (['n9:success>n31', 'n31:row_1>n10', 'n31:no>n32', 'n32:next>n10', 'n9:failed>n28'] as $w) $this->assertContains($w, $wires);
         $this->assertNotContains('n9:success>n10', $wires);
@@ -253,17 +255,21 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertStringNotContainsString('{{booking_answer}}', $reply['system']);
         $this->assertStringNotContainsString('Your last message', $reply['system']);
         $this->assertStringNotContainsString('Do not greet again', $reply['system']);
-        foreach (['- Do not start with "Pasensya na" or "Pasensya na, pero". Greet only when the customer greets.',
-            '- Never copy an earlier message; write a new reply from this turn\'s result.', GenericBookingFlow::OPEN_RULE,
-            '- When the result is empty: never say a day has no open time', 'Never ask for a mobile number or a phone number.'] as $rule) {
+        foreach (['Do not start with "Pasensya na". Greet only when the customer greets.',
+            '- Never write the first word of the result (BOOKED, ASK_FIELD, OPEN, NONE, TAKEN, FAILED) or copy its English', GenericBookingFlow::OPEN_RULE,
+            '- Empty result otherwise: answer their message.', 'Never say a day has no open time', 'Never ask for a mobile number or a phone number.'] as $rule) {
             $this->assertStringContainsString($rule, $reply['system']);
         }
+        // Fix (5): the reply is asked with the result in the user message too, on gpt-4.1-mini (the other AI steps gpt-4o-mini).
+        $this->assertSame("Customer's last message: {{last_input}}\nThis turn's result: [{{booking_result}}]\nWrite the reply that follows the result.", $reply['user']);
+        $this->assertSame(['n3' => 'gpt-4o-mini', 'n6' => 'gpt-4o-mini', 'n7' => 'gpt-4o-mini', 'n8' => 'gpt-4o-mini', 'n9' => 'gpt-4o-mini', 'n28' => 'gpt-4.1-mini'],
+            $nodes->where('type', 'ai')->map(fn ($n) => $n['config']['model'])->all());
         // n3 and n6 still read the last reply.
         $this->assertStringContainsString('[{{booking_answer}}]', $nodes['n3']['config']['system']);
         $this->assertStringContainsString('[{{booking_answer}}]', $nodes['n6']['config']['system']);
         // The condition matches a time whatever its case, and not an old sentence.
-        $this->assertSame([true, true, true, true, false], array_map(fn ($v) => FlowEngine::matches('contains_any', $v, 'am, pm, :, NONE'),
-            ['9:00 AM', '2pm', '10:30', 'none', 'Wala pong bakanteng oras sa Tuesday, Dec 22.']));
+        $this->assertSame([true, true, true, false, false], array_map(fn ($v) => FlowEngine::matches('contains_any', $v, 'am, pm, :'),
+            ['9:00 AM', '2pm', '10:30', 'NONE', 'Wala pong bakanteng oras sa Tuesday, Dec 22.']));
     }
 
     /** Fix 2026-12-20 (3): booking_answer holds an old "Wala pong bakante..." reply and the time step echoes it: the time is cleared, OPEN, the reply never sees it. */
@@ -278,9 +284,9 @@ class BookingLoop443Test extends BookingTestCase
         $fields->set(CustomerFields::WAIT, $flow->id . ':n29');
         $run = $this->turn($flow, 7030, 'may bakante po ba sa Tuesday para sa Cleaning?', ['booking intent' => 'TINGNAN_ORAS', 'booking date' => 'tuesday',
             'booking service' => 'Cleaning', 'booking staff' => 'any', 'booking time' => $old, 'booking answer' => 'May bakante po sa Tuesday, Dec 22: 9:00 AM, 9:15 AM. Anong oras po?']);
-        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_2', 'n6:success', 'n34:no', 'n7:success', 'n8:success', 'n9:success', 'n31:no', 'n32:next', 'n10:row_2', 'n13:open', 'n21:next', 'n28:success', 'n29:reply'], self::steps($run));
+        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_2', 'n6:success', 'n34:no', 'n7:success', 'n38:no', 'n8:success', 'n9:success', 'n31:no', 'n32:next', 'n10:row_2', 'n13:open', 'n21:next', 'n28:success', 'n29:reply'], self::steps($run));
         // The old sentence reaches the time step only as the saved (bad) time, never as the last offer.
-        $this->assertStringContainsString('The times offered to the customer last: [].', $this->asked['booking time'][0]['content']);
+        $this->assertStringContainsString('a time offered to them ([])', $this->asked['booking time'][0]['content']);
         $this->assertSame('', $this->field(7030, 'booking_time'), 'the echoed sentence is cleared');
         $this->assertStringStartsWith('OPEN: the open times for Cleaning on Tuesday, Dec 22: 9:00 AM', $this->field(7030, 'booking_result'));
         $this->assertStringStartsWith('9:00 AM', $this->field(7030, 'booking_offer'));
@@ -306,21 +312,22 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame(['booking intent', 'booking answer'], array_keys($this->asked));
         $this->assertStringNotContainsString('Kahapon sabi ninyo', json_encode($this->asked['booking intent']), 'AI 1 reads no chat history');
         $this->assertSame(['system', 'user'], array_column($this->asked['booking answer'], 'role'), 'AI 2 reads no chat history');
-        $this->assertStringContainsString('What the booking system did this turn: []', $this->asked['booking answer'][0]['content']);
+        $this->assertStringContainsString('This turn\'s result from the booking system (always right): []', $this->asked['booking answer'][0]['content']);
         $this->assertSame(0, Appointment::count());
 
         // 2. "may bakante ba bukas?": TINGNAN_ORAS, the open times, AI 2. The turn starts at step 2 (after the wait).
         $run = $this->turn($flow, 7001, 'may bakante ba bukas?', ['booking intent' => 'TINGNAN_ORAS', 'booking date' => 'tomorrow', 'booking service' => 'Cleaning',
             'booking staff' => 'any', 'booking time' => 'NONE', 'booking answer' => 'May bakante po bukas: 9:00 AM, 9:15 AM. Anong oras po?']);
-        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_2', 'n6:success', 'n34:no', 'n7:success', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_2', 'n13:open', 'n21:next', 'n28:success', 'n29:reply'], self::steps($run));
+        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_2', 'n6:success', 'n34:no', 'n7:success', 'n38:no', 'n8:success', 'n9:success', 'n31:no', 'n32:next', 'n10:row_2', 'n13:open', 'n21:next', 'n28:success', 'n29:reply'], self::steps($run));
         $this->assertSame(['May bakante po bukas: 9:00 AM, 9:15 AM. Anong oras po?'], self::sends($run));
         $this->assertStringStartsWith('OPEN: the open times for Cleaning on Wednesday, Dec 16: 9:00 AM, 9:15 AM', $this->field(7001, 'booking_result'));
         $this->assertSame('2026-12-16', $this->field(7001, 'booking_date'), 'the open times step wrote the real date');
         $reply = $this->asked['booking answer'][0]['content'];
-        $this->assertStringContainsString('What the booking system did this turn: [OPEN: the open times for Cleaning on Wednesday, Dec 16: 9:00 AM', $reply);
+        $this->assertStringContainsString('(always right): [OPEN: the open times for Cleaning on Wednesday, Dec 16: 9:00 AM', $reply);
+        $this->assertStringContainsString("This turn's result: [OPEN: the open times for Cleaning on Wednesday, Dec 16: 9:00 AM", $this->asked['booking answer'][1]['content'], 'the user message carries the result too');
         $this->assertStringContainsString(GenericBookingFlow::OPEN_RULE, $reply);
         $this->assertSame(['system', 'user'], array_column($this->asked['booking date'], 'role'), 'value steps read no chat history');
-        $this->assertStringContainsString('The times offered to the customer last: []', $this->asked['booking time'][0]['content'], 'nothing offered yet');
+        $this->assertStringContainsString('a time offered to them ([])', $this->asked['booking time'][0]['content'], 'nothing offered yet');
         $this->assertStringNotContainsString('Hello po!', $this->asked['booking time'][0]['content'], 'the time step never reads the last reply');
         $this->assertStringStartsWith('9:00 AM, 9:15 AM', $this->field(7001, 'booking_offer'), 'the times offered are kept for the time step');
         $this->assertSame(0, Appointment::count());
@@ -328,7 +335,7 @@ class BookingLoop443Test extends BookingTestCase
         // 3. "book 10am bukas cleaning": BOOK_NA, booked.
         $run = $this->turn($flow, 7001, 'book 10am bukas cleaning', ['booking intent' => 'BOOK_NA', 'booking date' => 'tomorrow', 'booking service' => 'Cleaning',
             'booking staff' => 'any', 'booking time' => '10:00 AM', 'booking answer' => 'Booked na po kayo: Cleaning bukas, Dec 16, 10:00 AM.']);
-        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_1', 'n6:success', 'n34:no', 'n7:success', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_1', 'n11:done', 'n12:booked', 'n18:next', 'n28:success', 'n29:reply'], self::steps($run));
+        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_1', 'n6:success', 'n34:no', 'n7:success', 'n38:no', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_1', 'n36:open', 'n37:row_1', 'n11:done', 'n12:booked', 'n18:next', 'n28:success', 'n29:reply'], self::steps($run));
         $a = Appointment::where('psid', '7001')->sole();
         $this->assertSame([(int) $this->cleaning->id, '2026-12-16 10:00', 'Isabel Mendoza'], [(int) $a->service_id, $a->starts_at->format('Y-m-d H:i'), $a->customer_name]);
         $this->assertSame('BOOKED: booking #' . $a->id . ', Cleaning on Wednesday, Dec 16 at 10:00 AM (Manila time) with Dr. Sofia Reyes, status ' . $a->status . '.', $this->field(7001, 'booking_result'));
@@ -338,7 +345,8 @@ class BookingLoop443Test extends BookingTestCase
         // 4. Another customer asks for Dr. Sofia at 10:00 AM: taken, the open times again, AI 2 offers others.
         $run = $this->turn($flow, 7002, '10am bukas cleaning kay Dr. Sofia', ['booking intent' => 'BOOK_NA', 'booking date' => 'tomorrow', 'booking service' => 'Cleaning',
             'booking staff' => 'Sofia Reyes', 'booking time' => '10:00 AM', 'booking answer' => 'Kakabook lang po ng 10:00 AM. Open pa po: 9:00 AM, 10:45 AM. Alin po?']);
-        $this->assertSame(['n1:next', 'n2:next', 'n33:no', 'n3:success', 'n4:row_1', 'n6:success', 'n34:no', 'n7:success', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_1', 'n11:done', 'n12:taken', 'n14:open', 'n19:next', 'n28:success', 'n29:reply'], self::steps($run));
+        // Fix (5): the open times are read first; 10:00 AM is not one of Dr. Sofia's, so the booking step itself says taken.
+        $this->assertSame(['n1:next', 'n2:next', 'n33:no', 'n3:success', 'n4:row_1', 'n6:success', 'n34:no', 'n7:success', 'n38:no', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_1', 'n36:open', 'n37:no', 'n12:taken', 'n14:open', 'n19:next', 'n28:success', 'n29:reply'], self::steps($run));
         $result = $this->field(7002, 'booking_result');
         $this->assertStringStartsWith('TAKEN: 10:00 AM is no longer open. The open times for Cleaning on Wednesday, Dec 16 now: 9:00 AM', $result);
         $this->assertStringNotContainsString('10:00 AM,', substr($result, strpos($result, 'now:')), 'the taken time is not offered');
@@ -349,15 +357,15 @@ class BookingLoop443Test extends BookingTestCase
         $run = $this->turn($flow, 7002, $pick . ' po', ['booking intent' => 'BOOK_NA', 'booking date' => '2026-12-16', 'booking service' => 'Cleaning',
             'booking staff' => 'Sofia Reyes', 'booking time' => $pick, 'booking answer' => 'Booked na po kayo.']);
         $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success'], array_slice(self::steps($run), 0, 4));
-        $this->assertSame('n12:booked', self::steps($run)[13]);
+        $this->assertSame(['n36:open', 'n37:row_1', 'n11:done', 'n12:booked'], array_slice(self::steps($run), 13, 4));
         $this->assertSame('2026-12-16 ' . \Carbon\Carbon::parse($pick)->format('H:i'), Appointment::where('psid', '7002')->sole()->starts_at->format('Y-m-d H:i'));
-        $this->assertStringContainsString('The times offered to the customer last: [9:00 AM', $this->asked['booking time'][0]['content'], 'the time step reads the TAKEN offer');
+        $this->assertStringContainsString('a time offered to them ([9:00 AM', $this->asked['booking time'][0]['content'], 'the time step reads the TAKEN offer');
         $this->assertSame('', $this->field(7002, 'booking_offer'), 'the offer is cleared once booked');
 
         // 6. PALIT_ORAS: the booking moves to 2:00 PM.
         $run = $this->turn($flow, 7001, 'palit po sa 2pm', ['booking intent' => 'PALIT_ORAS', 'booking date' => '2026-12-16', 'booking service' => 'Cleaning',
             'booking staff' => 'any', 'booking time' => '2:00 PM', 'booking answer' => 'Nalipat na po sa 2:00 PM.']);
-        $this->assertSame(['n10:row_3', 'n16:changed', 'n23:next'], array_slice(self::steps($run), 11, 3));
+        $this->assertSame(['n10:row_3', 'n16:changed', 'n23:next'], array_slice(self::steps($run), 12, 3));
         $this->assertSame('2026-12-16 14:00', $a->fresh()->starts_at->format('Y-m-d H:i'));
         $this->assertStringStartsWith('RESCHEDULED: booking #' . $a->id . ' is now on Wednesday, Dec 16 at 2:00 PM', $this->field(7001, 'booking_result'));
 
@@ -378,15 +386,15 @@ class BookingLoop443Test extends BookingTestCase
         $flow = $this->flow();
         $base = ['booking intent' => 'BOOK_NA', 'booking date' => 'tomorrow', 'booking service' => 'Filling', 'booking staff' => 'any', 'booking time' => '9:00 AM', 'booking answer' => 'ok po'];
         $run = $this->turn($flow, 7003, 'book filling bukas 9am', $base);
-        $this->assertSame('n11:ask', self::steps($run)[12]);
-        $this->assertSame('ASK_FIELD: Pakisagot po: Preferred branch', $this->field(7003, 'booking_result'));
+        $this->assertSame(['n36:open', 'n37:row_1', 'n11:ask'], array_slice(self::steps($run), 13, 3));
+        $this->assertSame('ASK_FIELD: 9:00 AM on Wednesday, Dec 16 is open for Filling. Before booking, ask only this question: Pakisagot po: Preferred branch', $this->field(7003, 'booking_result'));
         $this->assertSame('preferred_branch', $this->field(7003, 'booking_field'), 'the question is pending');
         // The answer: no decide step, no value step (the AI answers here would change the service if they were asked).
         $wrong = ['booking intent' => 'SAGOT', 'booking service' => 'Cleaning', 'booking date' => 'NONE', 'booking time' => 'NONE', 'booking answer' => 'ok po'];
         $run = $this->turn($flow, 7003, 'Makati po', $wrong);
         $this->assertSame(['n29:reply', 'n2:next', 'n33:row_1', 'n11:ask', 'n17:next', 'n28:success', 'n29:reply'], self::steps($run));
         $this->assertSame(['booking answer'], array_keys($this->asked), 'only the reply step is asked');
-        $this->assertSame('ASK_FIELD: Pakisagot po: Payment method (puwedeng "wala" kung wala po)', $this->field(7003, 'booking_result'));
+        $this->assertSame('ASK_FIELD: 9:00 AM on Wednesday, Dec 16 is open for Filling. Before booking, ask only this question: Pakisagot po: Payment method (puwedeng "wala" kung wala po)', $this->field(7003, 'booking_result'));
         $run = $this->turn($flow, 7003, 'wala', $wrong);
         $this->assertSame(['n29:reply', 'n2:next', 'n33:row_1', 'n11:done', 'n12:booked', 'n18:next', 'n28:success', 'n29:reply'], self::steps($run));
         $a = Appointment::where('psid', '7003')->sole();
@@ -432,13 +440,13 @@ class BookingLoop443Test extends BookingTestCase
         // 2. "10:30 AM po" (live: BOOK_NA, date NONE, Dental Check-up, any, 10:30 AM): the day is kept, Concern is asked.
         $run = $this->turn($flow, $psid, '10:30 AM po', ['booking intent' => 'BOOK_NA', 'booking date' => 'NONE', 'booking service' => 'Dental Check-up',
             'booking staff' => 'any', 'booking time' => '10:30 AM', 'booking answer' => 'Pakisagot po: Concern (puwedeng "wala" kung wala po).']);
-        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_1', 'n6:success', 'n34:row_1', 'n35:next', 'n7:success', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_1', 'n11:ask', 'n17:next', 'n28:success', 'n29:reply'], self::steps($run));
+        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_1', 'n6:success', 'n34:row_1', 'n35:next', 'n7:success', 'n38:no', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_1', 'n36:open', 'n37:row_1', 'n11:ask', 'n17:next', 'n28:success', 'n29:reply'], self::steps($run));
         $this->assertSame('2026-12-22', $this->field($psid, 'booking_date'), 'NONE from the date step keeps the saved day');
         $this->assertSame('concern', $this->field($psid, 'booking_field'));
-        $this->assertSame('ASK_FIELD: Pakisagot po: Concern (puwedeng "wala" kung wala po)', $this->field($psid, 'booking_result'));
+        $this->assertSame('ASK_FIELD: 10:30 AM on Tuesday, Dec 22 is open for Dental Check-up. Before booking, ask only this question: Pakisagot po: Concern (puwedeng "wala" kung wala po)', $this->field($psid, 'booking_result'));
         $reply = $this->asked['booking answer'][0]['content'];
-        $this->assertStringContainsString('- ASK_FIELD: ask only that question, nothing else; never ask for the service, the day or the time in the same reply.', $reply);
-        $this->assertStringContainsString('Saved booking details: service [Dental Check-up], date [2026-12-22], time [10:30 AM].', $reply);
+        $this->assertStringContainsString('- ASK_FIELD: say that the time is available, then ask only the question written after "ask only this question:". Never say that a time is taken or not open', $reply);
+        $this->assertStringContainsString('Saved booking details: service [Dental Check-up], time [10:30 AM].', $reply);
         $this->assertSame(0, Appointment::count());
 
         // 3. "Masakit po ang ngipin ko" is the Concern answer (live: the decide step said SAGOT and the service was asked again).
@@ -460,14 +468,70 @@ class BookingLoop443Test extends BookingTestCase
         $graph = json_decode((string) file_get_contents(self::dir() . '/flow.json'), true);
         $nodes = collect($graph['nodes'])->keyBy('id');
         $service = $nodes['n7']['config']['system'];
-        $this->assertStringContainsString('The saved service: [{{booking_service}}].', $service);
-        $this->assertStringContainsString('A symptom, a problem or a concern (like "masakit po ang ngipin ko") is not a service: answer with the saved service.', $service);
-        $this->assertStringContainsString('clearly names another service of the list by its name', $service);
-        $this->assertStringContainsString('- Never ask for the service when a service is saved above.', $nodes['n28']['config']['system']);
+        // Fix (5): the service named now, in the last message sent, or in the customer's message before; else NONE, and
+        // n38/n39 put back the service saved at turn start.
+        foreach (['The last message sent to the customer: [{{booking_answer}}]', 'The customer\'s message before their last one: [{{booking_previous_message}}]',
+            'A symptom, a problem or a concern (like "masakit po ang ngipin ko") is not a service.', '5. Otherwise answer NONE.'] as $rule) {
+            $this->assertStringContainsString($rule, $service);
+        }
+        $this->assertStringNotContainsString('{{booking_service}}', $service);
+        $this->assertStringContainsString('- Never ask for the service when a service is saved.', $nodes['n28']['config']['system']);
         $this->assertSame([['variable' => 'booking_field', 'rule' => 'is_not_empty', 'value' => '']], $nodes['n33']['config']['rows']);
+        $ops = array_map(fn ($o) => $o['op'] . ' ' . $o['field'] . ($o['op'] === 'set' ? '=' . $o['value'] : ''), $nodes['n2']['config']['ops']);
+        $this->assertSame(['clear booking result', 'clear booking error', 'set booking date kept={{booking_date}}', 'set booking service kept={{booking_service}}',
+            'set booking previous message={{booking_last_message}}', 'set booking last message={{last_input}}'], $ops);
+        $this->assertSame([['variable' => 'booking_service', 'rule' => 'contains', 'value' => 'NONE'], ['variable' => 'booking_service', 'rule' => 'is_empty', 'value' => '']], $nodes['n38']['config']['rows']);
+        $this->assertSame([['op' => 'set', 'field' => 'booking service', 'value' => '{{booking_service_kept}}', 'separator' => ', ']], $nodes['n39']['config']['ops']);
+        $this->assertSame([['variable' => 'booking_times', 'rule' => 'regex', 'value' => '(^|, ){{booking_time}}(,|$)']], $nodes['n37']['config']['rows']);
         $wires = array_map(fn ($e) => $e['from'] . ':' . $e['port'] . '>' . $e['to'], $graph['edges']);
-        foreach (['n2:next>n33', 'n33:row_1>n11', 'n33:no>n3', 'n11:done>n12', 'n6:success>n34', 'n34:row_1>n35', 'n34:row_2>n35', 'n34:no>n7', 'n35:next>n7'] as $w) $this->assertContains($w, $wires);
-        $this->assertNotContains('n2:next>n3', $wires);
-        $this->assertNotContains('n6:success>n7', $wires);
+        foreach (['n2:next>n33', 'n33:row_1>n11', 'n33:no>n3', 'n11:done>n12', 'n6:success>n34', 'n34:row_1>n35', 'n34:row_2>n35', 'n34:no>n7', 'n35:next>n7',
+            'n7:success>n38', 'n38:row_1>n39', 'n38:row_2>n39', 'n38:no>n8', 'n39:next>n8', 'n10:row_1>n36', 'n36:open>n37', 'n36:none>n22', 'n36:failed>n27',
+            'n37:row_1>n11', 'n37:no>n12'] as $w) $this->assertContains($w, $wires);
+        foreach (['n2:next>n3', 'n6:success>n7', 'n7:success>n8', 'n10:row_1>n11'] as $w) $this->assertNotContains($w, $wires);
+        // The regex of n37 matches a listed time only, whole.
+        $times = '9:00 AM, 10:30 AM, 11:00 AM';
+        $this->assertSame([true, true, false, false], array_map(fn ($t) => FlowEngine::matches('regex', $times, '(^|, )' . $t . '(,|$)'), ['9:00 AM', '11:00 AM', '1:00 AM', 'NONE']));
+    }
+
+    /**
+     * Fix 2026-12-20 (5): the live failure of 04:33 Manila (version 5), replayed with the answers the live AI steps gave:
+     * "pa-book po ng Dental Check-up sa Tuesday, 10:30 AM" with the time step's NONE reached the custom fields, and the reply
+     * then said Tuesday had no time. Now a booking with no time shows the open times; a closed day says NONE before any field
+     * is asked; the service step's NONE keeps the saved service; the reply is asked with the result in its user message.
+     */
+    public function test_443_fix5_no_time_shows_the_open_times_and_a_closed_day_asks_no_field(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-20 04:33:00', 'Asia/Manila'));
+        Company::as('likha', function () {
+            app(\App\Services\Bookings\BookingSetup::class)->saveServices('likha', self::TF, [
+                ['name' => 'Cleaning', 'duration_min' => 45, 'price' => 1500, 'color' => 'green'],
+                ['name' => 'Filling', 'duration_min' => 30, 'color' => 'blue', 'fields' => [['label' => 'Preferred branch', 'required' => true], ['label' => 'Payment method']]],
+                ['name' => 'Dental Check-up', 'duration_min' => 30, 'color' => 'teal', 'fields' => [['label' => 'Concern']]],
+            ], null);
+        });
+        $flow = $this->flow();
+        $psid = 7050;
+        // 1. The live answers: BOOK_NA, tuesday, Dental Check-up, any, NONE.
+        $run = $this->turn($flow, $psid, 'pa-book po ng Dental Check-up sa Tuesday, 10:30 AM', ['booking intent' => 'BOOK_NA', 'booking date' => 'tuesday',
+            'booking service' => 'Dental Check-up', 'booking staff' => 'any', 'booking time' => 'NONE', 'booking answer' => 'May bakante po sa Tuesday, Dec 22.']);
+        $this->assertSame(['n31:no', 'n32:next', 'n10:row_2', 'n13:open', 'n21:next'], array_slice(self::steps($run), 11, 5));
+        $this->assertSame(['TINGNAN_ORAS', '', ''], [$this->field($psid, 'booking_intent'), $this->field($psid, 'booking_time'), $this->field($psid, 'booking_field')]);
+        $this->assertStringStartsWith('OPEN: the open times for Dental Check-up on Tuesday, Dec 22: 9:00 AM', $this->field($psid, 'booking_result'));
+        $this->assertStringContainsString("This turn's result: [OPEN: the open times for Dental Check-up on Tuesday, Dec 22:", $this->asked['booking answer'][1]['content']);
+        // 2. Sunday (closed), with a time: NONE before any field; the service step's NONE keeps Dental Check-up.
+        $run = $this->turn($flow, $psid, 'book po Linggo 10am', ['booking intent' => 'BOOK_NA', 'booking date' => 'sunday', 'booking service' => 'NONE',
+            'booking staff' => 'any', 'booking time' => '10:00 AM', 'booking answer' => 'Wala pong bakante sa Sunday, Dec 20.']);
+        $this->assertSame(['n7:success', 'n38:row_1', 'n39:next', 'n8:success', 'n9:success', 'n31:row_1', 'n10:row_1', 'n36:none', 'n22:next', 'n28:success'], array_slice(self::steps($run), 7, 10));
+        $this->assertSame(['Dental Check-up', 'NONE: no open time for Dental Check-up on Sunday, Dec 20.', ''],
+            [$this->field($psid, 'booking_service'), $this->field($psid, 'booking_result'), $this->field($psid, 'booking_field')]);
+        // 3. The customer's message before this one is what the service step reads next.
+        $run = $this->turn($flow, $psid, 'Monday na lang po 10am', ['booking intent' => 'BOOK_NA', 'booking date' => 'monday', 'booking service' => 'Dental Check-up',
+            'booking staff' => 'any', 'booking time' => '10:00 AM', 'booking answer' => 'Available po ang 10:00 AM.']);
+        $this->assertStringContainsString("The customer's message before their last one: [book po Linggo 10am]", $this->asked['booking service'][0]['content']);
+        $this->assertSame(['n36:open', 'n37:row_1', 'n11:ask', 'n17:next'], array_slice(self::steps($run), 13, 4));
+        $this->assertSame('ASK_FIELD: 10:00 AM on Monday, Dec 21 is open for Dental Check-up. Before booking, ask only this question: Pakisagot po: Concern (puwedeng "wala" kung wala po)', $this->field($psid, 'booking_result'));
+        $run = $this->turn($flow, $psid, 'wala', ['booking answer' => 'Booked na po.']);
+        $this->assertSame(['n33:row_1', 'n11:done', 'n12:booked', 'n18:next'], array_slice(self::steps($run), 2, 4));
+        $this->assertSame('2026-12-21 10:00', Appointment::where('psid', (string) $psid)->sole()->starts_at->format('Y-m-d H:i'));
     }
 }
