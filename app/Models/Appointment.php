@@ -10,23 +10,36 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * its time and NULL once cancelled: the unique key (host_key, page_key, staff_id, starts_at, slot_hold) refuses a second
  * booking of the same staff member and start, and a cancelled one frees it (NULLs never collide). Customer name, phone,
  * notes and field values are untrusted text: shown as text only, never logged.
+ *
+ * Spec 444: the kind of entry is its source: messenger (the chat), manual (staff, before 444, and the bot's desk),
+ * walk_in and phone (the desk), block (a staff member's blocked time: no service, status blocked while it holds its
+ * time, cancelled once unblocked). Visit statuses add arrived. hold_until: until when a pending Messenger booking made
+ * since 444 holds its time (NULL = no expiry). Every change is a row of appointment_history.
  */
 class Appointment extends Model
 {
-    public const STATUSES = ['pending' => 'Pending', 'confirmed' => 'Confirmed', 'cancelled' => 'Cancelled', 'no_show' => 'No-show', 'done' => 'Done'];
+    public const STATUSES = ['pending' => 'Pending confirmation', 'confirmed' => 'Confirmed', 'arrived' => 'Arrived', 'done' => 'Completed', 'no_show' => 'No-show',
+        'cancelled' => 'Cancelled', 'blocked' => 'Blocked'];
     /** The statuses that still expect the customer (a reminder is sent, the hours count it as a clash). */
     public const ACTIVE = ['pending', 'confirmed'];
-    public const SOURCES = ['messenger' => 'Messenger', 'manual' => 'Manual'];
+    /** Spec 444: the statuses the card's status control sets (back and forth); cancelled only through Cancel. */
+    public const VISIT = ['pending', 'confirmed', 'arrived', 'done', 'no_show'];
+    public const SOURCES = ['messenger' => 'Messenger', 'manual' => 'Manual', 'walk_in' => 'Walk-in', 'phone' => 'Phone', 'block' => 'Blocked time'];
+    /** Spec 444: the sources the desk's Add booking takes (Messenger only comes from the chat). */
+    public const DESK_SOURCES = ['walk_in', 'phone'];
+    public const BLOCK = 'block';
     public const REMINDER = ['scheduled' => 'Scheduled', 'sending' => 'Sending', 'sent' => 'Sent', 'failed' => 'Failed', 'off' => 'Off'];
+    /** Spec 444: field rows the system writes (never a service's custom field, never shown as one). */
+    public const SYSTEM_FIELDS = ['contact_name', 'request_key'];
 
     protected $table = 'appointments';
 
     protected $fillable = ['host_scope', 'page_key', 'page_name', 'page_id', 'service_id', 'staff_id', 'psid', 'customer_name', 'phone', 'starts_at', 'ends_at',
         'duration_min', 'status', 'source', 'notes', 'cancel_reason', 'reminder_at', 'reminder_status', 'reminder_error', 'reminder_sent_at', 'reminded_starts', 'clash', 'slot_hold',
-        'created_by', 'updated_by'];
+        'hold_until', 'created_by', 'updated_by'];
 
-    protected $casts = ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'reminder_at' => 'datetime', 'reminder_sent_at' => 'datetime', 'duration_min' => 'integer',
-        'service_id' => 'integer', 'staff_id' => 'integer', 'clash' => 'boolean', 'slot_hold' => 'integer'];
+    protected $casts = ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'reminder_at' => 'datetime', 'reminder_sent_at' => 'datetime', 'hold_until' => 'datetime',
+        'duration_min' => 'integer', 'service_id' => 'integer', 'staff_id' => 'integer', 'clash' => 'boolean', 'slot_hold' => 'integer'];
 
     public function fieldRows(): HasMany
     {
@@ -53,5 +66,11 @@ class Appointment extends Model
     public function active(): bool
     {
         return in_array($this->status, self::ACTIVE, true);
+    }
+
+    /** Spec 444: a blocked time, not a booking. */
+    public function isBlock(): bool
+    {
+        return $this->source === self::BLOCK;
     }
 }

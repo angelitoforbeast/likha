@@ -49,6 +49,10 @@ abstract class BookingTestCase extends Org389TestCase
             'database/migrations/2026_11_14_100000_add_template_code_to_chatbot_flows.php',
             'database/migrations/2026_12_17_412000_create_booking_tables.php',
             'database/migrations/2026_12_17_418000_add_reminded_starts_to_appointments.php',
+            // Spec 444: blocks (service_id nullable), pending hold, service buffer and the booking history.
+            'database/migrations/2026_12_20_444000_add_block_and_hold_to_appointments.php',
+            'database/migrations/2026_12_20_444100_add_buffer_to_booking_services.php',
+            'database/migrations/2026_12_20_444200_create_appointment_history_table.php',
         ]]);
         Cache::flush();
         $test = $this;
