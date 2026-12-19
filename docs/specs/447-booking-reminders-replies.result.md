@@ -79,7 +79,7 @@ The default reminder text is now Taglish: "Hi! Paalala lang po: {name} – {serv
   - `app/Services/Bookings/BookingReplies.php`
   - `resources/views/bookings/_reminder.blade.php`
   - `resources/views/bookings/_reminder_style.blade.php`
-  - `tests/Feature/Bookings447/*` (8 files)
+  - `tests/Feature/Bookings447/*` (9 files)
   - `docs/plans/447-booking-reminders-replies.md`
   - `docs/specs/447-screens/*.png`
 - Changed:
@@ -97,6 +97,7 @@ The default reminder text is now Taglish: "Hi! Paalala lang po: {name} – {serv
   - the style include.
 
   No Day/List/Needs-attention code was touched.
+- Scan allow lists: `tests/Feature/Company/scan-allow.php` (5 reviewed 447 entries) and `scan-allow-381.php` (2 moved entries removed).
 - Old tests changed (the reminder message now ends with the question to confirm):
   - `Bookings412/ReminderTest` exact text;
   - `Bookings412/PageType424Test` exact text;
