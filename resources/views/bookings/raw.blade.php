@@ -95,7 +95,7 @@
         @else
           <div class="bkr-scroll">
             <table class="bk-table" id="bkr-table">
-              <thead><tr><th>Check</th>@foreach ($data['columns'] as $key => $label)<th title="{{ str_starts_with($key, 'f:') ? substr($key, 2) : $key }}">{{ $label }}<br><span class="bk-key">{{ str_starts_with($key, 'f:') ? substr($key, 2) : $key }}</span></th>@endforeach</tr></thead>
+              <thead><tr><th>Check</th>@foreach ($data['columns'] as $key => $label)@php $fk = str_starts_with($key, 'f:') ? substr($key, 2) : $key; @endphp<th title="{{ $fk }}">{{ $label }}@if ($fk !== str_replace(' ', '_', strtolower($label)))<br><span class="bk-key">{{ $fk }}</span>@endif</th>@endforeach</tr></thead>
               <tbody>
                 @foreach ($data['rows'] as $r)
                   <tr class="{{ $r['valid'] ? '' : 'bkr-bad' }}" data-id="{{ $r['values']['id'] }}">
@@ -192,7 +192,8 @@
           <div class="bkr-card">
             <article class="bk-bcard" style="border:0">
               @if ($flags !== [])<p>@foreach ($flags as $f)<span class="bkr-flag">{{ $f }}</span>@endforeach</p><p class="bk-hint">A record with a flag is not shown on the calendar.</p>@endif
-              <div class="bk-bcard-top"><div class="bk-time"><b>{{ \App\Services\Bookings\CalendarFields::value($rec, $map['time']) }}</b><span>{{ \App\Services\Bookings\CalendarFields::value($rec, $map['date']) }}</span></div><span class="bk-badge">ID {{ $sample['id'] }}</span></div>
+              @php $t = \App\Services\Bookings\CalendarFields::time(\App\Services\Bookings\CalendarFields::value($rec, $map['time'])); @endphp
+              <div class="bk-bcard-top"><div class="bk-time"><b>{{ $t !== null ? \Carbon\CarbonImmutable::createFromFormat('H:i', $t)->format('g:i A') : \App\Services\Bookings\CalendarFields::value($rec, $map['time']) }}</b><span>{{ \App\Services\Bookings\CalendarFields::value($rec, $map['date']) }}</span></div><span class="bk-badge">ID {{ $sample['id'] }}</span></div>
               <h4 class="bk-name">{{ \App\Services\Bookings\CalendarFields::value($rec, $map['name']) }}</h4>
               @if ($map['service'] !== '' && \App\Services\Bookings\CalendarFields::value($rec, $map['service']) !== '')<div class="bk-svc"><i class="bk-dot"></i><span>{{ \App\Services\Bookings\CalendarFields::value($rec, $map['service']) }}</span></div>@endif
               @if ($map['staff'] !== '' && \App\Services\Bookings\CalendarFields::value($rec, $map['staff']) !== '')<div class="bk-line"><span>{{ \App\Services\Bookings\CalendarFields::value($rec, $map['staff']) }}</span></div>@endif

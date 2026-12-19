@@ -94,8 +94,10 @@ class BookingRawData
                 return false;
             }));
         }
-        $columns = self::COLUMNS;
+        // The custom fields right after the booking's who/when/what, then the rest of its own columns.
+        $columns = array_intersect_key(self::COLUMNS, array_flip(['id', 'kind', 'date', 'time', 'customer_name', 'service', 'staff']));
         foreach ($custom as $k => $label) $columns['f:' . $k] = $label;
+        $columns += self::COLUMNS;
 
         return ['rows' => $rows, 'columns' => $columns, 'total' => $total, 'shown' => count($rows), 'flagged' => count(array_filter($rows, fn ($r) => !$r['valid'])),
             'capped' => $capped, 'search' => $search, 'from' => $from, 'to' => $to, 'map' => $map];
