@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Ang mas mababang numero (spend, impressions, reach, …) para sa nakatabing (day, ad_id) ay tinatanggihan para sa buong
- * row, mula sa upload man o sa Sync, at itinatala (sino, anong row, anong numero: nakatabi vs dumating).
+ * row mula sa upload, at itinatala (sino, anong row, anong numero: nakatabi vs dumating). Spec 434: ang Meta API sync ay
+ * hindi tinatanggihan (Meta ang source), isinusulat ang buong row.
  */
 class AdsDataRefusalTest extends MetaAdsTestCase
 {
@@ -107,27 +108,124 @@ class AdsDataRefusalTest extends MetaAdsTestCase
         $this->assertSame([], DataHealth::refusals([$log->id]));
     }
 
-    public function test_S_178_3_a_sync_row_with_lower_impressions_keeps_the_whole_row_and_the_run_shows_one_row_refused(): void
+    /**
+     * Spec 434 (was S_178_3 "a sync row with lower impressions keeps the whole row"): through the Meta API Meta's numbers
+     * are the source, so a lower number is saved with the rest of the row and nothing is refused.
+     */
+    public function test_S_434_1_a_sync_now_row_with_lower_impressions_is_saved_and_nothing_is_refused(): void
     {
         $this->stored();
+        $ana = $this->syncSetup(['impressions' => '1200']);
+        $this->actingAs($ana);
+
+        $this->post('/ads_manager/meta/sync', ['from' => self::DAY, 'to' => self::DAY])->assertRedirect('/ads_manager/report');
+
+        $this->assertSame([130.0, 1200, 'Campaign a1'], $this->row());
+        $log = UploadLog::where('type', Sync::LOG_TYPE)->first();
+        $this->assertSame(1, (int) $log->updated);
+        $this->assertSame([], DataHealth::refusals([$log->id]));
+        $this->assertSame(0, UploadLog::where('type', DataHealth::REFUSED_TYPE)->count());
+        $this->get('/ads_manager/report')->assertDontSee('refused (lower values)');
+    }
+
+    /** Spec 434: one connection with account 111 and Meta answering ad a1 on DAY with these insight values. */
+    private function syncSetup(array $insight, float $spend = 130.00): \App\Models\User
+    {
         Sync::setWriteMode(true);
         Sync::setAccounts(['111']);
         $ana = $this->user('Marketing', 'ana@example.test');
         $this->connect($ana, self::TOKEN_ANA, ['111']);
         $this->fakeGraph(
-            insights: ['111' => [self::insight('111', 'a1', self::DAY, 130.00, ['impressions' => '1200'])]],
+            insights: ['111' => [self::insight('111', 'a1', self::DAY, $spend, $insight)]],
             ads: ['111' => [self::adDetail('a1')]],
         );
-        $this->actingAs($ana);
 
-        $this->post('/ads_manager/meta/sync', ['from' => self::DAY, 'to' => self::DAY])->assertRedirect('/ads_manager/report');
+        return $ana;
+    }
+
+    private function full(): array
+    {
+        $r = DB::table('ads_manager_reports')->where('ad_id', 'a1')->first();
+
+        return ['spend' => (float) $r->amount_spent_php, 'impressions' => (int) $r->impressions, 'reach' => (int) $r->reach,
+            'results' => (int) $r->results, 'link_clicks' => (int) $r->link_clicks, 'purchases' => (int) $r->purchases,
+            'messaging' => (int) $r->messaging_conversations_started, 'campaign' => $r->campaign_name];
+    }
+
+    /**
+     * Spec 434-1 and 434-5: the manual meta-ads:sync --from/--to (the same path as the scheduled run) with Meta's reach and
+     * spend gone down and its late messaging and purchases gone up saves every column; the run's log counts the row as
+     * updated, with no protected or refused count.
+     */
+    public function test_S_434_1_the_command_saves_lower_reach_and_spend_with_the_late_results_and_the_log_counts_it_updated(): void
+    {
+        $this->stored(['purchases' => 1, 'messaging_conversations_started' => 10]);
+        $this->syncSetup([
+            'reach' => '700',
+            'actions' => [
+                ['action_type' => 'link_click', 'value' => '33'],
+                ['action_type' => 'onsite_conversion.messaging_conversation_started_7d', 'value' => '15'],
+                ['action_type' => 'omni_purchase', 'value' => '3'],
+            ],
+            'results' => [['indicator' => 'actions:onsite_conversion.messaging_conversation_started_7d', 'values' => [['value' => '15']]]],
+        ], 90.00);
+
+        $this->assertSame(0, \Illuminate\Support\Facades\Artisan::call('meta-ads:sync', ['--from' => self::DAY, '--to' => self::DAY]));
+
+        $this->assertSame(['spend' => 90.0, 'impressions' => 1500, 'reach' => 700, 'results' => 15, 'link_clicks' => 33,
+            'purchases' => 3, 'messaging' => 15, 'campaign' => 'Campaign a1'], $this->full());
+        $log = UploadLog::where('type', Sync::LOG_TYPE)->first();
+        $this->assertSame(['done', 1, 0, 1, 0, null], [$log->status, (int) $log->processed_rows, (int) $log->inserted, (int) $log->updated,
+            (int) $log->skipped, $log->protected_details]);
+        $this->assertSame([], DataHealth::refusals([$log->id]));
+        $this->assertSame(0, UploadLog::where('type', DataHealth::REFUSED_TYPE)->count());
+    }
+
+    /** Spec 434-2: the file upload still refuses a lower reach, with the same log and the same line on the report page. */
+    public function test_S_434_2_an_upload_with_a_lower_reach_is_refused_as_before(): void
+    {
+        $this->stored(['reach' => 950]);
+        $staff = $this->user('Marketing', 'staff@example.test');
+
+        $log = $this->upload('120', '1600', $staff->id);
 
         $this->assertSame([100.0, 1500, 'Old camp'], $this->row());
-        $log = UploadLog::where('type', Sync::LOG_TYPE)->first();
-        $this->assertSame(0, (int) $log->updated);
-        $this->assertSame(['impressions' => ['stored' => 1500, 'incoming' => 1200]], DataHealth::refusals([$log->id])[$log->id]['rows'][0]['metrics']);
-        $this->assertSame([$ana->id, 'sync'], [(int) UploadLog::where('type', DataHealth::REFUSED_TYPE)->value('user_id'),
-            UploadLog::where('type', DataHealth::REFUSED_TYPE)->first()->protected_details['source']]);
-        $this->get('/ads_manager/report')->assertSee('1 row refused (lower values)');
+        $this->assertSame(['done', 0, 0, ['reach' => 1]], [$log->status, (int) $log->inserted, (int) $log->updated, $log->protected_details]);
+        $this->assertSame(['reach' => ['stored' => 950, 'incoming' => 900]], DataHealth::refusals([$log->id])[$log->id]['rows'][0]['metrics']);
+        $this->assertSame(['upload', 1], [UploadLog::where('type', DataHealth::REFUSED_TYPE)->first()->protected_details['source'],
+            (int) UploadLog::where('type', DataHealth::REFUSED_TYPE)->value('error_rows')]);
+        $this->actingAs($this->user('CEO'))->get('/ads_manager/report')->assertSee('1 row refused (lower values)')->assertSee('reach 950 → 900');
+    }
+
+    /** Spec 434-3: the hourly job (meta_ads_hourly) only reads ads_manager_reports; it writes cpp_snapshots, never through the importer. */
+    public function test_S_434_3_the_hourly_job_does_not_write_through_the_guarded_path(): void
+    {
+        $src = file_get_contents(app_path('Services/MetaAds/HourlySpend.php'));
+
+        $this->assertStringNotContainsString('ProcessAdsManagerReportsUpload', $src);
+        $this->assertStringNotContainsString('importRows', $src);
+        $this->assertDoesNotMatchRegularExpression("/ads_manager_reports'\\)\\s*->\\s*(insert|update|upsert)/", $src);
+        $this->assertStringContainsString("DB::table('cpp_snapshots')->insert", $src);
+    }
+
+    /**
+     * Spec 434-4: the importer that holds the guard is used by two writers only: the file upload (dispatched by the report
+     * page, refuses lower values) and the Meta API sync (importRows, saves Meta's values).
+     */
+    public function test_S_434_4_the_guarded_writer_has_only_the_upload_and_the_meta_sync_as_callers(): void
+    {
+        $users = $imports = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(app_path(), \FilesystemIterator::SKIP_DOTS)) as $f) {
+            if ($f->getExtension() !== 'php') continue;
+            $rel = str_replace('\\', '/', substr($f->getPathname(), strlen(app_path()) + 1));
+            if ($rel === 'Jobs/ProcessAdsManagerReportsUpload.php') continue;
+            $src = file_get_contents($f->getPathname());
+            if (preg_match('/new ProcessAdsManagerReportsUpload\(|ProcessAdsManagerReportsUpload::dispatch/', $src)) $users[] = $rel;
+            if (str_contains($src, '->importRows(')) $imports[] = $rel;
+        }
+        sort($users);
+
+        $this->assertSame(['Http/Controllers/AdsManagerReportController.php', 'Services/MetaAds/Sync.php'], $users);
+        $this->assertSame(['Services/MetaAds/Sync.php'], $imports);
     }
 }
