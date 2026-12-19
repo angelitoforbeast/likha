@@ -399,7 +399,8 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame(['n29:reply', 'n2:next', 'n33:row_1', 'n11:done', 'n12:booked', 'n18:next', 'n28:success', 'n29:reply'], self::steps($run));
         $a = Appointment::where('psid', '7003')->sole();
         $this->assertSame([(int) $this->filling->id, '2026-12-16 09:00'], [(int) $a->service_id, $a->starts_at->format('Y-m-d H:i')]);
-        $this->assertSame(['preferred_branch' => 'Makati po'], AppointmentField::where('appointment_id', $a->id)->where('value', '!=', '')->pluck('value', 'key')->all());
+        $this->assertSame(['preferred_branch' => 'Makati po'], AppointmentField::where('appointment_id', $a->id)->where('value', '!=', '')->whereNotIn('key', Appointment::SYSTEM_FIELDS)->pluck('value', 'key')->all());
+        $this->assertSame('Isabel Mendoza', AppointmentField::where('appointment_id', $a->id)->where('key', 'contact_name')->value('value'), 'spec 444: the chat person is the contact');
         $this->assertNull($a->phone ?: null, 'no mobile number was asked');
         $this->assertSame('', $this->field(7003, 'booking_field'), 'nothing pending once booked');
         // The next message goes through the decide step again.
@@ -456,7 +457,8 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame(['booking answer'], array_keys($this->asked));
         $a = Appointment::where('psid', (string) $psid)->sole();
         $this->assertSame([(int) $dental->id, '2026-12-22 10:30'], [(int) $a->service_id, $a->starts_at->format('Y-m-d H:i')]);
-        $this->assertSame(['concern' => 'Masakit po ang ngipin ko'], AppointmentField::where('appointment_id', $a->id)->pluck('value', 'key')->all());
+        $this->assertSame(['concern' => 'Masakit po ang ngipin ko'], AppointmentField::where('appointment_id', $a->id)->whereNotIn('key', Appointment::SYSTEM_FIELDS)->pluck('value', 'key')->all());
+        $this->assertSame('Isabel Mendoza', AppointmentField::where('appointment_id', $a->id)->where('key', 'contact_name')->value('value'), 'spec 444: the chat person is the contact');
         $this->assertStringStartsWith('BOOKED: booking #' . $a->id . ', Dental Check-up on Tuesday, Dec 22 at 10:30 AM', $this->field($psid, 'booking_result'));
         $this->assertSame(['', '', 'Dental Check-up'], [$this->field($psid, 'booking_field'), $this->field($psid, 'booking_answers'), $this->field($psid, 'booking_service')]);
         $this->assertSame(['Booked na po kayo: Dental Check-up sa Tuesday, Dec 22, 10:30 AM (Manila time).'], self::sends($run));
