@@ -376,6 +376,12 @@ return [
     'app/Services/Bookings/Bookings.php::lockRow@Appointment' => 'SAFE-ROW: locks by the id of a booking read with Company::scopeHost (Bookings::appointment); no other row',
     'app/Services/Bookings/Bookings.php::snapshot@BookingService' => 'SAFE-ROW: the name of the service of a booking read with Company::scopeHost (history text only)',
     'app/Services/Bookings/Bookings.php::snapshot@BookingStaff' => 'SAFE-ROW: the label of the staff member of a booking read with Company::scopeHost (history text only)',
+    // Spec 447: the reminder reply handler.
+    'app/Services/Bookings/BookingReplies.php::firstSince@BotcakeChat' => 'SAFE-ROW: only the chats of the same page id and psid as the chat being handled (the runner read it for its company), to tell whether another message came between; nothing is shown',
+    'app/Services/Bookings/Bookings.php::reply@Appointment' => 'NO-READ: Appointment::REPLY_STATUSES (the allowed values) only; the booking is locked by lockRow',
+    'app/Services/Bookings/Bookings.php::replyOf@Appointment' => 'NO-READ: Appointment::REPLY_STATUSES only; the field row is of a booking read with Company::scopeHost',
+    'app/Services/Bookings/Reminders.php::values@BookingService' => 'SAFE-ROW: the name of the service of a booking read with Company::scopeHost (or claimed by the reminder run), for its Messenger text only',
+    'app/Services/Bookings/Reminders.php::values@BookingStaff' => 'SAFE-ROW: the label of the staff member of a booking read with Company::scopeHost (or claimed by the reminder run), for its Messenger text only',
     'app/Services/Bookings/OpenTimes.php::busy@Appointment' => 'NO-READ: Appointment::BLOCK (a source value); the busy rows are read with Company::scopeHost on the same query',
     'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page or a booking, amendment 424-1); exists() checks, no row is read or shown',
 ];

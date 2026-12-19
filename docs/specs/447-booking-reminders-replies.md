@@ -35,3 +35,8 @@ Day/List/Needs attention UI (446); the bot copy; SMS/call backup; deploy.
 
 ## Report back
 Result file, branch tip sha, test counts, open questions.
+
+
+## Amendment 447-1
+
+Spec 446 is finished and reads two more things from 447. (a) When a reminder is skipped (e.g. "Time already passed"), set appointments.reminder_status = 'skipped' with the reason in reminder_error — use exactly the value 'skipped'. (b) Keep reminder_sent_at filled when a reminder is sent (446's "no reply after 2 h" counts from it). (c) reply_status stays one appointment_fields row per booking (key reply_status), values awaiting_reply / reconfirmed / reschedule_requested. 446 changed index.blade.php with six small hook lines only and left the card/reminder code alone; keep your UI in the card's reminder section and setup as planned.
