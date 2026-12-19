@@ -179,15 +179,15 @@ final class PageDefaults
     }
 
     /**
-     * The page's type (PageType::of) from its own values: its own `page_type` row (no read), else its company's business
-     * type (one read of its app setting).
+     * The page's type (PageType::of) from its own values: its own `page_type` row (no read), else the business type of
+     * the page's own company (PageType::companyOf, spec 438; one read of its app setting).
      */
     public static function typeOf(string $page, array $own): string
     {
         $v = mb_strtolower(trim((string) ($own[PageType::KEY] ?? '')));
         if (isset(PageType::TYPES[$v])) return $v;
 
-        return BusinessType::of(Company::ofPage($page) ?? Company::current());
+        return BusinessType::of(PageType::companyOf($page));
     }
 
     /** What $key of a page uses: own (its own value), default (a default fills it) or empty. */
