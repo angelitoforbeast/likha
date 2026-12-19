@@ -708,6 +708,8 @@ class CPPController extends Controller
         $userEmail = Auth::user()?->email;
 
         $normalize = fn ($s) => strtolower(preg_replace('/\s+/', '', (string) $s));
+        // Spec 432: the CODs are saved once their column is there, so the save works before the migration has run.
+        $withCods = Schema::hasColumn('cpp_snapshots', 'cods');
 
         $saved = 0;
         foreach ($matrix as $pageName => $byDate) {
@@ -746,6 +748,8 @@ class CPPController extends Controller
                 'saved_by_user_email' => $userEmail,
                 'updated_at'          => now(),
             ];
+            // Spec 432: the day's CODs, unique values as /cpp's data has them, the way item_names is stored.
+            if ($withCods) $values['cods'] = implode(', ', (array) ($cell['cods'] ?? []));
             // Spec 368m: the company's own snapshot row (a shared channel name has one per company).
             $existing = \App\Support\PageRows::table('cpp_snapshots')->where($whereKeys)->first();
             if ($existing) {
@@ -833,19 +837,21 @@ class CPPController extends Controller
             return response()->json(['ok' => false, 'message' => 'Unknown bucket'], 422);
         }
 
+        $withCods = Schema::hasColumn('cpp_snapshots', 'cods'); // spec 432: there once its migration has run
         $rows = \App\Support\PageRows::table('cpp_snapshots') // spec 368m: the company's own snapshot rows
             ->where('snapshot_date',   $date)
             ->where('snapshot_bucket', $bucket)
             ->orderBy('page_name')
-            ->get([
+            ->get(array_merge([
                 'page_name', 'item_names',
                 'amount_spent', 'orders', 'proceed_orders',
                 'cpp', 'cpi', 'cpm', 'tcpr_pct',
                 'snapshot_at', 'saved_by_user_email',
-            ]);
+            ], $withCods ? ['cods'] : []));
         // Spec 411 amendment 1: a person in a team sees their team's pages only; the totals are theirs (spec 419: and the Team filter's).
         $team = \App\Support\OrgChart\TeamScope::picked(\App\Support\OrgChart\TeamScope::signedIn());
         if ($team !== null) $rows = collect(\App\Support\OrgChart\TeamScope::rows($team, $rows, 'page_name'));
+        $rows = $this->withDayCods($rows, (string) $date, $withCods);
 
         // Totals — exclude 0-adspent rows so CPP isn't diluted by organic /
         // non-ad page orders. Frontend keeps the full row list available so
@@ -876,6 +882,34 @@ class CPPController extends Controller
             'saved_by' => $rows->pluck('saved_by_user_email')->filter()->unique()->values(),
             'saved_at' => optional($rows->first())->snapshot_at,
         ]);
+    }
+
+    /**
+     * Spec 432: every detail row's COD. A row saved with its CODs keeps them (cods_from_orders false). A row saved before
+     * the column (cods NULL) gets the CODs of that day's orders for its page from one buildData of that date (the cell's
+     * 'cods', the data /cpp shows) and cods_from_orders true; a page with no orders that day gets ''. buildData runs only
+     * when a row lacks its CODs, and only the rows already kept to the company and the Team scope are filled.
+     * @param \Illuminate\Support\Collection $rows the detail rows
+     */
+    private function withDayCods($rows, string $date, bool $withCods)
+    {
+        $normalize = fn ($s) => strtolower(preg_replace('/\s+/', '', (string) $s));
+        $day = [];
+        $missing = $rows->contains(fn ($r) => !$withCods || $r->cods === null);
+        if ($missing && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) === 1) {
+            [$matrix] = $this->buildData($date, $date);
+            foreach ($matrix as $pageName => $byDate) {
+                $day[$normalize($pageName)] = implode(', ', (array) ($byDate[$date]['cods'] ?? []));
+            }
+        }
+
+        return $rows->map(function ($r) use ($withCods, $day, $normalize) {
+            $saved = $withCods ? $r->cods : null;
+            $r->cods = $saved ?? ($day[$normalize($r->page_name)] ?? '');
+            $r->cods_from_orders = $saved === null;
+
+            return $r;
+        })->values();
     }
 
     /**

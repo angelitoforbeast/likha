@@ -221,6 +221,12 @@
     {{-- Spec 288: Buckets (many days, the 4 snapshot times) or Hourly (one day, every hour).
          Spec 291: Hourly totals (many days, every hour, the day's total). --}}
     <div class="flex items-center gap-2 mb-3" id="tl-view-toggle">
+      {{-- Spec 432: the way back to /cpp, above every view (the legend link below stays). --}}
+      <a href="{{ route('ads_manager.cpp') }}"
+         class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-3 py-1.5 rounded shadow-sm transition whitespace-nowrap shrink-0"
+         title="Back to the CPP table">
+        ← Back to CPP
+      </a>
       <span class="text-xs font-semibold text-gray-600">View</span>
       <button type="button" @click="setView('buckets')" class="text-sm px-3 py-1 rounded border"
               :class="view === 'buckets' ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-700 border-gray-300'">Buckets</button>
@@ -544,6 +550,8 @@
                   <tr>
                     <th tabindex="0" :aria-sort="modalAria(0)" @click="sortModal(0)" @keydown.enter.prevent="sortModal(0)" @keydown.space.prevent="sortModal(0)">Page Name</th>
                     <th tabindex="0" :aria-sort="modalAria(1)" @click="sortModal(1)" @keydown.enter.prevent="sortModal(1)" @keydown.space.prevent="sortModal(1)">Item Names</th>
+                    {{-- Spec 432: the page's CODs that day. Sort id 9 (modalSortFields), so the other columns keep theirs. --}}
+                    <th tabindex="0" :aria-sort="modalAria(9)" @click="sortModal(9)" @keydown.enter.prevent="sortModal(9)" @keydown.space.prevent="sortModal(9)">COD</th>
                     <th class="num" tabindex="0" :aria-sort="modalAria(2)" @click="sortModal(2)" @keydown.enter.prevent="sortModal(2)" @keydown.space.prevent="sortModal(2)">Amount Spent</th>
                     <th class="num" tabindex="0" :aria-sort="modalAria(3)" @click="sortModal(3)" @keydown.enter.prevent="sortModal(3)" @keydown.space.prevent="sortModal(3)">Orders</th>
                     <th class="num" tabindex="0" :aria-sort="modalAria(4)" @click="sortModal(4)" @keydown.enter.prevent="sortModal(4)" @keydown.space.prevent="sortModal(4)">Proceed</th>
@@ -559,6 +567,7 @@
                         :title="Number(r.amount_spent ?? 0) === 0 ? 'Excluded from CPP totals (0 adspent)' : ''">
                       <td x-text="r.page_name"></td>
                       <td x-text="r.item_names || '—'"></td>
+                      <td :class="r.cods_from_orders ? 'text-gray-400' : ''" :title="r.cods_from_orders ? 'Not saved with this snapshot — the day\'s CODs from orders' : null" x-text="r.cods || '—'"></td>
                       <td class="num" x-text="money(r.amount_spent)"></td>
                       <td class="num" x-text="num(r.orders)"></td>
                       <td class="num" x-text="num(r.proceed_orders)"></td>
@@ -569,7 +578,7 @@
                     </tr>
                   </template>
                   <template x-if="modalVisibleRows().length === 0">
-                    <tr><td colspan="9" class="text-center text-gray-400 py-6">
+                    <tr><td colspan="10" class="text-center text-gray-400 py-6">
                       <template x-if="modal.rows.length === 0">
                         <span>Walang rows sa snapshot na ito.</span>
                       </template>
@@ -582,6 +591,7 @@
                 <tfoot>
                   <tr>
                     <td>TOTAL</td>
+                    <td></td>
                     <td></td>
                     <td class="num" x-text="money(modal.totals.amount_spent)"></td>
                     <td class="num" x-text="num(modal.totals.orders)"></td>
@@ -710,8 +720,9 @@
           sort: { col: null, dir: null },
         },
 
-        // Ang value ng bawat column ng popup table, sa order ng mga header, para sa pag-sort.
-        modalSortFields: ['page_name', 'item_names', 'amount_spent', 'orders', 'proceed_orders', 'cpp', 'cpi', 'cpm', 'tcpr_pct'],
+        // The value of each popup column, for sorting; the index is the header's sort id (sortModal(n)).
+        // Spec 432: COD (9) sits after Item Names in the table but takes the last id, so the other headers keep theirs.
+        modalSortFields: ['page_name', 'item_names', 'amount_spent', 'orders', 'proceed_orders', 'cpp', 'cpi', 'cpm', 'tcpr_pct', 'cods'],
 
         // Spec 292: the detail of one Hourly totals cell (date + hour). rows = the Hourly view's page cells at that hour,
         // total = its Total cell at that hour (the cell itself).
