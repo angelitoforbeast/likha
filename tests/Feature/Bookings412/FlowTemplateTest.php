@@ -56,8 +56,8 @@ class FlowTemplateTest extends BookingTestCase
         // The exits: open -> offer, none -> "no open times", booked -> done, taken -> open times again, failed -> sorry.
         $from = fn (string $id, string $port) => $byId[collect($flow->graph['edges'])->first(fn ($e) => $e['from'] === $id && $e['port'] === $port)['to']] ?? null;
         $this->assertSame('ai', $from($open['id'], 'open')['type']);
-        $this->assertStringContainsString('no open times', $from($open['id'], 'none')['config']['items'][0]['value']);
-        $this->assertStringContainsString("You're booked", $from($book['id'], 'booked')['config']['items'][0]['value']);
+        $this->assertStringContainsString('walang bakanteng oras', $from($open['id'], 'none')['config']['items'][0]['value']);
+        $this->assertStringContainsString('Booked na po kayo', $from($book['id'], 'booked')['config']['items'][0]['value']);
         $this->assertSame('booking_open_times', $from($book['id'], 'taken')['type']);
         $this->assertStringContainsString('{{booking_error}}', $from($book['id'], 'failed')['config']['items'][0]['value']);
 
