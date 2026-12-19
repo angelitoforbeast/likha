@@ -28,6 +28,10 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Spec 368-1: a signed-in user's request runs with the user's company's config values (only with APP_COMPANY_ROWS on).
         $middleware->appendToGroup('web', \App\Http\Middleware\ApplyCompanyConfig::class);
+
+        // Amendments 441-1/441-2: the platform screens are 404 on any host but the platform's own, before sign-in too: the
+        // host check runs before auth (which would otherwise send a guest to /login first).
+        $middleware->prependToPriorityList(\Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class, \App\Http\Middleware\PlatformHostOnly::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Huwag kailanman i-flash sa session ang API key fields (/boardroom/agents) kapag may validation error.

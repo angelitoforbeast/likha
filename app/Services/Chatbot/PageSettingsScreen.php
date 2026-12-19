@@ -563,8 +563,8 @@ class PageSettingsScreen
         $flowId = (int) ($values['flow_id'] ?? 0);
         $flowNames = Schema::hasTable('chatbot_flows') ? \App\Models\ChatbotFlow::orderBy('name')->pluck('name', 'id') : collect();
         $flow = $flowId ? ($flowNames[$flowId] ?? null) : null;
-        // Spec 441: the flow the page runs: its own, the default of its type (since its date), or none.
-        $inUse = $this->safely(fn () => DefaultFlows::inUseFor($page, (string) ($values['flow_id'] ?? '')), ['source' => DefaultFlows::NONE, 'flow_id' => null, 'name' => null, 'type' => null, 'type_label' => null, 'since' => null]);
+        // Spec 441 (amendment 441-4): the page's own flow, and whether a default linked it when the page was new; or none.
+        $inUse = $this->safely(fn () => DefaultFlows::inUseFor($page, (string) ($values['flow_id'] ?? '')), ['source' => DefaultFlows::NONE, 'flow_id' => null, 'name' => null, 'from_default' => null]);
         $provider = ChatbotProvider::name($page);
         $pageId = trim((string) $this->settings->get($page, 'botcake', 'page_id'));
         $problems = $this->problems()[$this->settings->pageKey($page)] ?? [];
@@ -582,7 +582,7 @@ class PageSettingsScreen
                 'provider' => $provider, 'replies_via' => $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::active($page)) : 'Botcake', 'bot_type' => self::botType($provider),
                 'flow' => $flow, 'flow_text' => $flow === null && trim((string) ($values['flow'] ?? '')) !== '' ? (string) $values['flow'] : null,
                 'flow_in_use' => $inUse,
-                'status' => self::status($problems, $flow ?? ($inUse['source'] === DefaultFlows::DEFAULT ? $inUse['name'] : null)), 'team' => $this->teams()[Company::pageKey($page)] ?? null,
+                'status' => self::status($problems, $flow), 'team' => $this->teams()[Company::pageKey($page)] ?? null,
                 'today' => (int) ($this->todayChats()[$pageId] ?? 0), 'edited' => $edits[$this->settings->pageKey($page)] ?? null,
                 'connected' => $this->safely(fn () => app(ChatbotConnections::class)->connected($page), []),
                 'ai' => $this->safely(fn () => app(ChatbotAiSettings::class)->row($page), null),

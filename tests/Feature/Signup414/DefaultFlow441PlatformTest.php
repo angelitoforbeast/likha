@@ -65,7 +65,7 @@ class DefaultFlow441PlatformTest extends Signup414TestCase
         ChatbotFlow::create(['name' => 'Draft only', 'graph' => ['nodes' => [], 'edges' => []]]);
         $this->actingAs($admin);
         $page = $this->get(self::URL)->assertOk();
-        $page->assertSee('Default flow')->assertSee('Orders pages')->assertSee('Appointments pages')->assertSee('Effective from')
+        $page->assertSee('Default flow')->assertSee('Orders pages')->assertSee('Appointments pages')->assertSee('Effective from')->assertSee('For NEW pages only')
             ->assertSee('Orders main X')->assertDontSee('Draft only')->assertSee('Create generic booking flow')
             ->assertSee('data-platform-menu', false)->assertSee('Companies')
             ->assertDontSee('Default page content')->assertDontSee('Fill-up form');
@@ -83,7 +83,7 @@ class DefaultFlow441PlatformTest extends Signup414TestCase
         $this->assertSame([], DefaultFlows::scheduled('orders'));
         $this->post(self::URL . '/remove', ['type' => 'orders', 'from' => $this->today()])->assertRedirect();
         $this->assertNull(DefaultFlows::inUse('orders'));
-        $this->get(self::URL)->assertOk()->assertSee('None: pages without a flow of their own have no flow.');
+        $this->get(self::URL)->assertOk()->assertSee('None: new pages get no flow.');
         $history = DefaultFlows::history('orders');
         $this->assertSame([['Orders main Y', 'removed'], ['Orders main X', 'removed']], array_map(fn ($v) => [$v['flow'], $v['state']], $history));
         $this->assertSame($admin->name, $history[0]['saved_by']);
@@ -129,6 +129,11 @@ class DefaultFlow441PlatformTest extends Signup414TestCase
             $this->signOut();
         }
         $this->get(self::URL)->assertRedirect('/login');
+        // On likhaaitech.com: 404 before sign-in too (the host check runs before auth).
+        foreach ([self::LIKHA . '/platform/page-defaults', self::LIKHA . '/platform/page-defaults/history?type=orders', self::LIKHA . '/platform/companies'] as $u) $this->get($u)->assertNotFound();
+        $this->post(self::LIKHA . '/platform/companies/likha/business-type', ['business_type' => 'orders'])->assertNotFound();
+        $this->post(self::LIKHA . '/platform/page-defaults', ['type' => 'orders'])->assertNotFound();
+        $this->get(self::INCEPXION . '/platform/companies')->assertRedirect('/login');
         $this->assertEquals($before, DB::table('page_settings')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all());
         $this->assertSame(0, ChatbotFlow::where('name', GenericBookingFlow::NAME)->count());
         $uris = collect(Route::getRoutes()->getRoutes())->filter(fn ($r) => str_contains($r->uri(), 'page-default'))->map(fn ($r) => $r->uri())->values()->all();
@@ -150,10 +155,12 @@ class DefaultFlow441PlatformTest extends Signup414TestCase
             $this->post($host . '/platform/page-defaults/generic-booking-flow')->assertNotFound();
         }
         $this->assertSame([], DefaultFlows::versions(), 'nothing was saved from likhaaitech.com');
-        // The defaults still apply to every company's pages.
+        // The defaults apply to the NEW pages of every company (amendment 441-4); the existing ones are not changed.
         $this->post(self::URL, ['type' => 'orders', 'flow_id' => $x->id, 'from' => $this->today()])->assertRedirect();
-        $this->assertSame($x->id, Company::as('likha', fn () => app(ChatbotPage::class)->flow('Luna Skin'))?->id);
-        $this->assertSame($x->id, Company::as('incepxion', fn () => app(ChatbotPage::class)->flow('Sol Shop'))?->id);
+        $this->assertNull(Company::as('likha', fn () => app(ChatbotPage::class)->flow('Luna Skin')));
+        $this->assertNull(Company::as('incepxion', fn () => app(ChatbotPage::class)->flow('Sol Shop')));
+        $this->assertSame($x->id, $this->newPage('Luna Two', '5002', 'likha')?->id);
+        $this->assertSame($x->id, $this->newPage('Sol Two', '6002', 'incepxion')?->id);
         // A Likha platform admin on likhaaitech.com: 404 too.
         $this->signOut();
         $this->actingAs($this->platformAdmin('likha', 'likha.admin@example.test'));
@@ -188,25 +195,43 @@ class DefaultFlow441PlatformTest extends Signup414TestCase
         $this->assertContains(\App\Http\Middleware\PlatformHostOnly::class, $web->gatherMiddleware());
     }
 
-    public function test_441_4_a_likha_page_takes_the_default_of_its_type_read_in_likha_under_the_incepxion_context(): void
+    /**
+     * A page added to $co the way every add path does it (amendment 441-4): isNewPage asked before its first row, then
+     * its rows (company tag, Botcake ID, its Type when given), then linkNewPage, under the server's context (Incepxion),
+     * as a webhook or a command runs. @return ?ChatbotFlow the flow linked
+     */
+    private function newPage(string $name, string $id, string $co, ?string $type = null): ?ChatbotFlow
+    {
+        $new = DefaultFlows::isNewPage($name);
+        $this->tagPage($name, $co);
+        DB::table('page_settings')->insert(['page_name' => $name, 'provider' => 'botcake', 'key' => 'page_id', 'value' => $id,
+            'is_secret' => false, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        PageSettings::forget($name);
+        if ($type !== null) Company::as($co, fn () => $this->assertNull(PageType::set($name, $type, null)));
+
+        return DefaultFlows::linkNewPage($name, $new);
+    }
+
+    public function test_441_4_a_new_likha_page_takes_the_default_of_its_type_read_in_likha_under_the_incepxion_context(): void
     {
         $orders = $this->published('Orders default');
         $appts = $this->published('Appointments default');
         $this->assertNull(DefaultFlows::save('orders', $orders->id, $this->today(), null));
         $this->assertNull(DefaultFlows::save('appointments', $appts->id, $this->today(), null));
-        // Luna Skin is a Likha page set to Appointments in Likha; Likha is an Orders company. Read under Incepxion (the
-        // server's company: a webhook, a command): Appointments.
-        Company::as('likha', fn () => $this->assertNull(PageType::set('Luna Skin', 'appointments', null)));
         $this->assertSame('incepxion', Company::current());
-        $this->assertSame($appts->id, app(ChatbotPage::class)->flow('Luna Skin')?->id);
-        $this->assertSame($orders->id, app(ChatbotPage::class)->flow('Sol Shop')?->id);
-        // Back to Orders: the Orders default.
-        Company::as('likha', fn () => $this->assertNull(PageType::set('Luna Skin', 'orders', null)));
-        $this->assertSame($orders->id, app(ChatbotPage::class)->flow('Luna Skin')?->id);
-        // A page with no type row takes its company's business type.
-        DB::table('page_settings')->where('page_name', 'Luna Skin')->where('key', PageType::KEY)->update(['active' => false]);
-        PageSettings::forget('Luna Skin');
+        // A new Likha page set to Appointments in Likha (Likha is an Orders company), linked under Incepxion: Appointments.
+        $this->assertSame($appts->id, $this->newPage('Luna Spa', '5003', 'likha', 'appointments')?->id);
+        // A new Likha page with no Type: its company's business type (Orders), then Appointments once Likha is one.
+        $this->assertSame($orders->id, $this->newPage('Luna Shop', '5004', 'likha')?->id);
         $this->assertNull(BusinessType::set('likha', 'appointments'));
-        $this->assertSame($appts->id, app(ChatbotPage::class)->flow('Luna Skin')?->id);
+        $this->assertSame($appts->id, $this->newPage('Luna Clinic', '5005', 'likha')?->id);
+        $this->assertSame($orders->id, $this->newPage('Sol Store', '6003', 'incepxion')?->id, 'Incepxion is still Orders');
+        // The link is the page's own flow from then on: a later type switch does not change it, nor the existing pages.
+        Company::as('likha', fn () => $this->assertNull(PageType::set('Luna Spa', 'orders', null)));
+        $this->assertSame($appts->id, Company::as('likha', fn () => app(ChatbotPage::class)->flow('Luna Spa'))?->id);
+        $this->assertNull(Company::as('likha', fn () => app(ChatbotPage::class)->flow('Luna Skin')));
+        // An existing page (it has rows) is never linked.
+        $this->assertFalse(DefaultFlows::isNewPage('Luna Skin'));
+        $this->assertNull(DefaultFlows::linkNewPage('Luna Skin', DefaultFlows::isNewPage('Luna Skin')));
     }
 }

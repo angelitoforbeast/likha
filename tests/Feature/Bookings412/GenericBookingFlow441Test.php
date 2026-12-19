@@ -112,7 +112,7 @@ class GenericBookingFlow441Test extends BookingTestCase
             $this->assertSame(0, $n['config']['history'], (string) $n['config']['save_to']);
             $writes = ChatbotVars::norm((string) $n['config']['save_to']) === 'booking answer';
             if (!$writes) $this->assertStringEndsWith('nothing else.', $n['config']['system']);
-            else $this->assertStringContainsString('Every time in this list is open. Never say a listed time is taken or not available.', $n['config']['system']);
+            else $this->assertStringContainsString('Every time in this list is open. Never say that a listed time is taken or already booked.', $n['config']['system']);
         }
         $texts = collect($flow->graph['nodes'])->where('type', 'send')->map(fn ($n) => (string) $n['config']['items'][0]['value'])->all();
         $this->assertContains('Pakibigay po ng mobile number ninyo para ma-contact namin kayo tungkol sa appointment.', $texts);
@@ -195,7 +195,7 @@ class GenericBookingFlow441Test extends BookingTestCase
         $this->assertSame([$this->answers['booking answer']], $this->say($flow, self::PAGE, '5001', 7005, '9 po'));
         $retry = $this->asked[self::PAGE]['booking answer'];
         $this->assertSame(['system', 'user'], array_column($retry, 'role'), 'the retry is sent no chat history');
-        $this->assertStringContainsString('The booking step answered that the time the customer picked was just taken.', $retry[0]['content']);
+        $this->assertStringContainsString('The booking step could not book 9:00 AM: that time was just taken.', $retry[0]['content']);
         $this->assertStringContainsString('Every time in this list is open.', $retry[0]['content']);
         $this->assertStringNotContainsString('9:00 AM,', $retry[0]['content'], 'the taken time is not in the new list');
         $this->assertSame(0, Appointment::where('psid', '7005')->count());
@@ -219,13 +219,27 @@ class GenericBookingFlow441Test extends BookingTestCase
         $this->assertSame(0, Appointment::count());
     }
 
-    public function test_441_8_as_the_appointments_default_it_runs_on_a_page_with_no_flow(): void
+    public function test_441_8_as_the_appointments_default_a_new_page_gets_it_and_books_while_existing_pages_keep_none(): void
     {
         $flow = $this->flow();
         $this->assertNull(DefaultFlows::save('appointments', $flow->id, now('Asia/Manila')->toDateString(), 7));
-        $this->assertSame($flow->id, Company::as('likha', fn () => app(ChatbotPage::class)->flow(self::PAGE))?->id);
-        $this->assertSame($flow->id, Company::as('incepxion', fn () => app(ChatbotPage::class)->flow(self::SPA))?->id);
-        // A page with its own flow (Create booking flow) keeps it.
+        // Amendment 441-4: the existing pages are not changed.
+        $this->assertNull(Company::as('likha', fn () => app(ChatbotPage::class)->flow(self::PAGE)));
+        $this->assertNull(Company::as('incepxion', fn () => app(ChatbotPage::class)->flow(self::SPA)));
+        // A new Likha Appointments page (asked before its first row, as every add path does): linked, then it books.
+        $new = DefaultFlows::isNewPage('Sol Clinic');
+        $this->assertTrue($new);
+        $this->seedPage('Sol Clinic', '5003');
+        $this->assertSame($flow->id, Company::as('incepxion', fn () => DefaultFlows::linkNewPage('Sol Clinic', $new))?->id, 'its type read in its own company (Likha), under the server\'s context');
+        $linked = Company::as('likha', fn () => app(ChatbotPage::class)->flow('Sol Clinic'));
+        $this->assertSame($flow->id, $linked?->id);
+        $this->answers = ['booking date' => '2026-12-16', 'booking service' => 'Cleaning', 'booking staff' => 'any',
+            'booking answer' => 'Open po: 9:00 AM. Ok po ba?', 'booking time' => '9:00 AM'];
+        $this->say($linked, 'Sol Clinic', '5003', 9001, 'Cleaning po sa Dec 16');
+        $this->say($linked, 'Sol Clinic', '5003', 9001, '0917 222 3333');
+        $this->assertStringStartsWith('Booked na po kayo: Cleaning sa Wednesday, Dec 16, 9:00 AM', $this->say($linked, 'Sol Clinic', '5003', 9001, 'ok po')[0]);
+        $this->assertSame('Sol Clinic', Appointment::where('psid', '9001')->sole()->page_name);
+        // An existing page can still make its own booking flow (Create booking flow).
         $own = Company::as('likha', fn () => app(\App\Services\Bookings\BookingFlow::class)->create('likha', self::PAGE, null));
         $this->assertSame($own->id, Company::as('likha', fn () => app(ChatbotPage::class)->flow(self::PAGE))?->id);
     }

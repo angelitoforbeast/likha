@@ -48,10 +48,8 @@ class FlowFields
     public function pageFlow(string $page): ?ChatbotFlow
     {
         $id = trim((string) $this->settings->get($page, ChatbotFields::PROVIDER, 'flow_id'));
-        // Spec 441: a page with no linked flow of its own uses the default flow of its type (DefaultFlows), when one is set.
-        if (!ctype_digit($id)) return DefaultFlows::forPage($page)['flow'] ?? null;
 
-        return \Illuminate\Support\Facades\Schema::hasTable('chatbot_flows') ? ChatbotFlow::find((int) $id) : null;
+        return ctype_digit($id) && \Illuminate\Support\Facades\Schema::hasTable('chatbot_flows') ? ChatbotFlow::find((int) $id) : null;
     }
 
     /**

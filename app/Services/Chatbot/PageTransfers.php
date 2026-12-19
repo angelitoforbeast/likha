@@ -152,6 +152,9 @@ class PageTransfers
         // already has rows is refused too: only a name with no rows at all is tagged with the signer.
         // 378b: the check and the writes run in one transaction under the name's lock (writeByName).
         $refused = $this->writeByName($page, function (?string $tag) use ($page, $metaPageId, $token, $mode, $source, $transferId, $gateway) {
+            // Amendment 441-4: a page new to this site (no row before) gets the default flow of its type, after these writes. A
+            // transfer's import later writes the flow the page had on the other site (or clears it) when its values carry one.
+            $new = DefaultFlows::isNewPage($page);
             if ($tag !== null) $this->settings->set($page, \App\Support\Company::PROVIDER, \App\Support\Company::KEY, $tag, false, null, true, $source);
             $this->settings->set($page, 'botcake', 'page_id', $metaPageId, false, null, true, $source);
             $this->settings->set($page, ChatbotFields::PROVIDER, 'provider', ChatbotProvider::GATEWAY, false, null, true, $source);
@@ -162,6 +165,7 @@ class PageTransfers
             if ($mode === 'take') $this->settings->set($page, ChatbotFields::PROVIDER, 'active', '0', false, null, true, $source);
             // Ang switch ng paglipat na ito (kailan): ang row na tinapos dito pagkatapos nito ay hindi binubuksan ulit ng catch-up.
             $this->settings->set($page, self::HOLD_PROVIDER, self::ADOPTED_KEY, $transferId, false, null, true, $source);
+            DefaultFlows::linkNewPage($page, $new);
         });
         if ($refused !== null) return $refused;
         $res = $this->forbeast->on($gateway)->connect($page);
@@ -372,6 +376,8 @@ class PageTransfers
         // with rows, is 409 and nothing is written; a new name is tagged with the signer. One company: nothing new. 378b:
         // the check and the writes run in one transaction under the name's lock (writeByName).
         $refused = $this->writeByName($page, function (?string $tag) use ($page, $metaPageId, $values, $flow, $fields, $source) {
+            // Amendment 441-4: a page new to this site gets the default flow of its type, unless the values say its flow (even none).
+            $new = !array_key_exists('flow', $values) && DefaultFlows::isNewPage($page);
             if ($tag !== null) $this->settings->set($page, \App\Support\Company::PROVIDER, \App\Support\Company::KEY, $tag, false, null, true, $source);
             $this->settings->set($page, 'botcake', 'page_id', $metaPageId, false, null, true, $source);
             if (array_key_exists('active', $values)) $this->settings->set($page, ChatbotFields::PROVIDER, 'active', $values['active'], false, null, true, $source);
@@ -384,6 +390,7 @@ class PageTransfers
                 }
             }
             if ($fields) $this->values->save($page, $fields, $source);
+            DefaultFlows::linkNewPage($page, $new);
         });
         if ($refused !== null) return $refused;
 

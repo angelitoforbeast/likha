@@ -130,8 +130,8 @@ class ChatbotFlowController extends Controller
     {
         $this->checkAccess();
         $flow = ChatbotFlow::findOrFail($id);
-        // Spec 441 (441-10): a default flow of a business type (in use or scheduled) stays, or pages without a flow would
-        // stop replying; the platform admins pick another default first.
+        // Spec 441 (441-10): a default flow of a business type (in use or scheduled) stays, or new pages would get
+        // none (amendment 441-4); the platform admins pick another default first.
         if ($named = \App\Services\Chatbot\DefaultFlows::namedBy((int) $flow->id)) {
             return response()->json(['error' => 'This flow is the default flow of ' . implode(' and ', $named) . '. A platform admin picks another default flow on Platform → Default flow first.'], 422);
         }

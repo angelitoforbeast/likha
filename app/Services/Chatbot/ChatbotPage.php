@@ -29,8 +29,7 @@ class ChatbotPage
         $own = $group !== null ? trim((string) ($this->groups()->groups($page)[$group]['values']['flow_id'] ?? '')) : '';
         if (ctype_digit($own) && ($flow = BotConfigCache::flow((int) $own))) return $flow;
         $id = trim((string) $this->settings->get($page, 'chatbot', 'flow_id'));
-        // Spec 441: a page with no linked flow of its own runs the default flow of its type (DefaultFlows), when one is set.
-        if (!ctype_digit($id)) return DefaultFlows::forPage($page)['flow'] ?? null;
+        if (!ctype_digit($id)) return null;
 
         return BotConfigCache::flow((int) $id);
     }

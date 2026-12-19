@@ -286,7 +286,7 @@
         + '<p class="mt-1.5 text-xs text-gray-500">' + (pt === 'appointments' ? 'Takes bookings: Services and After booking tabs, booking form, the Bookings calendar.' : 'Takes orders: Product and After order tabs, order form.') + ' Applied with Save.</p>')
       + card('Flow', '<select data-flow class="w-full h-10 rounded-lg border ' + (st.flow !== null && st.flow !== (pg.flow || '') ? 'border-amber-400 bg-amber-50' : 'border-gray-300 bg-white') + ' px-3 text-sm">' + flows + '</select>'
         + flowInUseLine(pg.flow_in_use)
-        + (pg.flow_text ? '<p class="mt-1.5 text-xs text-gray-500">Sheet value: ' + esc(pg.flow_text) + '</p>' : '') + '<p class="mt-1.5 text-xs text-gray-500">On with a flow: the bot answers. Without a flow of its own: the default flow of its type, when the platform set one; else chats are only received.</p>')
+        + (pg.flow_text ? '<p class="mt-1.5 text-xs text-gray-500">Sheet value: ' + esc(pg.flow_text) + '</p>' : '') + '<p class="mt-1.5 text-xs text-gray-500">On with a flow: the bot answers. Without a flow: chats are only received. A new page gets the default flow of its type, when the platform set one.</p>')
       + card('Replies via', pg.can_set_up && provs ? '<select data-via class="w-full h-10 rounded-lg border ' + (st.via !== null && st.via !== pg.provider ? 'border-amber-400 bg-amber-50' : 'border-gray-300 bg-white') + ' px-3 text-sm">' + provs + '</select><p class="mt-1.5 text-xs text-gray-500">Now: ' + esc(pg.replies_via) + '. Applied with Save.</p>'
         : '<p class="text-sm text-gray-700">' + esc(pg.replies_via) + '</p>')
       + card('Connections', '<p class="text-sm text-gray-700">' + (conn.length ? esc(conn.join(', ')) : 'None connected') + '</p>'
@@ -916,17 +916,16 @@
   }
 
   /**
-   * Spec 441: what the page runs (page.flow_in_use from the site): "Own flow: <name>", "Default flow (<type>): <name> ·
-   * since <date>" or "No flow".
+   * Spec 441 (amendment 441-4): what the page runs (page.flow_in_use from the site): "Own flow: <name>" (and, when a
+   * default linked it to the new page, " · from the default on <date>"), or "No flow".
    */
   function flowInUseText(u) {
-    if (u && u.source === 'own') return 'Own flow: ' + (u.name || 'a deleted flow');
-    if (u && u.source === 'default') return 'Default flow (' + (u.type_label || u.type || '') + '): ' + (u.name || '') + ' · since ' + (u.since || '');
+    if (u && u.source === 'own') return 'Own flow: ' + (u.name || 'a deleted flow') + (u.from_default && u.from_default.on ? ' · from the default on ' + u.from_default.on : '');
     return 'No flow';
   }
   function flowInUseLine(u) {
     var s = (u && u.source) || 'none';
-    var tone = s === 'own' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : (s === 'default' ? 'bg-sky-50 text-sky-800 ring-sky-200' : 'bg-gray-50 text-gray-600 ring-gray-200');
+    var tone = s === 'own' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-gray-50 text-gray-600 ring-gray-200';
     return '<p data-flow-in-use="' + esc(s) + '" class="mt-2 inline-flex rounded-md px-2 py-1 text-[12.5px] font-medium ring-1 ring-inset ' + tone + '">' + esc(flowInUseText(u)) + '</p>';
   }
 
