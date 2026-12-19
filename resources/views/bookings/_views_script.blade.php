@@ -411,17 +411,20 @@
   }
 
   // ---- after a change (and at each refresh): the open view, the slots, the attention count, the open card ----
-  async function onChanged() {
+  // Spec 449: opts.slots false (the 30 s auto refresh) leaves the Available slots panel as it is: it reloads only on a
+  // person's action (a save, a pick in the panel) or on focus.
+  let quiet = false;
+  async function onChanged(opts = {}) {
     last = Date.now();
     try {
       if (view === 'day') await loadSchedule();
       else if (view === 'list') await loadList();
-      if (view === 'calendar' || view === 'day') await loadSlots();
+      if ((view === 'calendar' || view === 'day') && opts.slots !== false) await loadSlots();
       await loadAttention();
       await reopen();
     } catch (e) { toast(e.message); }
   }
-  root.addEventListener('bk:changed', () => { onChanged(); });
+  root.addEventListener('bk:changed', () => { const q = quiet; quiet = false; onChanged({ slots: !q }); });
   // The 444 page's first load may finish before this script runs: catch up with what it already drew.
   if (st.cal) decorate(st.cal);
   if (st.day) onChanged();
@@ -434,8 +437,11 @@
     if (active && active.closest && active.closest('.bk-acts')) return; // a status control in use
     if (now && Date.now() - last < 5000) return;
     last = Date.now();
-    if (view === 'calendar') await bkDesk.refresh(); // the month and the day panel; bk:changed brings the rest
-    else await onChanged();
+    if (view === 'calendar') {
+      quiet = !now; // the 30 s tick (now false) leaves the slots panel alone; focus (now true) reloads it
+      try { await bkDesk.refresh(); } finally { quiet = false; } // the month and the day panel; bk:changed brings the rest
+    }
+    else await onChanged({ slots: !!now });
   }
   setInterval(() => tick(false), EVERY);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(true); });

@@ -341,13 +341,18 @@
     /**
      * A time picker filled from the desk's open times (15-minute starts) of the date, service, staff member and duration.
      * fill() puts in the open times a refusal ("That time was just taken") brought back.
+     * Spec 449: own (Edit: the booking's {date, value, label}) stays in the list on its date, open or not, so Edit opens
+     * with the booking's own time picked and never jumps to the first open one.
      */
-    function times(body, params, current) {
+    function times(body, params, current, own) {
       const s = sel('time', [['', 'Pick a date first']]);
       const note = el('small', 'bk-hint');
       body.append(lbl('Time', s), note);
       function fill(list, day, staffPicked) {
         const keep = /^\d{2}:\d{2}$/.test(s.value) ? s.value : (current || '');
+        if (own && params().date === own.date && !list.some((t) => t.value === own.value)) {
+          list = [...list, { value: own.value, time: own.label + ' (current time)' }].sort((x, y) => (x.value < y.value ? -1 : 1));
+        }
         s.replaceChildren();
         if (!list.length) { const o = el('option', null, 'No open times' + (day ? ' on ' + day : '')); o.value = ''; s.append(o); }
         list.forEach((t) => { const o = el('option', null, t.time + (staffPicked ? '' : (t.staff ? ' · ' + t.staff : ''))); o.value = t.value; s.append(o); });
@@ -442,7 +447,7 @@
         dur = durationPick(b.duration_min);
         body.append(lbl('Patient name', inp('text', 'customer_name', b.customer_name, { maxlength: 120, required: 'required' })),
           lbl('Service', svc), lbl('Staff', staff), lbl('Date', date), lbl('Duration', dur));
-        picker = times(body, () => ({ date: date.value, service: svc.value, staff: staff.value || (b.staff ? b.staff.id : ''), duration_min: dur.value, booking: b.id }), b.start_value);
+        picker = times(body, () => ({ date: date.value, service: svc.value, staff: staff.value || (b.staff ? b.staff.id : ''), duration_min: dur.value, booking: b.id }), b.start_value, { date: b.date, value: b.start_value, label: b.time });
         end = el('p', 'bk-hint bk-end'); body.append(end);
         picker.select.addEventListener('change', () => { end.textContent = endLabel(picker.select.value, dur.value); });
         body.append(lbl('Phone', inp('tel', 'phone', b.phone || '', { maxlength: 40 })));
@@ -455,7 +460,9 @@
       }, 'Save changes', async (f) => {
         const fd = new FormData(f);
         if (!fd.get('time')) throw new Error('Pick an open time.');
-        const body = { action: 'edit', version: b.version, customer_name: fd.get('customer_name'), date: fd.get('date'), time: fd.get('time'),
+        // Spec 449: the date and time go only when the person changed them (else the booking stays where it is).
+        const moved = fd.get('date') !== b.date || fd.get('time') !== b.start_value;
+        const body = { action: 'edit', version: b.version, customer_name: fd.get('customer_name'), ...(moved ? { date: fd.get('date'), time: fd.get('time') } : {}),
           duration_min: Number(fd.get('duration_min')), phone: fd.get('phone'), notes: fd.get('notes'), fields: fieldValues(fd) };
         if (!messenger) { body.service = svc.value; body.staff = staff.value || null; }
         if (b.reminder && b.reminder.can_edit) Object.assign(body, reminderInput(fd, b) || {}); // spec 447

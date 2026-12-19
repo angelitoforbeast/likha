@@ -266,6 +266,12 @@ class Bookings
         $notes = array_key_exists('notes', $in) ? self::text($in['notes'], self::MAX_NOTES, true) : (string) ($a->notes ?? '');
         // Spec 447: the reminder preset picked in Edit (Messenger bookings only); a custom time is checked against the start it keeps or gets.
         $preset = self::given($in, 'reminder_preset') ? $this->presetIn($a, $in['reminder_preset'], $in['reminder_at'] ?? null, $start) : null;
+        // Spec 449: the preset the booking already has (an old or full form sends it back) is no change: the reminder is
+        // not recomputed by an edit that keeps it (a custom time counts only when it differs).
+        if ($preset !== null && $preset[0] === $this->presetOf((int) $a->id)
+            && ($preset[0] !== 'custom' || $preset[1]?->format('Y-m-d H:i') === ($a->reminder_at ? CarbonImmutable::parse($a->reminder_at->format('Y-m-d H:i:s'), OpenTimes::TZ)->format('Y-m-d H:i') : null))) {
+            $preset = null;
+        }
 
         DB::transaction(function () use ($co, $a, $page, $service, $staff, $name, $day, $start, $duration, $fields, $phone, $notes, $userId, $version, $preset) {
             $this->lockPage($co, $page);

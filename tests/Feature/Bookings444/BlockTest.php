@@ -17,7 +17,7 @@ class BlockTest extends Desk444TestCase
         $card = $this->block(['staff' => $this->reyes->id, 'start' => '14:00', 'end' => '15:00', 'reason' => 'Seminar'])->assertCreated()->json('booking');
         $this->assertSame(['block', 'blocked', 'Blocked', '2:00 PM', '3:00 PM', 'Seminar', 'Dr. Sofia Reyes'],
             [$card['kind'], $card['status'], $card['status_label'], $card['time'], $card['ends_time'], $card['notes'], $card['staff']['label']]);
-        $this->assertNull($card['service']);
+        $this->assertSame(['id' => 0, 'name' => 'Blocked time', 'color' => 'slate'], $card['service']); // spec 449: an object, not null
         $this->assertNull($card['conversation_url']);
         $this->assertSame('off', $card['reminder']['status']);
         $this->assertSame([], $card['statuses']);

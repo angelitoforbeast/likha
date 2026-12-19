@@ -84,7 +84,7 @@ class BookingRawController extends Controller
             }
             $extra = $work ? $work($co, $page, $uid, $role) : [];
             [$from, $to] = BookingRawData::range($request->input('from'), $request->input('to'));
-            $data = $this->raw->of($co, $page, $from, $to, $tab === 'raw' ? $request->input('q', '') : '');
+            $data = $this->raw->of($co, $page, $from, $to, $tab === 'raw' ? $request->input('q', '') : '', $tab === 'raw' && $request->query('system') === '1'); // spec 449
             $map = $extra['draft'] ?? $this->fields->of($page);
             $known = CalendarFields::knownFields($co, $page);
 

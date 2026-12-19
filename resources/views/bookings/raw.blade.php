@@ -76,7 +76,10 @@
           <label class="bk-lbl">From<input type="date" name="from" value="{{ $data['from'] }}"></label>
           <label class="bk-lbl">To<input type="date" name="to" value="{{ $data['to'] }}"></label>
           <label class="bk-lbl bkr-q">Search ID or any value<input type="search" name="q" id="bkr-q" value="{{ $data['search'] }}" maxlength="100" placeholder="e.g. 12, Makati, Lorna"></label>
+          @if ($data['system'] ?? false)<input type="hidden" name="system" value="1">@endif
           <button type="submit" class="bk-btn">Search</button>
+          {{-- Spec 449: the system fields (contact, request key, reminder preset, reply, offers) are hidden by default. --}}
+          <a class="bk-btn-ghost" id="bkr-system" href="{{ url('/bookings/raw') . '?' . http_build_query(['page' => $page, 'tab' => 'raw', 'from' => $data['from'], 'to' => $data['to'], 'q' => $data['search']] + (($data['system'] ?? false) ? [] : ['system' => 1])) }}">{{ ($data['system'] ?? false) ? 'Hide system fields' : 'Show system fields' }}</a>
           @if ($data['search'] !== '')
             <a class="bk-btn-ghost" id="bkr-clear" href="{{ url('/bookings/raw') . '?' . http_build_query(['page' => $page, 'tab' => 'raw', 'from' => $data['from'], 'to' => $data['to']]) }}">Clear</a>
           @endif

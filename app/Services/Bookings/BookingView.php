@@ -127,11 +127,11 @@ class BookingView
         $staff = collect($this->setup->staff($co, $page))->keyBy('id');
         $ids = array_map(fn ($a) => $a->id, $list);
         $rows = AppointmentField::query()->whereIn('appointment_id', $ids)->orderBy('id')->get()->groupBy('appointment_id');
-        $history = AppointmentHistory::query()->whereIn('appointment_id', $ids)->orderBy('id')->limit(5000)->get()->groupBy('appointment_id');
+        [$versions, $history] = self::histories($ids);
         $cfg = $this->settings->of($page);
         $cardFields = app(CalendarFields::class); // Spec 445: the card shows the picked custom fields that have a value
 
-        return array_map(function (Appointment $a) use ($services, $staff, $rows, $history, $cfg, $cardFields, $page) {
+        return array_map(function (Appointment $a) use ($services, $staff, $rows, $history, $versions, $cfg, $cardFields, $page) {
             $s = $services[$a->service_id] ?? null;
             $labels = collect((array) ($s?->fields ?? []))->pluck('label', 'key');
             $st = $a->staff_id ? ($staff[$a->staff_id] ?? null) : null;
@@ -150,7 +150,8 @@ class BookingView
                 'source' => (string) $a->source, 'source_label' => Appointment::SOURCES[$a->source] ?? (string) $a->source,
                 'customer_name' => (string) $a->customer_name, 'phone' => $a->phone !== null ? (string) $a->phone : null, 'psid' => $a->psid !== null ? (string) $a->psid : null,
                 'notes' => $a->notes !== null ? (string) $a->notes : null, 'cancel_reason' => $a->cancel_reason !== null ? (string) $a->cancel_reason : null,
-                'service' => $block ? null : ['id' => (int) $a->service_id, 'name' => $s ? (string) $s->name : 'Service', 'color' => $s ? (string) $s->color : 'slate'],
+                // Spec 449: a block has a service object too (readers that draw b.service never break); kind and status say block.
+                'service' => $block ? self::BLOCK_SERVICE : ['id' => (int) $a->service_id, 'name' => $s ? (string) $s->name : 'Service', 'color' => $s ? (string) $s->color : 'slate'],
                 'staff' => $st ? ['id' => (int) $st->id, 'name' => (string) $st->name, 'label' => $st->label()] : null,
                 'fields' => $cardFields->cardFields($page, $fields->map(fn ($f) => ['key' => (string) $f->key, 'label' => (string) ($labels[$f->key] ?? ucfirst(str_replace('_', ' ', $f->key))), 'value' => (string) $f->value])->values()->all()),
                 'reminder' => self::reminder($a, $cfg, $all->pluck('value', 'key')->all()),
@@ -163,13 +164,40 @@ class BookingView
                 'start_value' => $a->starts_at->format('H:i'),
                 'end_value' => $a->ends_at->format('Y-m-d') > $a->starts_at->format('Y-m-d') ? '24:00' : $a->ends_at->format('H:i'),
                 'contact_name' => $contact !== null ? (string) $contact->value : null,
-                'version' => (int) ($hist->last()?->id ?? 0),
+                'version' => (int) ($versions[$a->id] ?? 0),
                 'statuses' => $open ? array_map(fn ($v) => ['value' => $v, 'label' => Appointment::STATUSES[$v]], Appointment::VISIT) : [],
                 'can_edit' => $open || $block && $a->status === 'blocked',
                 'can_cancel' => $open,
                 'history' => $hist->take(-50)->map(fn (AppointmentHistory $h) => self::historyRow($h, $labels->all()))->values()->all(),
             ];
         }, $list);
+    }
+
+    /** Spec 449: the service of a block card. */
+    public const BLOCK_SERVICE = ['id' => 0, 'name' => 'Blocked time', 'color' => 'slate'];
+    /** Spec 449: the history rows a card carries: its newest ones. */
+    public const CARD_HISTORY = 50;
+
+    /**
+     * Spec 449: the versions (the last history row id, as Bookings::version) and the newest CARD_HISTORY history rows of
+     * each of these cards. Read per card ids (500 at a time): max(id) grouped by appointment, and the rows numbered per
+     * appointment from the newest; no limit across cards, so a long history never pushes another card's rows out.
+     * @param list<int> $ids @return array{0: array<int, int>, 1: \Illuminate\Support\Collection}
+     */
+    private static function histories(array $ids): array
+    {
+        $versions = [];
+        $rows = collect();
+        foreach (array_chunk(array_values(array_unique(array_map('intval', $ids))), 500) as $chunk) {
+            foreach (AppointmentHistory::query()->whereIn('appointment_id', $chunk)->groupBy('appointment_id')->selectRaw('appointment_id, MAX(id) AS v')->get() as $r) {
+                $versions[(int) $r->appointment_id] = (int) $r->v;
+            }
+            $ranked = AppointmentHistory::query()->whereIn('appointment_id', $chunk)
+                ->selectRaw('appointment_history.*, ROW_NUMBER() OVER (PARTITION BY appointment_id ORDER BY id DESC) AS rn');
+            $rows = $rows->concat(AppointmentHistory::query()->fromSub($ranked, 'appointment_history')->where('rn', '<=', self::CARD_HISTORY)->orderBy('id')->get());
+        }
+
+        return [$versions, $rows->groupBy('appointment_id')];
     }
 
     public const ACTION_LABELS = ['create' => 'Created', 'status' => 'Status changed', 'edit' => 'Edited', 'reschedule' => 'Rescheduled', 'cancel' => 'Cancelled',

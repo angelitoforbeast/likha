@@ -41,12 +41,14 @@ class BookingRawData
     }
 
     /**
-     * The page's records from $from to $to, searched by $search.
+     * The page's records from $from to $to, searched by $search. Spec 449: the system field keys (Appointment::SYSTEM_FIELDS:
+     * the contact, the request key, the reminder preset, the reply and the offers) are left out of the columns and the
+     * search unless $system.
      *
      * @return array{rows: list<array{values: array<string, string>, flags: list<string>, valid: bool, link: ?string}>, columns: array<string, string>,
-     *   total: int, shown: int, flagged: int, capped: bool, search: string, from: string, to: string, map: array}
+     *   total: int, shown: int, flagged: int, capped: bool, search: string, from: string, to: string, map: array, system: bool}
      */
-    public function of(string $co, string $page, string $from, string $to, mixed $search = ''): array
+    public function of(string $co, string $page, string $from, string $to, mixed $search = '', bool $system = false): array
     {
         $map = $this->fields->of($page);
         $search = is_string($search) ? mb_substr(trim((string) preg_replace('/\s+/u', ' ', $search)), 0, self::MAX_SEARCH) : '';
@@ -62,7 +64,8 @@ class BookingRawData
         $fields = $list->isEmpty() ? collect() : AppointmentField::query()->whereIn('appointment_id', $list->pluck('id')->all())->orderBy('id')->get(['appointment_id', 'key', 'value'])->groupBy('appointment_id');
         $known = CalendarFields::knownFields($co, $page);
 
-        $custom = $known;
+        $hide = $system ? [] : array_flip(self::systemKeys());
+        $custom = array_diff_key($known, $hide);
         $rows = [];
         foreach ($list as $a) {
             $s = $services[$a->service_id] ?? null;
@@ -76,6 +79,7 @@ class BookingRawData
                 'status' => $a::STATUSES[$a->status] ?? (string) $a->status, 'source' => $a::SOURCES[$a->source] ?? (string) $a->source,
                 'duration_min' => (string) $a->duration_min, 'psid' => (string) ($a->psid ?? ''), 'notes' => (string) ($a->notes ?? '')];
             foreach ($own as $f) {
+                if (isset($hide[(string) $f->key])) continue;
                 $values['f:' . $f->key] = (string) ($f->value ?? '');
                 $custom[(string) $f->key] ??= CalendarFields::label((string) $f->key);
             }
@@ -99,7 +103,13 @@ class BookingRawData
         $columns += self::COLUMNS;
 
         return ['rows' => $rows, 'columns' => $columns, 'total' => $total, 'shown' => count($rows), 'flagged' => count(array_filter($rows, fn ($r) => !$r['valid'])),
-            'capped' => $capped, 'search' => $search, 'from' => $from, 'to' => $to, 'map' => $map];
+            'capped' => $capped, 'search' => $search, 'from' => $from, 'to' => $to, 'map' => $map, 'system' => $system];
+    }
+
+    /** Spec 449: the field keys the system writes (hidden from Raw data by default). @return list<string> */
+    private static function systemKeys(): array
+    {
+        return Appointment::SYSTEM_FIELDS;
     }
 
     /** The first valid record of the page in the range (the Calendar fields preview), or null. */
