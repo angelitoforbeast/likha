@@ -1402,6 +1402,18 @@
         rows.push(errorSlot(true));
         if (may.pick && !full) rows.push(el('div', {class: 'oc-btns'}, [save, button('secondary', 'Cancel', back)]));
         parts.push(section('Person', rows));
+        // Spec 439: a filled slot's Title, the line under the name on the card (empty: the person's role shows).
+        const named = L.slotTitle(org, boxes(), card, role, slotBox, data.me, organize);
+        if (named.show) {
+            const title = el('input', {class: 'oc-in', value: named.value, maxlength: String(L.MAX_TITLE), disabled: !named.edit, 'data-slot-title': '', placeholder: 'No title: the role shows'});
+            const saveTitle = button('primary', 'Save', () => send('PATCH', '/org-chart/boxes/' + card, L.slotTitleBody(role, slotBox, title.value),
+                {button: saveTitle, done: () => openSlot(card, role, slotBox)}), {disabled: true, 'data-save-slot-title': ''});
+            title.addEventListener('input', () => { saveTitle.disabled = title.value.trim() === named.value.trim(); });
+            parts.push(section('Title', [el('label', {class: 'oc-field'}, ['Title', title]),
+                named.edit ? el('p', {class: 'oc-hint', text: 'Shown under the name. Leave it empty to show the role.'}) : null,
+                named.hint !== null && named.hint !== may.hint ? el('p', {class: 'oc-hint', text: named.hint}) : null,
+                named.edit ? el('div', {class: 'oc-btns'}, [saveTitle]) : null]));
+        }
         if (may.remove) {
             parts.push(el('div', {class: 'oc-foot'}, [el('div', {}, button('danger', 'Remove from team', () => {
                 const q = L.slotRemoveQuestion(org, boxes(), card, slotBox, people);

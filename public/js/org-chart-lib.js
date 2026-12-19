@@ -1073,10 +1073,33 @@
         return {pick: true, remove: false, choices: unplaced(people, boxes).map((p) => ({value: String(p.id), label: p.name})), hint: null};
     }
 
+    // ---- Spec 439: the title of a Team box slot (the line under the person's name; none: the person's role) ----
+    /** A box title's longest (OrgChart::MAX_TITLE). */
+    const MAX_TITLE = 80;
+    /** The server's refusal of a Team Leader's leader slot title (OrgChartStore::LEADER_TITLES_MEMBERS). */
+    const LEADER_TITLES_MEMBERS = 'A Team Leader can only change the titles of members.';
+
+    /**
+     * A slot panel's Title: {show (a filled slot only), edit, value (its title now; '' for none), hint}. With the rights
+     * of a team change any slot; the team's own Team Leader without them its member slots only; anyone else read only.
+     */
+    function slotTitle(org, boxes, card, role, slotBox, me, organize) {
+        const here = slotBox ? boxes.find((b) => b.id === slotBox) : null;
+        const show = !!here && here.user_id !== null && here.user_id !== undefined;
+        const value = here ? String(here.title || '') : '';
+        if (organize) return {show, edit: show, value, hint: null};
+        if (ledCard(org, boxes, me) !== card) return {show, edit: false, value, hint: TEAM_RIGHTS};
+        if (role !== 'member') return {show, edit: false, value, hint: LEADER_TITLES_MEMBERS};
+        return {show, edit: show, value, hint: null};
+    }
+
+    /** A slot's title write: PATCH on the Team box with {slot: {role, box_id, title}}, trimmed ('' for none). */
+    const slotTitleBody = (role, slotBox, title) => ({slot: {role, box_id: slotBox, title: String(title || '').trim()}});
+
     const lib = {
         SLOT_W, SLOT_H, CARD_W, CARD_H, CARD_HEAD, MAX_MEMBERS, IN_SLOTS, membersFull, TEAM_NESTED, isTeamCard, slotOf, cardSlots, cardView, cardChildren,
         addKinds, defaultTeamName, teamBoxBody, slotChoices, slotBody, slotRemoveQuestion, cardRemoveQuestion,
-        LEADER_MEMBERS_ONLY, LEADER_AVAILABLE_ONLY, ledCard, slotRights,
+        LEADER_MEMBERS_ONLY, LEADER_AVAILABLE_ONLY, ledCard, slotRights, MAX_TITLE, LEADER_TITLES_MEMBERS, slotTitle, slotTitleBody,
         NODE_H_HEAD: NODE_H + HEAD_H, HEAD_H, GAP_X, GAP_Y, TEAM_GAP, TEAM_PAD, TEAM_PAD_TOP, TEAM_FOOT, BUS_DROP, MAX_POSITION, LEADERS_TOP,
         hiddenBoxes, hasHeader, chartPlaces, busPath, teamLabel, teamAreas, underCount, levelBadge, initials, AVATAR_COLORS, avatarColor,
         zoomLabel, positionBody, TIDY_QUESTION, collapsedKey, readCollapsed, boxDropLabel, personDrop, peopleRows,

@@ -58,7 +58,10 @@ final class OrgChartStore
     /** The chart as the API gives it: {v, version, boxes}. */
     public static function view(OrgChart $chart, int $version): array
     {
-        return ['v' => OrgChart::VERSION, 'version' => $version, 'boxes' => $chart->boxes()];
+        // Spec 439: a slot with no title of its own shows '' (the card's line is then the person's role).
+        $boxes = array_map(fn (array $b) => $chart->untitled($b['id']) ? array_replace($b, ['title' => '']) : $b, $chart->boxes());
+
+        return ['v' => OrgChart::VERSION, 'version' => $version, 'boxes' => $boxes];
     }
 
     /** The current chart for an answer; chart_unreadable when it can't be read. */
@@ -239,7 +242,9 @@ final class OrgChartStore
     /** Spec 435, the owner's rule: what a Team Leader may not do in their own Team box's slots. */
     public const LEADER_MEMBERS_ONLY = 'A Team Leader can only add or remove members.';
     public const LEADER_AVAILABLE_ONLY = 'A Team Leader can only add people who are not on the chart yet.';
-    public const SLOT_SHAPE ='Send slot as {"role": "leader" or "member", "box_id": the slot\'s box or null, "user_id": a person or null}.';
+    public const SLOT_SHAPE = 'Send slot as {"role": "leader" or "member", "box_id": the slot\'s box or null, and "user_id": a person or null, or "title": the slot\'s title ("" for none)}.';
+    /** Spec 439: what a Team Leader may not do with the titles of their own Team box's slots. */
+    public const LEADER_TITLES_MEMBERS = 'A Team Leader can only change the titles of members.';
 
     /**
      * Spec 435 POST boxes with `kind: "team"`: a Team box under `parent_id`, with `title` (default: the team's name) and
@@ -300,12 +305,14 @@ final class OrgChartStore
     private static function slot(string $co, string $box, array $body, ChartEditor $editor): array
     {
         $s = $body['slot'];
-        if (!is_array($s) || array_is_list($s) || array_diff(array_keys($s), ['role', 'box_id', 'user_id']) !== [] || !array_key_exists('user_id', $s)
+        if (!is_array($s) || array_is_list($s) || array_diff(array_keys($s), ['role', 'box_id', 'user_id', 'title']) !== []
+            || array_key_exists('user_id', $s) === array_key_exists('title', $s)
             || !in_array($s['role'] ?? null, [OrgChart::SLOT_LEADER, OrgChart::SLOT_MEMBER], true)) {
             throw IdentityError::invalid(self::SLOT_SHAPE);
         }
         $slotBox = $s['box_id'] ?? null;
         if ($slotBox !== null && (!is_string($slotBox) || preg_match(OrgChart::ID, $slotBox) !== 1)) throw IdentityError::invalid(self::SLOT_SHAPE);
+        if (array_key_exists('title', $s)) return self::slotTitle($co, $box, $body, $s, $editor);
         if ($slotBox === null && $s['user_id'] === null) throw IdentityError::invalid(self::SLOT_SHAPE);
 
         return self::change($co, $body, function (OrgChart $c) use ($co, $box, $s, $slotBox, $editor) {
@@ -331,6 +338,34 @@ final class OrgChartStore
             if ($at !== null && (string) $at['id'] !== $slotBox) throw new ChartRefused(self::placed($c, $at, $name));
 
             return $c->setSlot($box, $s['role'], $slotBox, $id, $name);
+        });
+    }
+
+    /**
+     * Spec 439 PATCH a Team box with `slot` {role, box_id, title}: the title of that slot box (the line under its
+     * person's name on the card); "" (or only spaces) for none, the card then showing the person's role. Rights: those
+     * of a change of the slot box today (a team change on the Team box); the team's own Team Leader without them, the
+     * titles of its member slots only.
+     *
+     * @param  array{role: string, box_id: ?string, title: mixed}  $s
+     * @return array{0: OrgChart, 1: int}
+     */
+    private static function slotTitle(string $co, string $box, array $body, array $s, ChartEditor $editor): array
+    {
+        if ($s['box_id'] === null || !is_string($s['title'])) throw IdentityError::invalid(self::SLOT_SHAPE);
+
+        return self::change($co, $body, function (OrgChart $c) use ($box, $s, $editor) {
+            if ($c->box($box) === null) throw new BoxMissing();
+            if (!$c->isTeamCard($box)) throw new ChartRefused(OrgChart::NOT_A_CARD);
+            try {
+                $editor->organize($c, $box);
+            } catch (IdentityError $e) {
+                if ($e->errorCode !== 'forbidden') throw $e;
+                if ($editor->ledCard($c) !== $box) throw new IdentityError('forbidden', self::TEAM_RIGHTS);
+                if ($s['role'] !== OrgChart::SLOT_MEMBER) throw new IdentityError('forbidden', self::LEADER_TITLES_MEMBERS);
+            }
+
+            return $c->setSlotTitle($box, $s['role'], $s['box_id'], $s['title']);
         });
     }
 

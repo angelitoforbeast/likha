@@ -78,6 +78,9 @@ final class ChartLog
         ]);
     }
 
+    /** Spec 439: a History side for a slot with no title of its own. */
+    public const NO_TITLE = 'No title';
+
     /** Every difference between two charts, one row each. */
     public static function diff(string $co, OrgChart $a, OrgChart $b): void
     {
@@ -124,7 +127,10 @@ final class ChartLog
                 if ($box['user_id'] !== null) $row('person_placed', $id, null, $person($box['user_id']), $box['user_id']);
                 continue;
             }
-            if ($old['title'] !== $box['title']) $row('box_renamed', $id, $old['title'], $box['title']);
+            // Spec 439: the title as shown, "No title" for a slot with none (its card shows the person's role).
+            $was = $a->shownTitle($id);
+            $now = $b->shownTitle($id);
+            if ($was !== $now) $row('box_renamed', $id, $was === '' ? self::NO_TITLE : $was, $now === '' ? self::NO_TITLE : $now);
             if ($old['parent_id'] !== $box['parent_id']) {
                 $action = $old['parent_id'] === null ? 'line_drawn' : ($box['parent_id'] === null ? 'line_deleted' : 'box_moved');
                 $row($action, $id, $under($old['parent_id']), $under($box['parent_id']));
