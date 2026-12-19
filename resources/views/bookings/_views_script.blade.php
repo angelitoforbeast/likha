@@ -28,6 +28,7 @@
   const toMin = (v) => { const [h, m] = String(v).split(':').map(Number); return h * 60 + m; };
   const label12 = (min) => { const h = Math.floor(min / 60) % 24; const m = min % 60; return ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + ' ' + (h < 12 ? 'AM' : 'PM'); };
   const fmtDate = (date) => new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const span = (b) => (b.duration_min >= 1440 ? 'Whole day' : b.time + ' – ' + b.ends_time);
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const EVERY = 30000;
   let last = Date.now(); // the last refresh
@@ -86,8 +87,8 @@
 
   // ---- the month: first entry, "+N more", count, blocks; arrow keys; the phone switch to the day ----
   let keyNav = false;
-  root.addEventListener('bk:cal', (e) => {
-    const c = e.detail;
+  root.addEventListener('bk:cal', (e) => decorate(e.detail));
+  function decorate(c) {
     syncPickers(c);
     const firsts = Object.fromEntries((c.firsts || []).map((f) => [f.date, f]));
     const blocks = Object.fromEntries((c.blocks || []).map((b) => [b.date, b]));
@@ -113,7 +114,7 @@
       }
     });
     if (keyNav) { const s = document.querySelector('#bk-grid .bk-sel'); if (s) s.focus(); keyNav = false; }
-  });
+  }
   function goTo(date) {
     const cell = document.querySelector('#bk-grid .bk-cell[data-date="' + date + '"]');
     if (cell) {
@@ -170,7 +171,7 @@
   }
 
   // ---- Day view ----
-  const ROW = 22; // px per 15 minutes
+  const ROW = 26; // px per 15 minutes (the grid's --row)
   let showCancelled = false;
   async function loadSchedule() {
     data.schedule = await api('GET', '/bookings/data/schedule?' + qs({ page: st.page, date: st.date }));
@@ -206,7 +207,7 @@
     e.style.width = 'calc(' + (100 / of) + '% - 4px)';
     if (!block && b.service) e.style.setProperty('--c', bkDesk.color(b.service.color));
     const name = block ? (b.notes || 'Blocked time') : b.customer_name;
-    e.append(el('b', null, b.time + ' – ' + b.ends_time), el('span', 'bkv-ev-name', name));
+    e.append(el('b', null, span(b)), el('span', 'bkv-ev-name', name));
     if (!block) e.append(el('span', 'bkv-ev-sub', (b.service ? b.service.name + ' · ' : '') + b.status_label));
     e.setAttribute('aria-label', name + ', ' + b.time + ' to ' + b.ends_time + ', ' + b.status_label);
     e.addEventListener('click', () => openCard(b));
@@ -287,7 +288,7 @@
     r.cards.forEach((b) => {
       const tr = el('tr', b.status === 'cancelled' ? 'bkv-off' : '');
       tr.tabIndex = 0;
-      const when = el('td'); when.append(el('b', null, fmtDate(b.date)), el('div', 'bkv-sub', b.time + ' – ' + b.ends_time));
+      const when = el('td'); when.append(el('b', null, fmtDate(b.date)), el('div', 'bkv-sub', span(b)));
       const who = el('td'); who.append(el('b', null, b.kind === 'block' ? (b.notes || 'Blocked time') : b.customer_name));
       if (b.contact_name && b.contact_name !== b.customer_name) who.append(el('div', 'bkv-sub', 'Contact: ' + b.contact_name));
       const svc = el('td');
@@ -421,6 +422,9 @@
     } catch (e) { toast(e.message); }
   }
   root.addEventListener('bk:changed', () => { onChanged(); });
+  // The 444 page's first load may finish before this script runs: catch up with what it already drew.
+  if (st.cal) decorate(st.cal);
+  if (st.day) onChanged();
 
   // ---- auto refresh: every 30 s while the tab is visible, at once on focus; never under an open form ----
   async function tick(now) {
