@@ -236,6 +236,12 @@ Every failure is on the known list for 5dd926e2: ChatbotDataSpeed S_207_9, CopyV
 S_343_3, ExampleTest, ItemTableFitScript widths, Read395Pin S_395_1 (data-marketing, daily-ceo), and the known flaky
 SequencePoolThroughput BP_2_H and AstraReplayCommand S_31_3. No new failure. (MarketingSummaryPerf: 2 risky, as before.)
 
+After the Team Leader rights (6a303fbd), same runner: 11,760 tests, 657,472 assertions, 10 failures, 0 errors, 30
+skipped, 2 risky. The same 9 as above, plus Org389 TeamPagesTest S_389_B_1 once: a random box id that came out all
+digits (`692252613384`) went through a PHP array key in `OrgChart::holders` (unchanged since before 435) and came back
+as a number; the test passed 3 of 3 runs again, and the Org389 folder passed in the folder run. A rare existing flake
+(an all-digit 12-hex id), not from this change.
+
 ## Decisions
 - Person already in a place: refused, never moved, with the team form's own sentences (spec 417 `TeamRoster::save`), so
   a slot never empties another team or box silently.
