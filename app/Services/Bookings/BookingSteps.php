@@ -337,7 +337,9 @@ class BookingSteps
         // Spec 441: the answers of Booking: custom fields fill the fields no row above names.
         foreach (self::answers($in['answers'] ?? '') as $k => $v) $fields[$k] ??= $v;
         $args = ['date' => $in['date'], 'time' => $in['time'], 'service' => $in['service'], 'staff' => $in['staff'], 'customer_name' => $in['customer_name'],
-            'phone' => $in['phone'], 'notes' => $in['notes'], 'psid' => $run->psid(), 'fields' => $fields];
+            'phone' => $in['phone'], 'notes' => $in['notes'], 'psid' => $run->psid(), 'fields' => $fields,
+            // Spec 444: the chat person (the contact), kept apart from the patient (customer_name may be someone else).
+            'contact_name' => ChatbotVars::interpolate('{{full_name}}', $vars)];
         $make = fn () => $this->bookings->book($co, $page, $args, 'messenger');
         if ($run->test) {
             $values = $this->tried(fn () => self::row($make()));

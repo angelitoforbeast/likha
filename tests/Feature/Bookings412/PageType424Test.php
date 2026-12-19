@@ -116,7 +116,8 @@ class PageType424Test extends BookingTestCase
             $week = [];
             foreach ([1, 2, 3, 4, 5] as $d) $week[$d] = [['start' => '09:00', 'end' => '18:00']];
             $setup->saveHours('incepxion', $setup->staff('incepxion', 'Glow Spa')[0], ['weekly' => $week], false);
-            app(\App\Services\Bookings\BookingSettings::class)->save('Glow Spa', ['reminder_text' => 'Hi {name}! {service} at {time}.'], null);
+            // Spec 444: no pending hold here (these pending bookings wait more than a day for their reminder).
+            app(\App\Services\Bookings\BookingSettings::class)->save('Glow Spa', ['reminder_text' => 'Hi {name}! {service} at {time}.', 'pending_hold_hours' => 0], null);
         });
         $this->assertSame('orders', BusinessType::of('incepxion'));
         $in = ['customer_name' => 'Ana', 'psid' => '8001', 'service' => 'Facial'];

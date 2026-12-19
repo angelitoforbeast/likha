@@ -9,6 +9,11 @@ use App\Support\Company;
  * Spec 412: the booking settings of a page, rows of the existing per-page store (page_settings, provider `booking`; the
  * Page | Key | Value precedent, so every change keeps a history row). A missing row is its default. Amendment 412-3: there is
  * no booking API key (the flow's booking steps read and write the booking tables directly).
+ *
+ * Spec 444: the clinic rules of the page, rows of the same store: breaks (daily ranges, "12:00-13:00,15:00-15:15"),
+ * closed_dates (page-wide, "2026-12-25,2027-01-01"), chairs (patients at the same time on the page; 0 = no limit) and
+ * pending_hold_hours (how long a pending Messenger booking holds its time; 0 = no expiry). The store takes no empty
+ * value, so "none" and "0" are the empty ones. The buffer after a service is on the service (booking_services.buffer_min).
  */
 class BookingSettings
 {
@@ -21,7 +26,15 @@ class BookingSettings
         'reminder_text' => 'Hi {name}! A reminder of your {service} with {staff} on {date} at {time} (Manila time). Reply here if you need to change it.',
         'enabled' => true,
         'auto_confirm' => false,
+        'breaks' => 'none',
+        'closed_dates' => 'none',
+        'chairs' => 0,
+        'pending_hold_hours' => 24,
     ];
+    public const MAX_BREAKS = 6;
+    public const MAX_CLOSED = 200;
+    public const MAX_CHAIRS = 100;
+    public const MAX_HOLD_HOURS = 720;
     public const STEPS = [5, 10, 15, 20, 30, 45, 60];
     public const LEADS = [60 => '1 hour before', 120 => '2 hours before', 180 => '3 hours before', 360 => '6 hours before', 720 => '12 hours before',
         1440 => '1 day before', 2880 => '2 days before'];
@@ -32,7 +45,10 @@ class BookingSettings
     {
     }
 
-    /** @return array{slot_step: int, horizon_days: int, min_notice_min: int, reminder_lead_min: int, reminder_text: string, enabled: bool, auto_confirm: bool} */
+    /**
+     * @return array{slot_step: int, horizon_days: int, min_notice_min: int, reminder_lead_min: int, reminder_text: string, enabled: bool, auto_confirm: bool,
+     *   breaks: list<array{start: string, end: string}>, closed_dates: list<string>, chairs: ?int, pending_hold_hours: int}
+     */
     public function of(string $page): array
     {
         $raw = $this->settings->all($page, self::PROVIDER);
@@ -47,7 +63,28 @@ class BookingSettings
             'reminder_text' => trim((string) ($raw['reminder_text'] ?? '')) !== '' ? (string) $raw['reminder_text'] : self::DEFAULTS['reminder_text'],
             'enabled' => $bool('enabled'),
             'auto_confirm' => $bool('auto_confirm'),
+            'breaks' => self::breaksOf((string) ($raw['breaks'] ?? '')),
+            'closed_dates' => self::datesOf((string) ($raw['closed_dates'] ?? '')),
+            'chairs' => $int('chairs', 0, self::MAX_CHAIRS) ?: null,
+            'pending_hold_hours' => $int('pending_hold_hours', 0, self::MAX_HOLD_HOURS),
         ];
+    }
+
+    /** Spec 444: the stored breaks ("12:00-13:00,15:00-15:15") as ranges; anything unreadable is left out. @return list<array{start: string, end: string}> */
+    public static function breaksOf(string $stored): array
+    {
+        $out = [];
+        foreach (explode(',', $stored) as $part) {
+            if (preg_match('/^\s*(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})\s*$/', $part, $m) && $m[1] < $m[2]) $out[] = ['start' => $m[1], 'end' => $m[2]];
+        }
+
+        return $out;
+    }
+
+    /** Spec 444: the stored closed dates ("2026-12-25,2027-01-01"). @return list<string> */
+    public static function datesOf(string $stored): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', $stored)), fn ($d) => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)));
     }
 
     /**
@@ -114,7 +151,74 @@ class BookingSettings
         foreach (['enabled', 'auto_confirm'] as $k) {
             if (array_key_exists($k, $in)) $rows[$k] = filter_var($in[$k], FILTER_VALIDATE_BOOLEAN) ? 'on' : 'off';
         }
+        // Spec 444: the clinic rules. A blank chair limit or pending hold is none (stored 0).
+        foreach (['chairs' => [self::MAX_CHAIRS, 'Chair limit'], 'pending_hold_hours' => [self::MAX_HOLD_HOURS, 'Pending holds for (hours)']] as $k => [$max, $label]) {
+            if (!array_key_exists($k, $in)) continue;
+            $v = $in[$k];
+            if ($v === null || (is_string($v) && trim($v) === '')) $v = 0;
+            if (!is_int($v) && !(is_string($v) && ctype_digit(trim($v))) || (int) $v < 0 || (int) $v > $max) $errors[$k] = $label . ': blank or a whole number up to ' . $max . '.';
+            else $rows[$k] = (string) (int) $v;
+        }
+        if (array_key_exists('breaks', $in)) {
+            [$v, $e] = self::cleanBreaks($in['breaks']);
+            if ($e !== null) $errors['breaks'] = $e;
+            else $rows['breaks'] = $v;
+        }
+        if (array_key_exists('closed_dates', $in)) {
+            [$v, $e] = self::cleanDates($in['closed_dates']);
+            if ($e !== null) $errors['closed_dates'] = $e;
+            else $rows['closed_dates'] = $v;
+        }
+
         return [$rows, $errors];
+    }
+
+    /**
+     * Spec 444: breaks as given (a list of {start, end}, or the stored text) to the stored text, or the problem.
+     * @return array{0: string, 1: ?string}
+     */
+    private static function cleanBreaks(mixed $v): array
+    {
+        if (is_string($v)) $v = trim($v) === '' || trim($v) === 'none' ? [] : array_map(fn ($p) => array_combine(['start', 'end'], array_pad(array_map('trim', explode('-', $p, 2)), 2, '')), explode(',', $v));
+        if ($v === null) $v = [];
+        if (!is_array($v)) return ['', 'Breaks: a list of ranges like 12:00-13:00.'];
+        if (count($v) > self::MAX_BREAKS) return ['', 'Breaks: at most ' . self::MAX_BREAKS . '.'];
+        $out = [];
+        foreach ($v as $r) {
+            $s = is_array($r) ? self::hm($r['start'] ?? null) : null;
+            $e = is_array($r) ? self::hm($r['end'] ?? null) : null;
+            if ($s === null || $e === null || $e <= $s) return ['', 'Breaks: each has a start before its end (HH:MM).'];
+            $out[] = [$s, $e];
+        }
+        usort($out, fn ($a, $b) => strcmp($a[0], $b[0]));
+        for ($i = 1; $i < count($out); $i++) if ($out[$i][0] < $out[$i - 1][1]) return ['', 'Breaks: the breaks overlap.'];
+
+        return [$out ? implode(',', array_map(fn ($r) => $r[0] . '-' . $r[1], $out)) : 'none', null];
+    }
+
+    /** @return array{0: string, 1: ?string} */
+    private static function cleanDates(mixed $v): array
+    {
+        if (is_string($v)) $v = trim($v) === '' || trim($v) === 'none' ? [] : array_map('trim', explode(',', $v));
+        if ($v === null) $v = [];
+        if (!is_array($v)) return ['', 'Closed dates: dates like 2026-12-25.'];
+        $out = [];
+        foreach ($v as $d) {
+            if (!is_string($d) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', trim($d), $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) return ['', 'Closed dates: dates like 2026-12-25.'];
+            $out[trim($d)] = true;
+        }
+        if (count($out) > self::MAX_CLOSED) return ['', 'Closed dates: at most ' . self::MAX_CLOSED . '.'];
+        $list = array_keys($out);
+        sort($list);
+
+        return [$list ? implode(',', $list) : 'none', null];
+    }
+
+    private static function hm(mixed $v): ?string
+    {
+        if (!is_string($v) || !preg_match('/^(\d{1,2}):(\d{2})$/', trim($v), $m) || (int) $m[2] > 59 || (int) $m[1] > 24 || ((int) $m[1] === 24 && (int) $m[2] > 0)) return null;
+
+        return sprintf('%02d:%02d', (int) $m[1], (int) $m[2]);
     }
 
     /** The reminder text with the booking's values put in (each once, as plain text). */

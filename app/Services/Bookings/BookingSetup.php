@@ -24,6 +24,8 @@ class BookingSetup
     public const MAX_FIELDS = 12;
     public const MAX_RANGES = 6;
     public const MAX_DATES = 120;
+    /** Spec 444: the most minutes kept free after a service. */
+    public const MAX_BUFFER = 240;
 
     public function __construct(private OpenTimes $times)
     {
@@ -74,6 +76,9 @@ class BookingSetup
             $names[Bookings::loose($name)] = true;
             $dur = filter_var($s['duration_min'] ?? null, FILTER_VALIDATE_INT);
             if ($dur === false || $dur < 5 || $dur > 600) throw BookingError::invalid("Service {$n}: duration from 5 to 600 minutes.");
+            // Spec 444: the buffer after the service (blank = none).
+            $buffer = ($s['buffer_min'] ?? null) === null || ($s['buffer_min'] ?? '') === '' ? 0 : filter_var($s['buffer_min'], FILTER_VALIDATE_INT);
+            if ($buffer === false || $buffer < 0 || $buffer > self::MAX_BUFFER) throw BookingError::invalid("Service {$n}: buffer from 0 to " . self::MAX_BUFFER . " minutes.");
             $price = $s['price'] ?? null;
             if ($price !== null && $price !== '') {
                 if (!is_numeric($price) || (float) $price < 0 || (float) $price > 10000000) throw BookingError::invalid("Service {$n}: price is a number (or blank).");
@@ -84,7 +89,7 @@ class BookingSetup
             $color = is_string($s['color'] ?? null) && isset(self::COLORS[$s['color']]) ? $s['color'] : array_keys(self::COLORS)[$i % count(self::COLORS)];
             $id = isset($s['id']) && $s['id'] !== null && $s['id'] !== '' ? filter_var($s['id'], FILTER_VALIDATE_INT) : null;
             if ($id === false || ($id !== null && !$have->has($id))) throw BookingError::invalid("Service {$n}: not a service of this page.");
-            $clean[] = ['id' => $id, 'name' => $name, 'duration_min' => $dur, 'price' => $price, 'color' => $color,
+            $clean[] = ['id' => $id, 'name' => $name, 'duration_min' => $dur, 'buffer_min' => $buffer, 'price' => $price, 'color' => $color,
                 'active' => !array_key_exists('active', $s) || filter_var($s['active'], FILTER_VALIDATE_BOOLEAN), 'sort' => $i + 1, 'fields' => self::cleanFields($s['fields'] ?? [], $n)];
         }
         DB::transaction(function () use ($co, $page, $clean, $have, $userId) {
@@ -116,7 +121,7 @@ class BookingSetup
             if ($label === '' && $key === '') continue;
             $key = trim((string) preg_replace('/[^a-z0-9]+/', '_', mb_strtolower($key !== '' ? $key : $label)), '_');
             if ($key === '' || !preg_match('/^[a-z][a-z0-9_]{0,39}$/', $key)) throw BookingError::invalid("Service {$n}: a custom field key starts with a letter (letters, digits, _).");
-            if (in_array($key, ['page', 'psid', 'customer_name', 'phone', 'service', 'staff', 'date', 'time', 'notes', 'id', 'status', 'lookup', 'action', 'reason'], true)) {
+            if (in_array($key, ['page', 'psid', 'customer_name', 'phone', 'service', 'staff', 'date', 'time', 'notes', 'id', 'status', 'lookup', 'action', 'reason', ...Appointment::SYSTEM_FIELDS], true)) {
                 throw BookingError::invalid("Service {$n}: \"{$key}\" is a booking's own field; pick another key.");
             }
             if (isset($out[$key])) throw BookingError::invalid("Service {$n}: the custom field \"{$key}\" is there twice.");

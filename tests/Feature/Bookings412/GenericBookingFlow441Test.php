@@ -146,7 +146,7 @@ class GenericBookingFlow441Test extends BookingTestCase
         $this->assertStringStartsWith('Booked na po kayo: Filling sa Wednesday, Dec 16, 9:00 AM', $done[0]);
         $luna = Appointment::where('psid', '7001')->sole();
         $this->assertSame([(int) $this->filling->id, '0917 000 0000', '2026-12-16 09:00'], [(int) $luna->service_id, $luna->phone, $luna->starts_at->format('Y-m-d H:i')]);
-        $this->assertSame(['payment_method' => 'GCash', 'preferred_branch' => 'Makati po'], AppointmentField::where('appointment_id', $luna->id)->orderBy('key')->pluck('value', 'key')->all());
+        $this->assertSame(['payment_method' => 'GCash', 'preferred_branch' => 'Makati po'], AppointmentField::where('appointment_id', $luna->id)->whereNotIn('key', Appointment::SYSTEM_FIELDS)->orderBy('key')->pluck('value', 'key')->all());
         // Its AI read Luna's lists.
         $this->assertStringContainsString('The services are: Cleaning, Filling.', $this->asked[self::PAGE]['booking service'][0]['content']);
         $this->assertStringContainsString('The staff are: Dr. Sofia Reyes, Dr. Carlo Lim.', $this->asked[self::PAGE]['booking staff'][0]['content']);
@@ -161,7 +161,7 @@ class GenericBookingFlow441Test extends BookingTestCase
         $this->assertStringStartsWith('Booked na po kayo: Massage sa Wednesday, Dec 16, 10:00 AM', $this->say($flow, self::SPA, '6002', 8001, 'ok po 10')[0]);
         $spa = Appointment::where('psid', '8001')->sole();
         $this->assertSame([self::SPA, 'Mara Santos', ['pressure' => 'Medium']], [$spa->page_name, \App\Models\BookingStaff::find($spa->staff_id)->name,
-            AppointmentField::where('appointment_id', $spa->id)->pluck('value', 'key')->all()]);
+            AppointmentField::where('appointment_id', $spa->id)->whereNotIn('key', Appointment::SYSTEM_FIELDS)->pluck('value', 'key')->all()]);
         $this->assertStringContainsString('The services are: Massage, Facial.', $this->asked[self::SPA]['booking service'][0]['content']);
         $this->assertStringContainsString('The staff are: Mara Santos.', $this->asked[self::SPA]['booking staff'][0]['content']);
 

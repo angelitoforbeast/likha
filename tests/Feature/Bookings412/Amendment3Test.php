@@ -94,6 +94,8 @@ class Amendment3Test extends BookingTestCase
 
     public function test_a_moved_booking_gets_one_reminder_for_its_new_time_never_twice_for_one_time(): void
     {
+        // Spec 444: kept pending past the default 24-hour pending hold (tested in Bookings444).
+        Company::as('likha', fn () => app(\App\Services\Bookings\BookingSettings::class)->save(self::PAGE, ['pending_hold_hours' => 0], null));
         $a = $this->book(['date' => '2026-12-15', 'time' => '10:30 AM']);
         $this->remind();
         $this->assertCount(1, $this->sent);

@@ -4,6 +4,7 @@ namespace App\Services\Bookings;
 
 use App\Models\Appointment;
 use App\Models\AppointmentField;
+use App\Models\AppointmentHistory;
 use App\Models\BookingService;
 use App\Models\BookingStaff;
 use App\Support\Company;
@@ -30,7 +31,7 @@ class BookingView
         $to = $from->addMonth();
         $services = $this->setup->services($co, $page);
         $byId = collect($services)->keyBy('id');
-        $q = Appointment::query()->where('page_key', Company::pageKey($page))->where('status', '!=', 'cancelled')
+        $q = Appointment::query()->where('page_key', Company::pageKey($page))->where('status', '!=', 'cancelled')->where('source', '!=', Appointment::BLOCK)
             ->where('starts_at', '>=', $from->format('Y-m-d H:i:s'))->where('starts_at', '<', $to->format('Y-m-d H:i:s'))
             ->when($serviceId !== null, fn ($w) => $w->where('service_id', $serviceId))->orderBy('starts_at')->orderBy('id')->limit(5000);
         Company::scopeHost($q, 'host_scope', $co);
@@ -62,18 +63,19 @@ class BookingView
         ];
     }
 
-    /** One day of a page: a card per booking, in time order. */
+    /** One day of a page: a card per booking (spec 444: and per blocked time; an unblocked one is gone), in time order. */
     public function day(string $co, string $page, string $date): array
     {
         $day = OpenTimes::day($date);
         if ($day === null) throw BookingError::invalid('Date: a date like 2026-12-18.');
         $q = Appointment::query()->where('page_key', Company::pageKey($page))
             ->where('starts_at', '>=', $day->format('Y-m-d H:i:s'))->where('starts_at', '<', $day->addDay()->format('Y-m-d H:i:s'))
+            ->where(fn ($w) => $w->where('source', '!=', Appointment::BLOCK)->orWhere('status', 'blocked'))
             ->orderBy('starts_at')->orderBy('id')->limit(500);
         Company::scopeHost($q, 'host_scope', $co);
         $list = $q->get();
         $cards = $this->cards($co, $page, $list->all());
-        $live = $list->filter(fn ($a) => $a->status !== 'cancelled');
+        $live = $list->filter(fn ($a) => $a->status !== 'cancelled' && !$a->isBlock());
         $messenger = $live->where('source', 'messenger')->count();
 
         return [
@@ -90,14 +92,22 @@ class BookingView
         if ($list === []) return [];
         $services = collect($this->setup->services($co, $page))->keyBy('id');
         $staff = collect($this->setup->staff($co, $page))->keyBy('id');
-        $fields = AppointmentField::query()->whereIn('appointment_id', array_map(fn ($a) => $a->id, $list))->orderBy('id')->get()->groupBy('appointment_id');
+        $ids = array_map(fn ($a) => $a->id, $list);
+        $rows = AppointmentField::query()->whereIn('appointment_id', $ids)->orderBy('id')->get()->groupBy('appointment_id');
+        $history = AppointmentHistory::query()->whereIn('appointment_id', $ids)->orderBy('id')->limit(5000)->get()->groupBy('appointment_id');
         $cfg = $this->settings->of($page);
 
-        return array_map(function (Appointment $a) use ($services, $staff, $fields, $cfg) {
+        return array_map(function (Appointment $a) use ($services, $staff, $rows, $history, $cfg) {
             $s = $services[$a->service_id] ?? null;
             $labels = collect((array) ($s?->fields ?? []))->pluck('label', 'key');
             $st = $a->staff_id ? ($staff[$a->staff_id] ?? null) : null;
             $start = CarbonImmutable::parse($a->starts_at->format('Y-m-d H:i:s'), self::TZ);
+            $all = $rows[$a->id] ?? collect();
+            $fields = $all->reject(fn ($f) => in_array($f->key, Appointment::SYSTEM_FIELDS, true));
+            $contact = $all->firstWhere('key', 'contact_name');
+            $block = $a->isBlock();
+            $hist = $history[$a->id] ?? collect();
+            $open = !$block && $a->status !== 'cancelled';
 
             return [
                 'id' => (int) $a->id, 'date' => $start->toDateString(), 'time' => OpenTimes::label($start), 'starts_at' => $start->format('Y-m-d H:i'),
@@ -106,15 +116,62 @@ class BookingView
                 'source' => (string) $a->source, 'source_label' => Appointment::SOURCES[$a->source] ?? (string) $a->source,
                 'customer_name' => (string) $a->customer_name, 'phone' => $a->phone !== null ? (string) $a->phone : null, 'psid' => $a->psid !== null ? (string) $a->psid : null,
                 'notes' => $a->notes !== null ? (string) $a->notes : null, 'cancel_reason' => $a->cancel_reason !== null ? (string) $a->cancel_reason : null,
-                'service' => ['id' => (int) $a->service_id, 'name' => $s ? (string) $s->name : 'Service', 'color' => $s ? (string) $s->color : 'slate'],
+                'service' => $block ? null : ['id' => (int) $a->service_id, 'name' => $s ? (string) $s->name : 'Service', 'color' => $s ? (string) $s->color : 'slate'],
                 'staff' => $st ? ['id' => (int) $st->id, 'name' => (string) $st->name, 'label' => $st->label()] : null,
-                'fields' => ($fields[$a->id] ?? collect())->map(fn ($f) => ['key' => (string) $f->key, 'label' => (string) ($labels[$f->key] ?? ucfirst(str_replace('_', ' ', $f->key))), 'value' => (string) $f->value])->values()->all(),
+                'fields' => $fields->map(fn ($f) => ['key' => (string) $f->key, 'label' => (string) ($labels[$f->key] ?? ucfirst(str_replace('_', ' ', $f->key))), 'value' => (string) $f->value])->values()->all(),
                 'reminder' => self::reminder($a, $cfg),
                 'clash' => (bool) $a->clash && $a->active(),
                 'conversation_url' => $a->psid && $a->page_id ? '/chatbot/inbox?' . http_build_query(['page_id' => $a->page_id, 'psid' => $a->psid]) : null,
                 'actions' => self::actions($a),
+                // Spec 444: the desk's card (new keys only; the ones above keep their meaning for the bot).
+                'kind' => $block ? 'block' : 'booking',
+                'ends_time' => OpenTimes::label(CarbonImmutable::parse($a->ends_at->format('Y-m-d H:i:s'), self::TZ)),
+                'start_value' => $a->starts_at->format('H:i'),
+                'end_value' => $a->ends_at->format('Y-m-d') > $a->starts_at->format('Y-m-d') ? '24:00' : $a->ends_at->format('H:i'),
+                'contact_name' => $contact !== null ? (string) $contact->value : null,
+                'version' => (int) ($hist->last()?->id ?? 0),
+                'statuses' => $open ? array_map(fn ($v) => ['value' => $v, 'label' => Appointment::STATUSES[$v]], Appointment::VISIT) : [],
+                'can_edit' => $open || $block && $a->status === 'blocked',
+                'can_cancel' => $open,
+                'history' => $hist->take(-50)->map(fn (AppointmentHistory $h) => self::historyRow($h, $labels->all()))->values()->all(),
             ];
         }, $list);
+    }
+
+    public const ACTION_LABELS = ['create' => 'Created', 'status' => 'Status changed', 'edit' => 'Edited', 'reschedule' => 'Rescheduled', 'cancel' => 'Cancelled',
+        'reminder' => 'Reminder changed', 'block' => 'Time blocked', 'block_edit' => 'Block edited', 'unblock' => 'Unblocked', 'expire' => 'Not confirmed in time'];
+    public const FIELD_LABELS = ['status' => 'Status', 'customer_name' => 'Patient', 'phone' => 'Phone', 'notes' => 'Notes', 'service' => 'Service', 'staff' => 'Staff',
+        'starts_at' => 'Time', 'ends_at' => 'Ends', 'duration_min' => 'Duration (minutes)', 'cancel_reason' => 'Reason', 'source' => 'Source', 'reminder' => 'Reminder',
+        'reminder_at' => 'Reminder time'];
+
+    /**
+     * Spec 444: one history row as the card shows it: when (Manila), who, the action and each change from -> to (a new
+     * booking's values have no "from"). Values are text; the screens put them in as text.
+     */
+    public static function historyRow(AppointmentHistory $h, array $fieldLabels = []): array
+    {
+        $changes = [];
+        foreach ((array) ($h->changes ?? []) as $field => $v) {
+            [$from, $to] = is_array($v) && array_is_list($v) && count($v) === 2 ? $v : [null, $v];
+            $fmt = function ($x) use ($field) {
+                if ($x === null || $x === '') return null;
+                if ($field === 'status') return Appointment::STATUSES[$x] ?? (string) $x;
+                if ($field === 'source') return Appointment::SOURCES[$x] ?? (string) $x;
+                if (in_array($field, ['starts_at', 'ends_at', 'reminder_at'], true) && is_string($x) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $x)) {
+                    return CarbonImmutable::parse($x, self::TZ)->format('M j, Y · g:i A');
+                }
+
+                return is_scalar($x) ? (string) $x : null;
+            };
+            $key = str_starts_with((string) $field, 'field.') ? substr((string) $field, 6) : null;
+            $label = $key !== null ? (string) ($fieldLabels[$key] ?? ucfirst(str_replace('_', ' ', $key))) : (self::FIELD_LABELS[$field] ?? ucfirst(str_replace('_', ' ', (string) $field)));
+            $changes[] = ['field' => (string) $field, 'label' => $label, 'from' => $fmt($from), 'to' => $fmt($to)];
+        }
+
+        return [
+            'id' => (int) $h->id, 'at' => CarbonImmutable::parse($h->at->format('Y-m-d H:i:s'), self::TZ)->format('M j, Y · g:i A'), 'by' => (string) $h->by_label,
+            'action' => (string) $h->action, 'action_label' => self::ACTION_LABELS[$h->action] ?? (string) $h->action, 'changes' => $changes,
+        ];
     }
 
     public static function reminder(Appointment $a, array $cfg): array
@@ -151,12 +208,12 @@ class BookingView
     }
 
     /** The open times of a day for the Reschedule and Add booking pickers. */
-    public function openTimes(string $co, string $page, string $date, BookingService $service, ?BookingStaff $staff, ?int $ignore = null): array
+    public function openTimes(string $co, string $page, string $date, BookingService $service, ?BookingStaff $staff, ?int $ignore = null, array $opt = []): array
     {
         $day = OpenTimes::day($date);
         if ($day === null) throw BookingError::invalid('Date: a date like 2026-12-18.');
         $names = collect($this->setup->staff($co, $page))->keyBy('id');
-        $list = $this->times->times($co, $page, $day->toDateString(), $service, $staff, $ignore);
+        $list = $this->times->times($co, $page, $day->toDateString(), $service, $staff, $ignore, null, $opt);
 
         return ['date' => $day->toDateString(), 'day' => $day->format('l'), 'service' => (string) $service->name, 'count' => count($list),
             'times' => array_map(fn ($o) => ['time' => OpenTimes::label($o['at']), 'value' => $o['at']->format('H:i'), 'staff_id' => $o['staff_id'],
@@ -179,7 +236,7 @@ class BookingView
 
     public static function service(BookingService $s): array
     {
-        return ['id' => (int) $s->id, 'name' => (string) $s->name, 'duration_min' => (int) $s->duration_min, 'price' => $s->price !== null ? (float) $s->price : null,
+        return ['id' => (int) $s->id, 'name' => (string) $s->name, 'duration_min' => (int) $s->duration_min, 'buffer_min' => (int) ($s->buffer_min ?? 0), 'price' => $s->price !== null ? (float) $s->price : null,
             'color' => (string) $s->color, 'active' => (bool) $s->active, 'fields' => array_values((array) ($s->fields ?? []))];
     }
 

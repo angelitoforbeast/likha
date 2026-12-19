@@ -1792,6 +1792,7 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('bookings')->controller(\App\H
     Route::get('/data/setup', 'setupData')->middleware('throttle:240,1,bookings-read')->name('.setup-data');
     Route::post('/appointments', 'create')->middleware('throttle:60,1,bookings-write')->name('.create');
     Route::patch('/appointments/{id}', 'patch')->whereNumber('id')->middleware('throttle:120,1,bookings-write')->name('.patch');
+    Route::post('/blocks', 'block')->middleware('throttle:60,1,bookings-write')->name('.block'); // spec 444: block a staff member's time
     Route::put('/setup/services', 'services')->middleware('throttle:60,1,bookings-setup')->name('.services');
     Route::put('/setup/staff', 'staff')->middleware('throttle:60,1,bookings-setup')->name('.staff');
     Route::put('/setup/staff/{id}/hours', 'hours')->whereNumber('id')->middleware('throttle:60,1,bookings-setup')->name('.hours');

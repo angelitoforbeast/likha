@@ -18,7 +18,8 @@ class ReminderTest extends BookingTestCase
     {
         parent::setUp();
         $this->seedPage();
-        Company::as('likha', fn () => app(BookingSettings::class)->save(self::PAGE, ['reminder_text' => 'Hi {name}! See you for {service} with {staff} on {date} at {time}.'], null));
+        // Spec 444: these pending bookings wait days for their reminder, past the default 24-hour pending hold (tested in Bookings444).
+        Company::as('likha', fn () => app(BookingSettings::class)->save(self::PAGE, ['reminder_text' => 'Hi {name}! See you for {service} with {staff} on {date} at {time}.', 'pending_hold_hours' => 0], null));
     }
 
     private function remind(): void

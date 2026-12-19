@@ -100,23 +100,44 @@ class BookingDesk
         if ($ignore !== null) $this->bookings->appointment($co, $ignore, $page);
         $service = $this->bookings->service($co, $page, $q['service'] ?? null);
         $staff = $this->bookings->staff($co, $page, $q['staff'] ?? null);
+        // Spec 444: the desk's open times (15-minute starts, no minimum notice) for the duration asked (else the booking's or the service's).
+        $duration = isset($q['duration_min']) && ctype_digit((string) $q['duration_min']) ? (int) $q['duration_min'] : null;
 
-        return $this->view->openTimes($co, $page, (string) ($q['date'] ?? ''), $service, $staff, $ignore);
+        return $this->view->openTimes($co, $page, (string) ($q['date'] ?? ''), $service, $staff, $ignore, OpenTimes::desk($duration));
     }
 
-    /** Add booking (manual): {page, service, staff, date, time, customer_name, phone, notes, fields}. */
+    /**
+     * Add booking: {page, source (walk_in | phone; none = manual, as before 444), service, staff, date, time, duration_min,
+     * customer_name, phone, notes, fields, request_key}. Spec 444: a time just taken or not open answers with the open
+     * times of that day (options).
+     */
     public function create(int $userId, ?string $role, string $co, array $in): array
     {
         $this->guard($co, $role);
         $page = $this->page($userId, $co, $in['page'] ?? null);
-        $a = $this->bookings->book($co, $page, ['psid' => null] + $in, 'manual', $userId);
+        $source = $in['source'] ?? null;
+        if ($source !== null && $source !== '' && !in_array($source, Appointment::DESK_SOURCES, true)) throw BookingError::invalid('Source: Walk-in or Phone.');
+        $a = $this->withOptions($co, $page, $in, null, fn () => $this->bookings->book($co, $page, ['psid' => null] + $in, $source ?: 'manual', $userId));
+
+        return ['booking' => $this->view->cards($co, $page, [$a])[0]];
+    }
+
+    /** Spec 444: block a staff member's time: {page, staff, date, start, end, whole_day, reason}. */
+    public function block(int $userId, ?string $role, string $co, array $in): array
+    {
+        $this->guard($co, $role);
+        $page = $this->page($userId, $co, $in['page'] ?? null);
+        $a = $this->bookings->block($co, $page, $in, $userId);
 
         return ['booking' => $this->view->cards($co, $page, [$a])[0]];
     }
 
     /**
-     * Change a booking: {action: confirm | cancel | no_show | done | reschedule | reminder, reason, date, time, staff,
-     * reminder_at, reminder_off}.
+     * Change a booking: {action: confirm | cancel | no_show | done | arrived | status | edit | reschedule | reminder |
+     * block_edit | unblock, status, reason, date, time, staff, service, duration_min, customer_name, phone, notes, fields,
+     * start, end, whole_day, reminder_at, reminder_off, version}. Spec 444: a `version` older than the booking's last
+     * change is refused (stale); a call without one (the bot's) is not checked. A move to a time just taken or not open
+     * answers with the open times of that day (options).
      */
     public function patch(int $userId, ?string $role, string $co, int $id, array $in): array
     {
@@ -124,13 +145,44 @@ class BookingDesk
         $a = $this->bookings->appointment($co, $id);
         $page = $this->page($userId, $co, (string) $a->page_name, false, true); // a booking of a page the person can't see: not found
         $action = is_string($in['action'] ?? null) ? $in['action'] : '';
+        $v = $in['version'] ?? null;
         $a = match ($action) {
-            'reschedule' => $this->bookings->reschedule($co, $a, $in['date'] ?? null, $in['time'] ?? null, $in['staff'] ?? null, $userId),
+            'reschedule' => $this->withOptions($co, $page, $in, $a, fn () => $this->bookings->reschedule($co, $a, $in['date'] ?? null, $in['time'] ?? null, $in['staff'] ?? null, $userId, true, $v)),
+            'edit' => $this->withOptions($co, $page, $in, $a, fn () => $this->bookings->edit($co, $a, $in, $userId, $v)),
             'reminder' => $this->bookings->setReminder($a, $in['reminder_at'] ?? null, !empty($in['reminder_off']), $userId),
-            default => $this->bookings->setStatus($a, $action, $in['reason'] ?? null, $userId),
+            'block_edit' => $this->bookings->editBlock($co, $a, $in, $userId, $v),
+            'unblock' => $this->bookings->unblock($a, $userId, $v),
+            default => $this->bookings->setStatus($a, $action, $in['reason'] ?? null, $userId, $v, $in['status'] ?? null),
         };
 
         return ['booking' => $this->view->cards($co, $page, [$a])[0], 'clashes' => $this->view->clashCount($co, $page)];
+    }
+
+    /**
+     * Spec 444: run a write that takes a time; refused as taken or not open, the refusal carries the open times of the
+     * day asked (options: [{time, value, staff_id, staff}]) for the service, staff member and duration of the form.
+     */
+    private function withOptions(string $co, string $page, array $in, ?Appointment $a, \Closure $write): Appointment
+    {
+        try {
+            return $write();
+        } catch (BookingError $e) {
+            if (!in_array($e->errorCode, ['taken', 'outside_hours'], true)) throw $e;
+            $options = [];
+            try {
+                $service = isset($in['service']) && $in['service'] !== '' && $in['service'] !== null ? $this->bookings->service($co, $page, $in['service'])
+                    : ($a ? $this->bookings->service($co, $page, (string) $a->service_id, false) : null);
+                $staffRef = isset($in['staff']) && $in['staff'] !== '' && $in['staff'] !== null ? $in['staff'] : ($a?->staff_id ? (string) $a->staff_id : null);
+                $staff = $staffRef !== null ? $this->bookings->staff($co, $page, $staffRef) : null;
+                $date = (string) ($in['date'] ?? ($a ? $a->starts_at->format('Y-m-d') : ''));
+                $duration = isset($in['duration_min']) && ctype_digit((string) $in['duration_min']) ? (int) $in['duration_min'] : ($a ? (int) $a->duration_min : null);
+                if ($service !== null && $date !== '') $options = $this->view->openTimes($co, $page, $date, $service, $staff, $a?->id, OpenTimes::desk($duration))['times'];
+            } catch (BookingError) {
+                $options = [];
+            }
+
+            throw new BookingError($e->errorCode, $e->getMessage(), $e->extra + ['options' => $options]);
+        }
     }
 
     /**

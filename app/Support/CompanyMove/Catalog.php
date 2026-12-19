@@ -266,6 +266,8 @@ class Catalog
             'staff_hours' => ['copy', 'S', ['staff_id' => 'booking_staff'], []],
             'appointments' => ['host', 'M', ['service_id' => 'booking_services', 'staff_id' => 'booking_staff', 'created_by' => $u, 'updated_by' => $u], ['keep' => ['slot_hold'], 'pages' => ['page_name'], 'page_ids' => ['page_id']]],
             'appointment_fields' => ['copy', 'M', ['appointment_id' => 'appointments'], []],
+            // spec 444: the booking history, append-only; its company is its appointment's
+            'appointment_history' => ['copy', 'M', ['appointment_id' => 'appointments', 'by_user_id' => $u], ['insert_only' => true]],
 
             // ---- ads and page reports
             'ads_manager_reports' => ['host', 'L', [], ['keep' => ['reach', 'impressions', 'results', 'messaging_conversations_started', 'purchases', 'link_clicks', 'video_plays_3s', 'video_thruplays', 'video_p50'], 'pages' => ['page_name']]],

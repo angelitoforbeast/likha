@@ -94,6 +94,12 @@ class BookingsController extends Controller
         return $this->json(fn ($uid, $role, $co) => $this->desk->create($uid, $role, $co, $request->json()->all()), 201);
     }
 
+    /** Spec 444: block a staff member's time. */
+    public function block(Request $request): JsonResponse
+    {
+        return $this->json(fn ($uid, $role, $co) => $this->desk->block($uid, $role, $co, $request->json()->all()), 201);
+    }
+
     public function patch(Request $request, int $id): JsonResponse
     {
         return $this->json(fn ($uid, $role, $co) => $this->desk->patch($uid, $role, $co, $id, $request->json()->all()));

@@ -60,7 +60,9 @@ class IdentityBookingsTest extends BookingTestCase
         $this->assertSame('3 bookings · 3 from Messenger', $day['summary']);
         $card = $day['cards'][0];
         $this->assertSame(['id', 'date', 'time', 'starts_at', 'ends_at', 'duration_min', 'status', 'status_label', 'source', 'source_label', 'customer_name', 'phone', 'psid', 'notes',
-            'cancel_reason', 'service', 'staff', 'fields', 'reminder', 'clash', 'conversation_url', 'actions'], array_keys($card));
+            'cancel_reason', 'service', 'staff', 'fields', 'reminder', 'clash', 'conversation_url', 'actions',
+            // Spec 444: the desk's keys, after the ones the bot reads.
+            'kind', 'ends_time', 'start_value', 'end_value', 'contact_name', 'version', 'statuses', 'can_edit', 'can_cancel', 'history'], array_keys($card));
         $this->assertSame($a->id, $card['id']);
         $this->assertSame('10:00 AM', $card['time']);
         $this->assertSame('Dr. Sofia Reyes', $card['staff']['label']);

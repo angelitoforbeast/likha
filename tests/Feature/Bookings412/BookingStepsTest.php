@@ -126,7 +126,8 @@ class BookingStepsTest extends BookingTestCase
         $this->assertSame('booked', $port, (string) $note);
         $a = Appointment::sole();
         $this->assertSame(['7001', 'Isabel Mendoza', '0917 000 0000', 'messenger', 'Luna Dental', '2026-12-17 09:00'], [$a->psid, $a->customer_name, $a->phone, $a->source, $a->page_name, $a->starts_at->format('Y-m-d H:i')]);
-        $this->assertSame(['payment_method' => 'Cash', 'preferred_branch' => 'Makati'], AppointmentField::where('appointment_id', $a->id)->orderBy('key')->pluck('value', 'key')->all());
+        $this->assertSame(['payment_method' => 'Cash', 'preferred_branch' => 'Makati'], AppointmentField::where('appointment_id', $a->id)->whereNotIn('key', Appointment::SYSTEM_FIELDS)->orderBy('key')->pluck('value', 'key')->all());
+        $this->assertSame('Isabel Mendoza', AppointmentField::where('appointment_id', $a->id)->where('key', 'contact_name')->value('value'), 'spec 444: the chat person is the contact');
         $this->assertSame((string) $a->id, $this->field('booking id'));
         $this->assertSame('9:00 AM', $this->field('booking time'));
         $this->assertSame('Dr. Sofia Reyes', $this->field('booking staff name'));

@@ -49,7 +49,9 @@ class Reminders
         $due = $scoped()->where('reminder_status', 'scheduled')->where('reminder_at', '<=', now()->format('Y-m-d H:i:s'))->whereIn('status', Appointment::ACTIVE)
             ->orderBy('reminder_at')->orderBy('id')->limit(self::BATCH)->get();
         foreach ($due as $a) {
+            // Spec 444: and its reminder time has still come (a booking moved since it was read waits for its new time).
             $claimed = Appointment::query()->whereKey($a->id)->where('reminder_status', 'scheduled')->whereIn('status', Appointment::ACTIVE)
+                ->where('reminder_at', '<=', now()->format('Y-m-d H:i:s'))
                 ->update(['reminder_status' => 'sending', 'updated_at' => now()]);
             if ($claimed !== 1) continue; // another run, a cancel or a reschedule got there first
             $a = $a->fresh();
