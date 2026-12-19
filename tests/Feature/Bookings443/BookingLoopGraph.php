@@ -28,8 +28,8 @@ final class BookingLoopGraph
         $wire = function (string $from, string $port, string $to) use (&$edges) {
             $edges[] = ['from' => $from, 'port' => $port, 'to' => $to];
         };
-        $ai = fn (string $system, string $saveTo, int $history, int $tokens, bool $send = false) => ['model' => 'gpt-4o-mini', 'system' => $system,
-            'user' => '{{last_input}}', 'history' => $history, 'max_tokens' => $tokens, 'save_to' => $saveTo, 'send' => $send];
+        $ai = fn (string $system, string $saveTo, int $history, int $tokens, bool $send = false, string $user = '{{last_input}}') => ['model' => 'gpt-4o-mini', 'system' => $system,
+            'user' => $user, 'history' => $history, 'max_tokens' => $tokens, 'save_to' => $saveTo, 'send' => $send];
         $set = fn (string $field, string $value) => ['op' => 'set', 'field' => $field, 'value' => $value, 'separator' => ', '];
         $clear = fn (string $field) => ['op' => 'clear', 'field' => $field, 'value' => '', 'separator' => ', '];
         // The result of the turn for AI 2; booking_field (the custom field asked last) is cleared on every result but ASK_FIELD,
@@ -42,19 +42,22 @@ final class BookingLoopGraph
         $node('n2', 'set', 260, 0, ['ops' => [$clear('booking_result'), $clear('booking_error')]]);
         $wire('n1', 'next', 'n2');
 
-        // 2. AI 1 "Booking decide": one word.
+        // 2. AI 1 "Booking decide": one word. Fix 2026-12-20 (2): no chat history; with 10 lines of history it went on with
+        // its own earlier "Wala pong bakanteng oras..." replies instead of answering a step word. The saved values and the last
+        // message sent carry what it needs.
         $node('n3', 'ai', 520, 0, $ai(implode("\n", [
-            'You decide the next step of a booking chat on Messenger. Read the chat and the customer\'s last message. Today is {{current_date}} (Manila).',
+            'You decide the next step of a booking chat on Messenger. Read the saved booking details, the last message sent to the customer and the customer\'s last message. Today is {{current_date}} (Manila).',
             'Services of this page: {{page_services}}. Staff: {{page_staff}}. When the page has only one service, the service is known.',
             $saved,
             'Answer with exactly one of these words:',
             'BOOK_NA - the customer wants to book now and the chat gives the service, the day and the time (also when they pick or say yes to a time offered to them, or answer a question asked for their booking).',
             'TINGNAN_ORAS - the customer asks which times or days are open, or wants to book and gave a day but no time yet.',
+            'A question about open days or times (like "may bakante po ba sa Tuesday?") is always TINGNAN_ORAS, even when the customer asked it before.',
             'PALIT_ORAS - the customer wants to move a booking they already have to another day or time.',
             'CANCEL - the customer clearly asks to cancel a booking they already have.',
             'SAGOT - anything else: a greeting, a question about the services, prices or the place, thanks, or a booking with the service or the day still missing.',
             'Answer with the word only, nothing else.',
-        ]), 'booking_intent', 10, 10));
+        ]), 'booking_intent', 0, 10, false, "Customer's last message: {{last_input}}\nAnswer with one word only: BOOK_NA, TINGNAN_ORAS, PALIT_ORAS, CANCEL or SAGOT."));
         $wire('n2', 'next', 'n3');
 
         // 3. The condition on booking_intent only.
@@ -174,6 +177,7 @@ final class BookingLoopGraph
             '- NOT_FOUND: say you found no upcoming booking of theirs on this page.',
             '- ASK_FIELD: ask exactly that question.',
             '- FAILED: ask only for what is missing or wrong (the service, the day or the time) in simple words; do not copy the error text.',
+            '- When the result is empty: never say a day has no open time and never name a date or a day that is not in the result; ask for what is missing or answer their question.',
             '- Nothing this turn: answer their message; when they want to book and the service, the day or the time is missing, ask only for what is missing.',
             '- Never ask for a mobile number or a phone number.',
         ]), 'booking_answer', 0, 300, true));

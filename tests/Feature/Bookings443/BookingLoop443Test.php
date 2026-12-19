@@ -111,9 +111,9 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame(['ai', 'booking_book', 'booking_change', 'booking_fields', 'booking_open_times', 'condition', 'send', 'set', 'start'], $types);
         $places = array_map(fn ($n) => $n['x'] . ',' . $n['y'], $graph['nodes']);
         $this->assertCount(count($places), array_unique($places), 'every node has its own place in the editor');
-        // History: only AI 1 reads the chat (10); the value steps and the reply read none (specs 440, 442). Only AI 2 sends.
+        // History: no AI step reads the chat (specs 440, 442; AI 1 since the fix of 2026-12-20). Only AI 2 sends.
         $ai = collect($graph['nodes'])->where('type', 'ai')->mapWithKeys(fn ($n) => [$n['id'] => [$n['config']['save_to'], $n['config']['history'], $n['config']['send']]])->all();
-        $this->assertSame(['n3' => ['booking intent', 10, false], 'n6' => ['booking date', 0, false], 'n7' => ['booking service', 0, false], 'n8' => ['booking staff', 0, false],
+        $this->assertSame(['n3' => ['booking intent', 0, false], 'n6' => ['booking date', 0, false], 'n7' => ['booking service', 0, false], 'n8' => ['booking staff', 0, false],
             'n9' => ['booking time', 0, false], 'n28' => ['booking answer', 0, true]], $ai);
         $reply = collect($graph['nodes'])->firstWhere('id', 'n28')['config']['system'];
         $this->assertStringContainsString(GenericBookingFlow::OPEN_RULE, $reply);
@@ -184,10 +184,56 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame(0, Appointment::count());
     }
 
-    public function test_443_one_loop_answers_looks_books_retries_a_taken_time_moves_and_cancels(): void
+    /** Fix 2026-12-20 (2): AI 1 reads no chat history and is asked for the word; the reply never invents a day on an empty result. */
+    public function test_443_decide_step_has_no_history_and_the_reply_has_the_empty_result_rule(): void
     {
+        $graph = json_decode((string) file_get_contents(self::dir() . '/flow.json'), true);
+        $decide = collect($graph['nodes'])->firstWhere('id', 'n3')['config'];
+        $this->assertSame([0, 10], [$decide['history'], $decide['max_tokens']]);
+        $this->assertSame("Customer's last message: {{last_input}}\nAnswer with one word only: BOOK_NA, TINGNAN_ORAS, PALIT_ORAS, CANCEL or SAGOT.", $decide['user']);
+        foreach (['The last message sent to the customer: [{{booking_answer}}]', 'Saved so far: service [{{booking_service}}]',
+            'A question about open days or times (like "may bakante po ba sa Tuesday?") is always TINGNAN_ORAS, even when the customer asked it before.',
+            'BOOK_NA - ', 'TINGNAN_ORAS - ', 'PALIT_ORAS - ', 'CANCEL - ', 'SAGOT - ', 'Answer with the word only, nothing else.'] as $rule) {
+            $this->assertStringContainsString($rule, $decide['system']);
+        }
+        $this->assertStringContainsString('- When the result is empty: never say a day has no open time and never name a date or a day that is not in the result; ask for what is missing or answer their question.',
+            collect($graph['nodes'])->firstWhere('id', 'n28')['config']['system']);
+    }
+
+    /** Fix 2026-12-20 (2): after "Wala pong bakanteng oras..." replies, the same question still looks up and lists the open times. */
+    public function test_443_a_repeated_open_times_question_after_wala_replies_lists_the_open_times(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-20 04:30:00', 'Asia/Manila'));
         $flow = $this->flow();
-        // An old chat of the customer that says a time was taken: AI 1 reads the chat, AI 2 must not.
+        foreach (range(1, 6) as $i) {
+            DB::table('botcake_chats')->insert(['page_id' => self::TF_ID, 'page_name' => self::TF, 'psid' => '7020', 'name' => 'Isabel Mendoza',
+                'message' => 'Wala pong bakanteng oras sa Tuesday, Dec 22.', 'payload' => '[]', 'received_at' => now()->subMinutes(20 - $i)]);
+        }
+        $q = 'may bakante po ba sa Tuesday para sa Cleaning?';
+        // The old failure: a step word missing, nothing checked; the reply only gets an empty result.
+        $run = $this->turn($flow, 7020, $q, ['booking intent' => 'Wala pong bakanteng oras sa Tuesday para', 'booking answer' => 'Para po saan pong service?']);
+        $this->assertSame(['n1:next', 'n2:next', 'n3:success', 'n4:no', 'n5:next', 'n28:success', 'n29:reply'], self::steps($run));
+        $this->assertStringContainsString('What the booking system did this turn: []', $this->asked['booking answer'][0]['content']);
+        $this->assertStringContainsString('When the result is empty: never say a day has no open time', $this->asked['booking answer'][0]['content']);
+        // Asked again: AI 1 gets only its prompt and the message (no "Wala..." lines), answers TINGNAN_ORAS, the open times are listed.
+        $run = $this->turn($flow, 7020, $q, ['booking intent' => 'TINGNAN_ORAS', 'booking date' => 'tuesday', 'booking service' => 'Cleaning', 'booking staff' => 'any',
+            'booking time' => 'NONE', 'booking answer' => 'May bakante po sa Tuesday, Dec 22: 9:00 AM, 9:15 AM. Anong oras po?']);
+        $this->assertSame(['system', 'user'], array_column($this->asked['booking intent'], 'role'), 'AI 1 reads no chat history');
+        $this->assertStringNotContainsString('Wala pong bakanteng oras sa Tuesday, Dec 22', json_encode($this->asked['booking intent']));
+        $this->assertSame("Customer's last message: {$q}\nAnswer with one word only: BOOK_NA, TINGNAN_ORAS, PALIT_ORAS, CANCEL or SAGOT.", $this->asked['booking intent'][1]['content']);
+        $this->assertStringContainsString('The last message sent to the customer: [Para po saan pong service?]', $this->asked['booking intent'][0]['content']);
+        $this->assertSame(['n3:success', 'n4:row_2', 'n6:success', 'n7:success', 'n8:success', 'n9:success', 'n10:row_2', 'n13:open', 'n21:next', 'n28:success'], array_slice(self::steps($run), 2, 10));
+        $this->assertStringStartsWith('OPEN: the open times for Cleaning on Tuesday, Dec 22: 9:00 AM', $this->field(7020, 'booking_result'));
+        $this->assertStringContainsString('[OPEN: the open times for Cleaning on Tuesday, Dec 22: 9:00 AM', $this->asked['booking answer'][0]['content']);
+        $this->assertSame(['May bakante po sa Tuesday, Dec 22: 9:00 AM, 9:15 AM. Anong oras po?'], self::sends($run));
+        // The step word is matched whatever its case.
+        $this->assertTrue(FlowEngine::matches('contains', 'tingnan_oras', 'TINGNAN_ORAS'));
+        $this->assertSame(0, Appointment::count());
+    }
+
+    public function test_443_one_loop_answers_looks_books_retries_a_taken_time_moves_and_cancels(): void    {
+        $flow = $this->flow();
+        // An old chat of the customer that says a time was taken: no AI step reads it.
         DB::table('botcake_chats')->insert(['page_id' => self::TF_ID, 'page_name' => self::TF, 'psid' => '7001', 'name' => 'Isabel Mendoza',
             'message' => 'Kahapon sabi ninyo taken na ang 10:00 AM', 'payload' => '[]', 'received_at' => now()->subDay()]);
 
@@ -196,7 +242,7 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame(['Hello po! Ano pong service ang gusto ninyong i-book?'], self::sends($run));
         $this->assertSame(['n1:next', 'n2:next', 'n3:success', 'n4:no', 'n5:next', 'n28:success', 'n29:reply'], self::steps($run));
         $this->assertSame(['booking intent', 'booking answer'], array_keys($this->asked));
-        $this->assertStringContainsString('Kahapon sabi ninyo', json_encode($this->asked['booking intent']), 'AI 1 reads the chat');
+        $this->assertStringNotContainsString('Kahapon sabi ninyo', json_encode($this->asked['booking intent']), 'AI 1 reads no chat history');
         $this->assertSame(['system', 'user'], array_column($this->asked['booking answer'], 'role'), 'AI 2 reads no chat history');
         $this->assertStringContainsString('What the booking system did this turn: []', $this->asked['booking answer'][0]['content']);
         $this->assertSame(0, Appointment::count());
