@@ -178,7 +178,7 @@ class SnapshotCodTest extends MarketingPagesTestCase
         $this->assertSame(1, preg_match('#<div class="flex items-center gap-2 mb-3" id="tl-view-toggle">(.*?)</div>#s', $html, $bar));
         $this->assertSame(1, preg_match('#<a href="([^"]+)"\s+class="([^"]+)"[^>]*>\s*← Back to CPP\s*</a>#u', $bar[1], $a), 'in the bar above every view');
         $this->assertSame(route('ads_manager.cpp'), $a[1]);
-        $this->assertSame('bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-3 py-1.5 rounded shadow-sm transition', $a[2], '/cpp\'s View Timeline look');
+        $this->assertSame('bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-3 py-1.5 rounded shadow-sm transition whitespace-nowrap shrink-0', $a[2], '/cpp\'s View Timeline look, kept on one line on a phone');
         $this->assertLessThan(strpos($html, 'Preset</label>'), strpos($html, '← Back to CPP'), 'above the filters');
         $this->assertStringContainsString('Snapshots auto-save sa <a href="' . route('ads_manager.cpp') . '"', $html, 'the legend link stays');
 

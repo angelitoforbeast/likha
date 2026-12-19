@@ -223,7 +223,7 @@
     <div class="flex items-center gap-2 mb-3" id="tl-view-toggle">
       {{-- Spec 432: the way back to /cpp, above every view (the legend link below stays). --}}
       <a href="{{ route('ads_manager.cpp') }}"
-         class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-3 py-1.5 rounded shadow-sm transition"
+         class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-3 py-1.5 rounded shadow-sm transition whitespace-nowrap shrink-0"
          title="Back to the CPP table">
         ← Back to CPP
       </a>
