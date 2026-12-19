@@ -88,6 +88,21 @@
   .bk-st-cancelled { background:#f1f1f1; color:#6b7280; }
   .bk-st-no_show { background:#fff1f3; color:var(--bk-rose); }
   .bk-st-done { background:#eef2ff; color:#4338ca; }
+  .bk-st-arrived { background:#ecfeff; color:#0e7490; }
+  .bk-st-blocked { background:#f1efe9; color:var(--bk-ink); }
+  .bk-bcard-block { background:repeating-linear-gradient(135deg, #fafaf7 0 8px, #f3f2ed 8px 16px); padding-left:10px; padding-right:10px; border-radius:8px; }
+  .bk-day-btns { display:flex; gap:6px; margin-left:auto; flex-wrap:wrap; }
+  .bk-status { height:28px; border:1px solid var(--bk-line); border-radius:7px; background:#fff; font-size:12px; color:var(--bk-ink); padding:0 6px; }
+  .bk-contact { font-style:italic; }
+  .bk-hist { margin-top:0; }
+  .bk-hist-row { padding:6px 0; border-top:1px solid var(--bk-line); }
+  .bk-hist-row:first-of-type { border-top:0; }
+  .bk-hist-ch { font-size:11.5px; color:var(--bk-muted); padding-left:8px; word-break:break-word; }
+  .bk-hist-ch s { color:var(--bk-soft); }
+  .bk-hist-ch b { font-weight:500; color:var(--bk-ink); }
+  .bk-lbl.bk-check { flex-direction:row; align-items:center; gap:8px; color:var(--bk-ink); }
+  .bk-lbl.bk-check input { width:auto; margin:0; }
+  .bk-end { color:var(--bk-green); font-weight:500; }
   .bk-badge-clash { background:#fff1f3; color:var(--bk-rose); }
   .bk-name { font-family:Georgia, 'Iowan Old Style', 'Times New Roman', serif; font-size:19px; font-weight:600; margin:8px 0 4px; word-break:break-word; }
   .bk-svc { display:flex; align-items:center; gap:6px; font-size:13px; color:color-mix(in srgb, var(--c) 85%, #1f2a24); margin-bottom:4px; }

@@ -70,7 +70,10 @@
                 <span id="bk-day-sum">&nbsp;</span>
               </div>
             </div>
-            <button type="button" class="bk-btn" id="bk-add">+ Add booking</button>
+            <div class="bk-day-btns">
+              <button type="button" class="bk-btn-ghost" id="bk-block">Block time</button>
+              <button type="button" class="bk-btn" id="bk-add">+ Add booking</button>
+            </div>
           </div>
           <div class="bk-cards" id="bk-cards"></div>
         </aside>
@@ -95,7 +98,6 @@
     const asked = new URLSearchParams(location.search).get('date');
     const start = /^\d{4}-\d{2}-\d{2}$/.test(asked || '') ? asked : root.dataset.today;
     const st = { page: root.dataset.page, today: root.dataset.today, month: start.slice(0, 7), date: start, service: '', cal: null, day: null };
-    const ACT = { confirm: 'Confirm', reschedule: 'Reschedule', cancel: 'Cancel', no_show: 'No-show', done: 'Done' };
 
     // Text only: every value from the server goes in as textContent.
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; };
@@ -202,19 +204,64 @@
       const box = $('bk-cards');
       box.replaceChildren();
       if (!d.cards.length) { box.append(el('p', 'bk-none', 'No bookings on this day.')); return; }
-      d.cards.forEach((b) => box.append(card(b)));
+      d.cards.forEach((b) => box.append(b.kind === 'block' ? blockCard(b) : card(b)));
+    }
+
+    const span = (b) => b.time + ' – ' + b.ends_time;
+
+    /** The history of a booking or a block: who, when (Manila), what changed (old → new). */
+    function historyBox(b) {
+      const h = el('details', 'bk-fields bk-hist');
+      h.append(el('summary', null, 'History (' + b.history.length + ')'));
+      b.history.slice().reverse().forEach((x) => {
+        const row = el('div', 'bk-hist-row');
+        const head = el('div', 'bk-field'); head.append(el('b', null, x.action_label), el('span', null, x.at + ' · ' + x.by));
+        row.append(head);
+        x.changes.forEach((ch) => {
+          const line = el('div', 'bk-hist-ch');
+          line.append(el('span', null, ch.label + ': '));
+          if (ch.from !== null) line.append(el('s', null, ch.from), el('span', null, ' → '));
+          line.append(el('b', null, ch.to === null ? '(none)' : ch.to));
+          row.append(line);
+        });
+        h.append(row);
+      });
+      return h;
+    }
+
+    function blockCard(b) {
+      const c = el('article', 'bk-bcard bk-bcard-block');
+      c.dataset.id = b.id;
+      const top = el('div', 'bk-bcard-top');
+      const t = el('div', 'bk-time'); t.append(el('b', null, span(b)), el('span', null, b.duration_min + ' min'));
+      const badges = el('div', 'bk-badges'); badges.append(el('span', 'bk-badge bk-st-blocked', 'Blocked'));
+      top.append(t, badges);
+      c.append(top, el('h4', 'bk-name', b.notes || 'Blocked time'));
+      if (b.staff) c.append(iconLine('person', b.staff.label));
+      const acts = el('div', 'bk-acts');
+      if (b.can_edit) {
+        const e = el('button', 'bk-act', 'Edit block'); e.type = 'button'; e.onclick = () => blockTime(b); acts.append(e);
+        const u = el('button', 'bk-act bk-act-cancel', 'Unblock'); u.type = 'button'; u.onclick = () => unblock(b); acts.append(u);
+      }
+      const foot = el('div', 'bk-foot');
+      if (acts.childElementCount) foot.append(acts);
+      foot.append(historyBox(b));
+      c.append(foot);
+      return c;
     }
 
     function card(b) {
       const c = el('article', 'bk-bcard' + (b.status === 'cancelled' ? ' bk-bcard-off' : '') + (b.clash ? ' bk-bcard-clash' : ''));
       c.dataset.id = b.id;
       const top = el('div', 'bk-bcard-top');
-      const t = el('div', 'bk-time'); t.append(el('b', null, b.time), el('span', null, b.duration_min + ' min'));
+      const t = el('div', 'bk-time'); t.append(el('b', null, span(b)), el('span', null, b.duration_min + ' min'));
       const badges = el('div', 'bk-badges');
       if (b.clash) badges.append(el('span', 'bk-badge bk-badge-clash', 'Outside hours'));
+      if (b.source === 'walk_in' || b.source === 'phone') badges.append(el('span', 'bk-badge', b.source_label));
       badges.append(el('span', 'bk-badge bk-st-' + b.status, (b.status === 'confirmed' ? '✓ ' : '') + b.status_label));
       top.append(t, badges);
       c.append(top, el('h4', 'bk-name', b.customer_name));
+      if (b.contact_name && b.contact_name !== b.customer_name) c.append(el('div', 'bk-line bk-contact', 'Booked in Messenger by ' + b.contact_name));
       const svc = el('div', 'bk-svc'); svc.style.setProperty('--c', color(b.service.color)); svc.append(el('i', 'bk-dot'), el('span', null, b.service.name));
       c.append(svc);
       if (b.staff) c.append(iconLine('person', b.staff.label));
@@ -245,14 +292,29 @@
         const a = el('a', 'bk-conv', 'View conversation'); a.href = b.conversation_url; foot.append(a);
       }
       const acts = el('div', 'bk-acts');
-      b.actions.filter((a) => ACT[a]).forEach((a) => {
-        const btn = el('button', 'bk-act bk-act-' + a, ACT[a]); btn.type = 'button';
-        btn.onclick = () => ({ reschedule: reschedule, cancel: cancelIt })[a] ? ({ reschedule: reschedule, cancel: cancelIt })[a](b) : setStatus(b, a);
-        acts.append(btn);
-      });
+      if (b.statuses.length) {
+        // The status control: a wrong pick is set back the same way; Cancelled only through Cancel.
+        const s = sel('status', b.statuses.map((x) => [x.value, x.label]), b.status);
+        s.className = 'bk-status'; s.setAttribute('aria-label', 'Status of ' + b.customer_name);
+        s.onchange = () => changeStatus(b, s);
+        acts.append(s);
+      }
+      if (b.can_edit) { const e = el('button', 'bk-act', 'Edit'); e.type = 'button'; e.onclick = () => editBooking(b); acts.append(e); }
+      if (b.can_cancel) { const x = el('button', 'bk-act bk-act-cancel', 'Cancel'); x.type = 'button'; x.onclick = () => cancelIt(b); acts.append(x); }
       if (acts.childElementCount) foot.append(acts);
-      if (foot.childElementCount) c.append(foot);
+      foot.append(historyBox(b));
+      c.append(foot);
       return c;
+    }
+
+    async function changeStatus(b, s) {
+      const to = s.value;
+      s.disabled = true;
+      try {
+        await api('PATCH', '/bookings/appointments/' + b.id, { action: 'status', status: to, version: b.version });
+        toast('Status: ' + (b.statuses.find((x) => x.value === to) || {}).label + '.');
+        await refresh();
+      } catch (e) { s.value = b.status; toast(e.message); } finally { s.disabled = false; }
     }
 
     // ---- dialogs ----
@@ -282,89 +344,175 @@
     const inp = (type, name, value, attrs = {}) => { const i = el('input'); i.type = type; i.name = name; if (value !== undefined && value !== null) i.value = value; Object.entries(attrs).forEach(([k, v]) => i.setAttribute(k, v)); return i; };
     const sel = (name, opts, value) => { const s = el('select'); s.name = name; opts.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; s.append(o); }); if (value !== undefined) s.value = String(value); return s; };
 
-    /** A time picker filled from the open times of the date, service and staff member. */
-    function times(body, params) {
+    /**
+     * A time picker filled from the desk's open times (15-minute starts) of the date, service, staff member and duration.
+     * fill() puts in the open times a refusal ("That time was just taken") brought back.
+     */
+    function times(body, params, current) {
       const s = sel('time', [['', 'Pick a date first']]);
       const note = el('small', 'bk-hint');
       body.append(lbl('Time', s), note);
+      function fill(list, day, staffPicked) {
+        const keep = /^\d{2}:\d{2}$/.test(s.value) ? s.value : (current || '');
+        s.replaceChildren();
+        if (!list.length) { const o = el('option', null, 'No open times' + (day ? ' on ' + day : '')); o.value = ''; s.append(o); }
+        list.forEach((t) => { const o = el('option', null, t.time + (staffPicked ? '' : (t.staff ? ' · ' + t.staff : ''))); o.value = t.value; s.append(o); });
+        if (list.some((t) => t.value === keep)) s.value = keep;
+        note.textContent = list.length ? list.length + ' open time' + (list.length === 1 ? '' : 's') : '';
+        s.dispatchEvent(new Event('change'));
+      }
       async function load() {
         const p = params();
         s.replaceChildren(el('option', null, 'Loading…'));
         try {
           const r = await api('GET', '/bookings/data/open-times?' + qs({ page: st.page, ...p }));
-          s.replaceChildren();
-          if (!r.times.length) { const o = el('option', null, 'No open times on ' + r.day); o.value = ''; s.append(o); }
-          r.times.forEach((t) => { const o = el('option', null, t.time + (p.staff ? '' : (t.staff ? ' · ' + t.staff : ''))); o.value = t.value; s.append(o); });
-          note.textContent = r.count ? r.count + ' open time' + (r.count === 1 ? '' : 's') : '';
+          fill(r.times, r.day, !!p.staff);
         } catch (e) { s.replaceChildren(el('option', null, e.message)); }
       }
-      return { load, select: s };
+      return { load, fill, select: s };
     }
+
+    /** Durations from 15 minutes to 8 hours in 15-minute steps. */
+    function durationPick(value) {
+      const opts = [];
+      for (let m = 15; m <= 480; m += 15) opts.push([m, m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '')]);
+      return sel('duration_min', opts, value);
+    }
+    function endLabel(time, minutes) {
+      if (!/^\d{2}:\d{2}$/.test(time || '')) return '';
+      const [h, m] = time.split(':').map(Number);
+      const t = h * 60 + m + Number(minutes);
+      const hh = Math.floor(t / 60) % 24, mm = t % 60;
+      return 'Ends at ' + ((hh % 12) || 12) + ':' + String(mm).padStart(2, '0') + ' ' + (hh < 12 ? 'AM' : 'PM') + (t >= 1440 ? ' (next day)' : '');
+    }
+    /** A refusal with open times (taken or not open) refills the picker before the message shows. */
+    function withOptions(picker, date) {
+      return (e) => { if (e.data && Array.isArray(e.data.options)) picker.fill(e.data.options, date); throw e; };
+    }
+    const staffOptions = () => [['', 'Any staff member'], ...st.cal.staff.filter((s) => s.active).map((s) => [s.id, s.label])];
+    const fieldsOf = (box, service, values = {}) => {
+      box.replaceChildren();
+      (service?.fields || []).forEach((f) => box.append(lbl(f.label + (f.required ? ' *' : ''), inp('text', 'cf_' + f.key, values[f.key] ?? '', { maxlength: 500, ...(f.required ? { required: 'required' } : {}) }))));
+    };
+    const fieldValues = (fd) => { const o = {}; for (const [k, v] of fd.entries()) if (k.startsWith('cf_')) o[k.slice(3)] = v; return o; };
 
     function addBooking() {
       const services = st.cal.services.filter((s) => s.active);
       if (!services.length) { toast('Add a service in Setup first.'); return; }
-      let fieldsBox, svc, staff, date, picker;
+      // One key per form: a retry of the same submit never makes a second booking.
+      const requestKey = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
+      let fieldsBox, svc, staff, date, dur, picker, end;
       dialog('Add booking', (body) => {
+        const source = sel('source', [['walk_in', 'Walk-in'], ['phone', 'Phone']]);
         svc = sel('service', services.map((s) => [s.id, s.name + ' · ' + s.duration_min + ' min']));
-        staff = sel('staff', [['', 'Any staff member'], ...st.cal.staff.filter((s) => s.active).map((s) => [s.id, s.label])]);
+        staff = sel('staff', staffOptions());
         date = inp('date', 'date', st.date);
-        body.append(lbl('Service', svc), lbl('Staff', staff), lbl('Date', date));
-        picker = times(body, () => ({ date: date.value, service: svc.value, staff: staff.value }));
-        body.append(lbl('Customer name', inp('text', 'customer_name', '', { maxlength: 120, required: 'required' })), lbl('Phone', inp('tel', 'phone', '', { maxlength: 40 })));
+        dur = durationPick(services[0].duration_min);
+        body.append(lbl('Patient name', inp('text', 'customer_name', '', { maxlength: 120, required: 'required' })), lbl('Source', source),
+          lbl('Service', svc), lbl('Staff', staff), lbl('Date', date), lbl('Duration', dur));
+        picker = times(body, () => ({ date: date.value, service: svc.value, staff: staff.value, duration_min: dur.value }));
+        end = el('p', 'bk-hint bk-end'); body.append(end);
+        picker.select.addEventListener('change', () => { end.textContent = endLabel(picker.select.value, dur.value); });
+        body.append(lbl('Phone', inp('tel', 'phone', '', { maxlength: 40 })));
         const notes = el('textarea'); notes.name = 'notes'; notes.rows = 2; notes.maxLength = 1000; body.append(lbl('Notes', notes));
         fieldsBox = el('div', 'bk-cf'); body.append(fieldsBox);
-        const drawFields = () => {
-          fieldsBox.replaceChildren();
-          (services.find((s) => String(s.id) === svc.value)?.fields || []).forEach((f) => fieldsBox.append(lbl(f.label + (f.required ? ' *' : ''), inp('text', 'cf_' + f.key, '', { maxlength: 500, ...(f.required ? { required: 'required' } : {}) }))));
-        };
-        [svc, staff, date].forEach((x) => x.addEventListener('change', () => { picker.load(); if (x === svc) drawFields(); }));
-        drawFields(); picker.load();
+        svc.addEventListener('change', () => { dur.value = String(services.find((s) => String(s.id) === svc.value)?.duration_min || 30); fieldsOf(fieldsBox, services.find((s) => String(s.id) === svc.value)); picker.load(); });
+        [staff, date, dur].forEach((x) => x.addEventListener('change', picker.load));
+        fieldsOf(fieldsBox, services[0]); picker.load();
       }, 'Add booking', async (f) => {
         const fd = new FormData(f);
         if (!fd.get('time')) throw new Error('Pick an open time.');
-        const fields = {};
-        for (const [k, v] of fd.entries()) if (k.startsWith('cf_')) fields[k.slice(3)] = v;
-        await api('POST', '/bookings/appointments', { page: st.page, service: fd.get('service'), staff: fd.get('staff') || null, date: fd.get('date'), time: fd.get('time'),
-          customer_name: fd.get('customer_name'), phone: fd.get('phone'), notes: fd.get('notes'), fields });
+        await api('POST', '/bookings/appointments', { page: st.page, source: fd.get('source'), service: fd.get('service'), staff: fd.get('staff') || null, date: fd.get('date'),
+          time: fd.get('time'), duration_min: Number(fd.get('duration_min')), customer_name: fd.get('customer_name'), phone: fd.get('phone'), notes: fd.get('notes'),
+          fields: fieldValues(fd), request_key: requestKey }).catch(withOptions(picker, fd.get('date')));
         st.date = fd.get('date'); st.month = st.date.slice(0, 7);
         return 'Booking added.';
       });
     }
 
-    function reschedule(b) {
-      let date, staff, picker;
-      dialog('Reschedule ' + b.customer_name, (body) => {
+    /**
+     * Edit: name, phone, notes, date, time, duration, custom fields; service and staff too unless it came from Messenger.
+     * The booking keeps its ID; a time just taken leaves it where it was and shows the open times.
+     */
+    function editBooking(b) {
+      const messenger = b.source === 'messenger';
+      const services = st.cal.services;
+      const values = Object.fromEntries(b.fields.map((x) => [x.key, x.value]));
+      let svc, staff, date, dur, picker, end, fieldsBox;
+      dialog('Edit booking', (body) => {
+        svc = sel('service', services.map((s) => [s.id, s.name + ' · ' + s.duration_min + ' min']), b.service.id);
+        staff = sel('staff', staffOptions(), b.staff ? b.staff.id : '');
+        if (messenger) { svc.disabled = true; staff.disabled = true; body.append(el('p', 'bk-hint', 'From Messenger: the service, staff member and contact stay as booked.')); }
         date = inp('date', 'date', b.date);
-        staff = sel('staff', [['', 'Any staff member'], ...st.cal.staff.filter((s) => s.active).map((s) => [s.id, s.label])], b.staff ? b.staff.id : '');
-        body.append(el('p', 'bk-hint', b.service.name + ' · now ' + b.date + ' ' + b.time), lbl('Date', date), lbl('Staff', staff));
-        picker = times(body, () => ({ date: date.value, service: b.service.id, staff: staff.value, booking: b.id }));
-        [date, staff].forEach((x) => x.addEventListener('change', picker.load));
-        picker.load();
-      }, 'Reschedule', async (f) => {
+        dur = durationPick(b.duration_min);
+        body.append(lbl('Patient name', inp('text', 'customer_name', b.customer_name, { maxlength: 120, required: 'required' })),
+          lbl('Service', svc), lbl('Staff', staff), lbl('Date', date), lbl('Duration', dur));
+        picker = times(body, () => ({ date: date.value, service: svc.value, staff: staff.value || (b.staff ? b.staff.id : ''), duration_min: dur.value, booking: b.id }), b.start_value);
+        end = el('p', 'bk-hint bk-end'); body.append(end);
+        picker.select.addEventListener('change', () => { end.textContent = endLabel(picker.select.value, dur.value); });
+        body.append(lbl('Phone', inp('tel', 'phone', b.phone || '', { maxlength: 40 })));
+        const notes = el('textarea'); notes.name = 'notes'; notes.rows = 2; notes.maxLength = 1000; notes.value = b.notes || ''; body.append(lbl('Notes', notes));
+        fieldsBox = el('div', 'bk-cf'); body.append(fieldsBox);
+        svc.addEventListener('change', () => { fieldsOf(fieldsBox, services.find((s) => String(s.id) === svc.value), values); picker.load(); });
+        [staff, date, dur].forEach((x) => x.addEventListener('change', picker.load));
+        fieldsOf(fieldsBox, services.find((s) => s.id === b.service.id), values); picker.load();
+      }, 'Save changes', async (f) => {
         const fd = new FormData(f);
         if (!fd.get('time')) throw new Error('Pick an open time.');
-        await api('PATCH', '/bookings/appointments/' + b.id, { action: 'reschedule', date: fd.get('date'), time: fd.get('time'), staff: fd.get('staff') || null });
+        const body = { action: 'edit', version: b.version, customer_name: fd.get('customer_name'), date: fd.get('date'), time: fd.get('time'),
+          duration_min: Number(fd.get('duration_min')), phone: fd.get('phone'), notes: fd.get('notes'), fields: fieldValues(fd) };
+        if (!messenger) { body.service = svc.value; body.staff = staff.value || null; }
+        await api('PATCH', '/bookings/appointments/' + b.id, body).catch(withOptions(picker, fd.get('date')));
         st.date = fd.get('date'); st.month = st.date.slice(0, 7);
-        return 'Booking moved.';
+        return 'Booking saved.';
       });
     }
 
     function cancelIt(b) {
       dialog('Cancel ' + b.customer_name + '’s booking?', (body) => {
-        body.append(el('p', 'bk-hint', b.time + ' · ' + b.service.name + '. The time becomes open again; a reminder not yet sent is turned off.'));
+        body.append(el('p', 'bk-hint', span(b) + ' · ' + b.service.name + '. The time becomes open again at once; a reminder not yet sent is turned off. The booking stays here as cancelled, with its history.'));
         body.append(lbl('Reason (optional)', inp('text', 'reason', '', { maxlength: 300 })));
       }, 'Cancel booking', async (f) => {
-        await api('PATCH', '/bookings/appointments/' + b.id, { action: 'cancel', reason: new FormData(f).get('reason') });
+        await api('PATCH', '/bookings/appointments/' + b.id, { action: 'cancel', reason: new FormData(f).get('reason'), version: b.version });
         return 'Booking cancelled.';
       });
     }
 
-    function setStatus(b, action) {
-      const words = { confirm: ['Confirm this booking?', 'Confirm', 'Booking confirmed.'], no_show: ['Mark as no-show?', 'Mark no-show', 'Marked as no-show.'], done: ['Mark as done?', 'Mark done', 'Marked as done.'] }[action];
-      dialog(words[0], (body) => body.append(el('p', 'bk-hint', b.customer_name + ' · ' + b.time + ' · ' + b.service.name)), words[1], async () => {
-        await api('PATCH', '/bookings/appointments/' + b.id, { action });
-        return words[2];
+    /** Block time (b = null) or Edit block (b = the block): staff member, date, start and end or the whole day, reason. */
+    function blockTime(b) {
+      const staffList = st.cal.staff.filter((s) => s.active || (b && b.staff && s.id === b.staff.id));
+      if (!staffList.length) { toast('Add a staff member in Setup first.'); return; }
+      const whole = !!b && b.duration_min >= 1440;
+      dialog(b ? 'Edit block' : 'Block time', (body) => {
+        const staff = sel('staff', [['', 'Pick a staff member'], ...staffList.map((s) => [s.id, s.label])], b && b.staff ? b.staff.id : '');
+        if (b) staff.disabled = true;
+        const day = inp('checkbox', 'whole_day', '1'); day.checked = whole;
+        const startIn = inp('time', 'start', b && !whole ? b.start_value : '12:00', { step: 900 });
+        const endIn = inp('time', 'end', b && !whole ? b.end_value : '13:00', { step: 900 });
+        const wl = el('label', 'bk-lbl bk-check'); wl.append(day, el('span', null, 'Whole day'));
+        body.append(lbl('Staff', staff), lbl('Date', inp('date', 'date', b ? b.date : st.date)), wl, lbl('Start', startIn), lbl('End', endIn),
+          lbl('Reason (optional)', inp('text', 'reason', b ? (b.notes || '') : '', { maxlength: 300, placeholder: 'Lunch, leave…' })));
+        const sync = () => { startIn.disabled = day.checked; endIn.disabled = day.checked; };
+        day.addEventListener('change', sync); sync();
+      }, b ? 'Save block' : 'Block time', async (f) => {
+        const fd = new FormData(f);
+        const body = { date: fd.get('date'), whole_day: fd.get('whole_day') === '1', start: fd.get('start'), end: fd.get('end'), reason: fd.get('reason') };
+        if (b) await api('PATCH', '/bookings/appointments/' + b.id, { action: 'block_edit', version: b.version, ...body });
+        else {
+          if (!fd.get('staff')) throw new Error('Staff: pick whose time is blocked.');
+          await api('POST', '/bookings/blocks', { page: st.page, staff: fd.get('staff'), ...body });
+        }
+        st.date = fd.get('date'); st.month = st.date.slice(0, 7);
+        return b ? 'Block saved.' : 'Time blocked.';
+      }, b ? { label: 'Unblock', run: async () => { await api('PATCH', '/bookings/appointments/' + b.id, { action: 'unblock', version: b.version }); return 'Time unblocked.'; } } : undefined);
+    }
+
+    function unblock(b) {
+      dialog('Unblock this time?', (body) => {
+        body.append(el('p', 'bk-hint', span(b) + (b.staff ? ' · ' + b.staff.label : '') + '. The time becomes open again for Messenger and the desk.'));
+      }, 'Unblock', async () => {
+        await api('PATCH', '/bookings/appointments/' + b.id, { action: 'unblock', version: b.version });
+        return 'Time unblocked.';
       });
     }
 
@@ -387,7 +535,8 @@
     $('bk-today').onclick = () => { st.month = st.today.slice(0, 7); st.date = st.today; refresh(); };
     $('bk-service').onchange = (e) => { st.service = e.target.value; loadCal().catch((x) => toast(x.message)); };
     $('bk-add').onclick = addBooking;
-    $('bk-clash').onclick = () => toast('Bookings marked "Outside hours" no longer fit their staff member’s hours. Reschedule or cancel them.');
+    $('bk-block').onclick = () => blockTime(null);
+    $('bk-clash').onclick = () => toast('Bookings marked "Outside hours" no longer fit their staff member’s hours. Edit or cancel them.');
     const pagePick = $('bk-page');
     if (pagePick) pagePick.onchange = (e) => {
       st.page = e.target.value; st.service = '';

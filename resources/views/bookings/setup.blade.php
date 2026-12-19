@@ -41,8 +41,8 @@
       <div class="bk-card-box bk-empty" id="bks-orders"><p>{{ $ordersLine }}</p></div>
     @else
       <section class="bk-card-box bk-sec" id="bks-services">
-        <div class="bk-sec-head"><div><h3>Services</h3><p>What customers book, how long it takes and its color on the calendar. Custom fields are the questions a booking of the service asks (the flow asks them; a required one must be answered).</p></div></div>
-        <table class="bk-table"><thead><tr><th>Name</th><th style="width:110px">Minutes</th><th style="width:110px">Price</th><th style="width:120px">Color</th><th style="width:70px">On</th><th style="width:120px"></th></tr></thead><tbody id="bks-svc-rows"></tbody></table>
+        <div class="bk-sec-head"><div><h3>Services</h3><p>What customers book, how long it takes (and the buffer kept free after it, e.g. to clean up) and its color on the calendar. Custom fields are the questions a booking of the service asks (the flow asks them; a required one must be answered).</p></div></div>
+        <table class="bk-table"><thead><tr><th>Name</th><th style="width:110px">Minutes</th><th style="width:110px" title="Minutes kept free after the service">Buffer</th><th style="width:110px">Price</th><th style="width:120px">Color</th><th style="width:70px">On</th><th style="width:120px"></th></tr></thead><tbody id="bks-svc-rows"></tbody></table>
         <div class="bk-row-acts"><button type="button" class="bk-btn-ghost bk-small" id="bks-svc-add">+ Service</button><button type="button" class="bk-btn bk-small" id="bks-svc-save">Save services</button><span class="bk-err" id="bks-svc-err"></span></div>
       </section>
 
@@ -62,6 +62,12 @@
         <div class="bk-sec-head"><div><h3>Booking settings</h3><p>For this page.</p></div></div>
         <div class="bk-grid2" id="bks-settings-body"></div>
         <div class="bk-row-acts"><button type="button" class="bk-btn bk-small" id="bks-settings-save">Save settings</button><span class="bk-err" id="bks-settings-err"></span></div>
+      </section>
+
+      <section class="bk-card-box bk-sec" id="bks-rules">
+        <div class="bk-sec-head"><div><h3>Clinic rules</h3><p>For the whole page, in Messenger and at the desk: breaks when no one is booked, dates the clinic is closed, how many patients can be seen at the same time, and how long an unconfirmed Messenger booking holds its time.</p></div></div>
+        <div class="bk-grid2" id="bks-rules-body"></div>
+        <div class="bk-row-acts"><button type="button" class="bk-btn bk-small" id="bks-rules-save">Save clinic rules</button><span class="bk-err" id="bks-rules-err"></span></div>
       </section>
 
       <section class="bk-card-box bk-sec" id="bks-flow">
@@ -113,7 +119,7 @@
       st.services = st.data.services.map((s) => ({ ...s, fields: s.fields.map((f) => ({ ...f })) }));
       st.staff = st.data.staff.map((s) => ({ ...s }));
       if (!st.staff.some((s) => s.id === st.hoursFor)) st.hoursFor = st.staff[0] ? st.staff[0].id : null;
-      drawServices(); drawStaff(); drawHours(); drawSettings(); drawFlow();
+      drawServices(); drawStaff(); drawHours(); drawSettings(); drawRules(); drawFlow();
     }
 
     // ---- services ----
@@ -124,13 +130,14 @@
         const tr = el('tr');
         const name = inp('text', s.name, { maxlength: 80, placeholder: 'e.g. Dental cleaning', 'aria-label': 'Service name' }); name.oninput = () => { s.name = name.value; };
         const dur = inp('number', s.duration_min, { min: 5, max: 600, step: 5, 'aria-label': 'Minutes' }); dur.oninput = () => { s.duration_min = dur.value; };
+        const buffer = inp('number', s.buffer_min || '', { min: 0, max: 240, step: 5, placeholder: '0', 'aria-label': 'Buffer minutes after' }); buffer.oninput = () => { s.buffer_min = buffer.value; };
         const price = inp('number', s.price ?? '', { min: 0, step: '0.01', placeholder: '—', 'aria-label': 'Price' }); price.oninput = () => { s.price = price.value; };
         const color = sel(colors.map((c) => [c, c[0].toUpperCase() + c.slice(1)]), s.color); color.onchange = () => { s.color = color.value; drawServices(); };
         color.style.borderLeft = '6px solid ' + st.data.colors[s.color];
         const on = inp('checkbox'); on.checked = s.active !== false; on.onchange = () => { s.active = on.checked; };
         const fieldsBtn = el('button', 'bk-btn-ghost bk-small', 'Fields (' + s.fields.length + ')'); fieldsBtn.type = 'button';
         fieldsBtn.onclick = () => { s.open = !s.open; drawServices(); };
-        tr.append(td('bk-wide', name), td(null, dur), td(null, price), td(null, color), td(null, on), td(null, fieldsBtn, xBtn('Remove (turned off when saved)', () => { st.services.splice(i, 1); drawServices(); })));
+        tr.append(td('bk-wide', name), td(null, dur), td(null, buffer), td(null, price), td(null, color), td(null, on), td(null, fieldsBtn, xBtn('Remove (turned off when saved)', () => { st.services.splice(i, 1); drawServices(); })));
         body.append(tr);
         if (s.open) {
           const box = el('div', 'bk-sub-fields');
@@ -143,16 +150,16 @@
           });
           const add = el('button', 'bk-btn-ghost bk-small', '+ Field'); add.type = 'button'; add.onclick = () => { s.fields.push({ key: '', label: '', required: false }); drawServices(); };
           box.append(add);
-          const r2 = el('tr'); const c2 = el('td'); c2.colSpan = 6; c2.className = 'bk-wide'; c2.append(box); r2.append(c2); body.append(r2);
+          const r2 = el('tr'); const c2 = el('td'); c2.colSpan = 7; c2.className = 'bk-wide'; c2.append(box); r2.append(c2); body.append(r2);
         }
       });
-      if (!st.services.length) { const tr = el('tr'); const c = el('td', 'bk-hint', 'No services yet.'); c.colSpan = 6; tr.append(c); body.append(tr); }
+      if (!st.services.length) { const tr = el('tr'); const c = el('td', 'bk-hint', 'No services yet.'); c.colSpan = 7; tr.append(c); body.append(tr); }
     }
-    $('bks-svc-add').onclick = () => { st.services.push({ id: null, name: '', duration_min: 30, price: '', color: Object.keys(st.data.colors)[st.services.length % 8], active: true, fields: [] }); drawServices(); };
+    $('bks-svc-add').onclick = () => { st.services.push({ id: null, name: '', duration_min: 30, buffer_min: 0, price: '', color: Object.keys(st.data.colors)[st.services.length % 8], active: true, fields: [] }); drawServices(); };
     $('bks-svc-save').onclick = async () => {
       const err = $('bks-svc-err'); err.textContent = '';
       try {
-        await api('PUT', '/bookings/setup/services', { page: st.page, services: st.services.map((s) => ({ id: s.id, name: s.name, duration_min: Number(s.duration_min), price: s.price === '' ? null : s.price,
+        await api('PUT', '/bookings/setup/services', { page: st.page, services: st.services.map((s) => ({ id: s.id, name: s.name, duration_min: Number(s.duration_min), buffer_min: s.buffer_min === '' || s.buffer_min === undefined ? 0 : Number(s.buffer_min), price: s.price === '' ? null : s.price,
           color: s.color, active: s.active !== false, fields: s.fields.filter((f) => (f.label || '').trim() !== '').map((f) => ({ key: f.key, label: f.label, required: !!f.required })) })) });
         toast('Services saved.'); await load();
       } catch (e) { err.textContent = e.message; }
@@ -287,6 +294,47 @@
         await api('PUT', '/bookings/setup/settings', { page: st.page, enabled: f.enabled.value === '1', auto_confirm: f.auto_confirm.value === '1', slot_step: Number(f.slot_step.value),
           horizon_days: Number(f.horizon_days.value), min_notice_min: Number(f.min_notice_min.value), reminder_lead_min: Number(f.reminder_lead_min.value), reminder_text: f.reminder_text.value });
         toast('Settings saved.'); await load();
+      } catch (e) { err.textContent = e.message; }
+    };
+
+    // ---- clinic rules (spec 444) ----
+    function drawRules() {
+      const s = st.data.settings, body = $('bks-rules-body'); body.replaceChildren();
+      const lbl = (text, input, hint) => { const l = el('label', 'bk-lbl'); l.append(el('span', null, text), input); if (hint) l.append(el('small', 'bk-hint', hint)); return l; };
+      st.breaks = (s.breaks || []).map((b) => ({ ...b }));
+      const breaks = el('div', 'bk-lbl'); breaks.append(el('span', null, 'Breaks'));
+      const list = el('div');
+      const drawBreaks = () => {
+        list.replaceChildren();
+        if (!st.breaks.length) list.append(el('div', 'bk-off', 'No breaks.'));
+        st.breaks.forEach((b, i) => {
+          const r = el('div', 'bk-range');
+          const a = inp('time', b.start, { step: 900, 'aria-label': 'Break start' }); a.oninput = () => { b.start = a.value; };
+          const z = inp('time', b.end, { step: 900, 'aria-label': 'Break end' }); z.oninput = () => { b.end = z.value; };
+          r.append(a, el('span', null, '–'), z, xBtn('Remove break', () => { st.breaks.splice(i, 1); drawBreaks(); }));
+          list.append(r);
+        });
+        const add = el('button', 'bk-btn-ghost bk-small', '+ Break'); add.type = 'button';
+        add.onclick = () => { st.breaks.push({ start: '12:00', end: '13:00' }); drawBreaks(); };
+        if (st.breaks.length < 6) list.append(add);
+      };
+      drawBreaks();
+      breaks.append(list, el('small', 'bk-hint', 'Every day, for every staff member. No visit runs into a break.'));
+      const closed = el('textarea'); closed.rows = 3; closed.placeholder = '2026-12-25, 2027-01-01'; closed.value = (s.closed_dates || []).join(', ');
+      const chairs = inp('number', s.chairs ?? '', { min: 1, max: 100, placeholder: 'No limit' });
+      const hold = inp('number', s.pending_hold_hours || '', { min: 1, max: 720, placeholder: 'No limit' });
+      body.append(breaks, lbl('Closed dates', closed, 'No bookings on these dates. Dates like 2026-12-25, separated by commas.'),
+        lbl('Chair limit', chairs, 'The most patients seen at the same time on this page. Blank = one per staff member.'),
+        lbl('Pending holds for (hours)', hold, 'An unconfirmed Messenger booking is cancelled after this many hours ("Not confirmed in time"); no message is sent. Blank = it waits.'));
+      st.rulesInputs = { closed, chairs, hold };
+    }
+    $('bks-rules-save').onclick = async () => {
+      const f = st.rulesInputs, err = $('bks-rules-err'); err.textContent = '';
+      try {
+        await api('PUT', '/bookings/setup/settings', { page: st.page, breaks: st.breaks.map((b) => ({ start: b.start, end: b.end })),
+          closed_dates: f.closed.value.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean),
+          chairs: f.chairs.value === '' ? null : Number(f.chairs.value), pending_hold_hours: f.hold.value === '' ? null : Number(f.hold.value) });
+        toast('Clinic rules saved.'); await load();
       } catch (e) { err.textContent = e.message; }
     };
 
