@@ -42,9 +42,10 @@ class MetaAdsSync extends Command
         // Spec 374: the schedule times skip a sync still running, as the interval does (the 15 min after a sync are for Sync now only).
         if ($this->option('scheduled') && Sync::running() !== null) return self::SUCCESS;
 
-        [$from, $to] = Sync::range($this->option('from') ?: null, $this->option('to') ?: null);
+        // Spec 431: --from/--to as given; without them 7 days for the day's first full sync, then 3 days.
+        [$from, $to] = Sync::syncRange($this->option('from') ?: null, $this->option('to') ?: null);
         $log = $sync->run(Sync::startLog($from, $to, null), $from, $to);
-        $this->info("Meta API sync #{$log->id} {$from} to {$to}: {$log->status}, inserted {$log->inserted}, updated {$log->updated}, skipped {$log->skipped}");
+        $this->info("Meta API sync #{$log->id} " . Sync::rangeLabel($from, $to) . ": {$log->status}, inserted {$log->inserted}, updated {$log->updated}, skipped {$log->skipped}");
         if ($log->error_message) $this->warn($log->error_message);
 
         // Spec 284: the ad-account read (balance, spend cap, status) is refreshed after each scheduled sync, so the

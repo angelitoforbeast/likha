@@ -227,7 +227,8 @@ class MetaAdsSyncPerDayTest extends MetaAdsTestCase
         $log = Sync::startLog(self::D1, self::D3, auth()->id());
 
         $res = $this->getJson('/ads_manager/meta/sync/status?id=' . $log->id)->assertOk();
-        $this->assertSame(['queued', $log->id, '2026-10-20 to 2026-10-22', 'Marketing User'], [$res->json('run.state'), $res->json('run.id'), $res->json('run.range'), $res->json('run.who')]);
+        // Spec 431: the range says how many days the run reads.
+        $this->assertSame(['queued', $log->id, '3 days: 2026-10-20 to 2026-10-22', 'Marketing User'], [$res->json('run.state'), $res->json('run.id'), $res->json('run.range'), $res->json('run.who')]);
         $this->assertStringContainsString('data-state="queued"', $res->json('html'));
         $this->assertStringContainsString('Waiting for the worker', $res->json('html'));
 

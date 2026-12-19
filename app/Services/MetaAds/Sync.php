@@ -37,6 +37,13 @@ class Sync
     public const NO_ACCOUNTS = 'Choose the ad accounts first';
     public const DEFAULT_SCHEDULE = '10:00,15:00,18:45';
     public const LOG_TYPE = 'ads_manager_api';
+    /**
+     * Spec 431: the days a sync without its own dates reads, today included (Manila). The first of the day reads
+     * FULL_DAYS; once one of those is done that day, later syncs read RECENT_DAYS, since most late changes land within
+     * 2-3 days and the few 4-6 days later are caught by the next day's full sync. Fewer requests on the Meta app.
+     */
+    public const FULL_DAYS = 7;
+    public const RECENT_DAYS = 3;
 
     /** Spec 373: the page lookups of the run in progress (its cache of ad id => page id and its API_MAX count). */
     private ?AdPages $adPages = null;
@@ -256,17 +263,55 @@ class Sync
     {
         $today = Carbon::now('Asia/Manila')->startOfDay();
         $t = $to ? Carbon::parse($to, 'Asia/Manila') : $today->copy();
-        $f = $from ? Carbon::parse($from, 'Asia/Manila') : $t->copy()->subDays(6);
+        $f = $from ? Carbon::parse($from, 'Asia/Manila') : $t->copy()->subDays(self::FULL_DAYS - 1);
         if ($f->gt($t)) $f = $t->copy();
         if ($f->diffInDays($t) > 30) $f = $t->copy()->subDays(30);
 
         return [$f->format('Y-m-d'), $t->format('Y-m-d')];
     }
 
+    /**
+     * Spec 431: the days a sync reads (meta-ads:sync, scheduled or not, and Sync now). Its own from / to are read as
+     * range() reads them. Without them: today and the RECENT_DAYS - 1 days before once a full sync of this company is
+     * done today, else the FULL_DAYS ending today.
+     */
+    public static function syncRange(?string $from, ?string $to): array
+    {
+        if ($from || $to) return self::range($from, $to);
+        $today = Carbon::now('Asia/Manila')->startOfDay();
+        $days  = self::fullSyncDoneToday() ? self::RECENT_DAYS : self::FULL_DAYS;
+
+        return [$today->copy()->subDays($days - 1)->format('Y-m-d'), $today->format('Y-m-d')];
+    }
+
+    /**
+     * Spec 431: a sync of the FULL_DAYS ending today (Manila) started today and ended done. Partial or failed does not
+     * count, so the next sync reads the full days again. The upload log is per company (BelongsToCompany), so another
+     * company's run does not count. Matched by the range in its name, with or without the day count (runs before 431).
+     */
+    public static function fullSyncDoneToday(): bool
+    {
+        $today = Carbon::now('Asia/Manila')->startOfDay();
+        $range = $today->copy()->subDays(self::FULL_DAYS - 1)->format('Y-m-d') . ' to ' . $today->format('Y-m-d');
+
+        return UploadLog::where('type', self::LOG_TYPE)->where('status', 'done')->whereNotNull('finished_at')
+            ->where('created_at', '>=', $today->copy()->timezone(config('app.timezone')))
+            ->where('original_name', 'like', 'Meta API %' . $range)->exists();
+    }
+
+    /** Spec 431: "3 days: 2026-12-17 to 2026-12-19", what a run reads, on its log, the run card and the queued message. */
+    public static function rangeLabel(string $from, string $to): string
+    {
+        $n = count(self::days($from, $to));
+
+        return $n . ($n === 1 ? ' day' : ' days') . ": {$from} to {$to}";
+    }
+
     public static function startLog(string $from, string $to, ?int $userId): UploadLog
     {
         return UploadLog::create([
-            'type' => self::LOG_TYPE, 'disk' => 'api', 'path' => 'meta', 'original_name' => "Meta API {$from} to {$to}",
+            // The range stays last: the CPP screen reads "<from> to <to>" at the end of the name.
+            'type' => self::LOG_TYPE, 'disk' => 'api', 'path' => 'meta', 'original_name' => 'Meta API ' . self::rangeLabel($from, $to),
             'status' => 'queued', 'user_id' => $userId,
             'processed_rows' => 0, 'inserted' => 0, 'updated' => 0, 'skipped' => 0, 'error_rows' => 0,
         ]);

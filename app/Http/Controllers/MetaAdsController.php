@@ -246,12 +246,13 @@ class MetaAdsController extends Controller
         if (!Sync::accounts()) return $this->back()->withErrors(['meta' => Sync::NO_ACCOUNTS]);
         // Spec 374: refused here too, since the disabled button can be bypassed.
         if ($blocked = Sync::syncNowBlocked()) return $this->back()->withErrors(['meta' => $blocked['reason']]);
-        [$from, $to] = $this->range($request);
+        // Spec 431: 7 days for the day's first full sync, then 3 days; from / to when the request gives them.
+        [$from, $to] = $this->range($request, sync: true);
 
         $log = Sync::startLog($from, $to, Auth::id());
         SyncMetaAdsReports::dispatch($log->id, $from, $to);
 
-        return $this->back()->with('status', '📥 Sync queued: #' . $log->id . " ({$from} to {$to})");
+        return $this->back()->with('status', '📥 Sync queued: #' . $log->id . ' (' . Sync::rangeLabel($from, $to) . ')');
     }
 
     /**
@@ -427,14 +428,14 @@ class MetaAdsController extends Controller
         return $this->back()->with('status', 'Meta app test: OK (Facebook accepted App ID ' . $id . ' and its secret)');
     }
 
-    /** from / to (Y-m-d, Manila); default ang huling 7 araw kasama ngayon. Hanggang 31 araw. */
-    private function range(Request $request): array
+    /** from / to (Y-m-d, Manila); default ang huling 7 araw kasama ngayon (a sync: Sync::syncRange). Hanggang 31 araw. */
+    private function range(Request $request, bool $sync = false): array
     {
         $data = $request->validate([
             'from' => 'nullable|date_format:Y-m-d',
             'to'   => 'nullable|date_format:Y-m-d|after_or_equal:from',
         ]);
 
-        return Sync::range($data['from'] ?? null, $data['to'] ?? null);
+        return $sync ? Sync::syncRange($data['from'] ?? null, $data['to'] ?? null) : Sync::range($data['from'] ?? null, $data['to'] ?? null);
     }
 }
