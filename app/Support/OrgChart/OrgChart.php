@@ -29,6 +29,13 @@ namespace App\Support\OrgChart;
  *   at most one team holds "all" (every company page no other team lists).
  * - `held`: the team box that last held a page now in no team (for "Managers above where it was last held").
  * Written only once someone edits levels, roles, a box's level or a team: a chart without it is exactly as in 379.
+ *
+ * Spec 435: a box's meta may also say what kind of box it is, still with no new table and nothing inside the box:
+ * - `"kind": "team"`: a Team box. It holds a team (its `team` as above) and no person of its own; its people sit in
+ *   its slots. It stays on the team level.
+ * - `"slot": "leader" | "member"`: a slot box, directly under a Team box: one person, no boxes under it. A Team box
+ *   has at most 2 leader slots and 6 member slots. Slot boxes are real boxes, so a person is still in one place at
+ *   most and every team rule (the team box at or above a box) reads them as it reads the boxes under a Team Leader.
  */
 final class OrgChart
 {
@@ -135,6 +142,14 @@ final class OrgChart
 
     public function addBox(mixed $title, ?string $parentId, mixed $key): self
     {
+        // Spec 435: people go into a Team box through its slots; a slot holds no boxes.
+        if ($parentId !== null && isset($this->boxes[$parentId])) $this->notIntoCard($parentId);
+
+        return $this->newBox($title, $parentId, $key);
+    }
+
+    private function newBox(mixed $title, ?string $parentId, mixed $key): self
+    {
         if (!is_string($key) || preg_match(self::KEY, $key) !== 1) throw new ChartRefused(self::BAD_KEY);
         $title = self::title($title);
         if (in_array($key, $this->adds, true)) return new self($this->boxes, $this->adds, null, $this->org, $this->layout); // a double submit
@@ -163,6 +178,9 @@ final class OrgChart
         if ($parentId !== null && !isset($this->boxes[$parentId])) throw new ChartRefused(self::NO_PARENT);
         if ($parentId === $id || in_array($parentId, array_column($this->below($id), 'id'), true)) throw new ChartRefused(self::CYCLE);
         if ($box['parent_id'] === $parentId) return $this;
+        // Spec 435: a slot stays in its Team box; nothing else goes into a Team box or a slot.
+        if ($this->slotOf($id) !== null) throw new ChartRefused(self::SLOT_STAYS);
+        if ($parentId !== null) $this->notIntoCard($parentId);
         $boxes = $this->boxes;
         $boxes[$id]['parent_id'] = $parentId;
         // Spec 419b: a box put under another box goes into the automatic layout under its new boss (its saved place goes).
@@ -177,6 +195,7 @@ final class OrgChart
     {
         $box = $this->boxes[$this->existing($id)];
         if ($box['user_id'] === $userId) return $this;
+        if ($this->isTeamCard($id)) throw new ChartRefused(self::TEAM_BOX_PERSON); // spec 435: its people are in its slots
         $current = $this->boxOf($userId);
         if ($current !== null) throw new ChartRefused($name . ' is already in "' . $current['title'] . '". Use Move instead.');
         if ($box['user_id'] !== null) throw new ChartRefused(self::TAKEN);
@@ -193,6 +212,7 @@ final class OrgChart
         $from = $this->boxOf($userId);
         if ($from === null) throw new ChartRefused(self::NOT_IN_A_BOX);
         if ($from['id'] === $toId) return $this;
+        if ($this->isTeamCard($toId)) throw new ChartRefused(self::TEAM_BOX_PERSON);
         if ($to['user_id'] !== null) throw new ChartRefused(self::TAKEN);
         $boxes = $this->boxes;
         $boxes[$from['id']]['user_id'] = null;
@@ -225,6 +245,8 @@ final class OrgChart
     public function remove(string $id, ?string $occupantName = null, array $companyPages = []): self
     {
         if (!isset($this->boxes[$id])) return $this;
+        // Spec 435: a Team box goes with its slots (their people are then in no box); the boxes under it move up as below.
+        if ($this->isTeamCard($id)) return $this->plainCard($id)->remove($id, $occupantName, $companyPages);
         $chart = $this;
         if (($this->org['boxes'][$id]['team'] ?? null) !== null) $chart = $this->setTeam($id, null, $companyPages);
         $parent = $chart->boxes[$id]['parent_id'];
@@ -398,7 +420,9 @@ final class OrgChart
      * A box's level and team as the answers give it: {name, pages} (spec 417: without the stored commission rule; on a
      * joined Team Leader box the team it joined, with `with` naming the team's first box).
      *
-     * @return array{level: ?string, team: ?array{name: string, pages: string|list<string>, with?: string}}
+     * Spec 435: a Team box adds `kind: "team"`; a slot box adds `slot` ("leader" | "member") and `team_box` (its Team box).
+     *
+     * @return array{level: ?string, team: ?array{name: string, pages: string|list<string>, with?: string}, kind?: string, slot?: string, team_box?: string}
      */
     public function meta(string $box): array
     {
@@ -410,8 +434,12 @@ final class OrgChart
         } elseif ($team !== null) {
             $team = ['name' => $team['name'], 'pages' => $team['pages']];
         }
+        $out = ['level' => $m['level'] ?? null, 'team' => $team];
+        // Spec 435: only a Team box and its slots carry these keys, so every other box reads exactly as before.
+        if (($m['kind'] ?? null) === self::KIND_TEAM) $out['kind'] = self::KIND_TEAM;
+        if (isset($m['slot'])) $out += ['slot' => $m['slot'], 'team_box' => (string) $this->boxes[$box]['parent_id']];
 
-        return ['level' => $m['level'] ?? null, 'team' => $team];
+        return $out;
     }
 
     // ---- Spec 417: Make team on a Team Leader box; a second Team Leader box joins the team ----
@@ -702,6 +730,235 @@ final class OrgChart
         return $this->layout === [] ? null : self::encode($this->layout);
     }
 
+    // ---- Spec 435: the Team box, one box with slots for 2 Team Leaders and 6 members ----
+
+    public const KIND_PERSON = 'person';
+    public const KIND_TEAM = 'team';
+    public const SLOT_LEADER = 'leader';
+    public const SLOT_MEMBER = 'member';
+    public const MAX_MEMBERS = 6;
+
+    public const TEAM_BOX_PERSON = 'A Team box holds its people in its slots.';
+    public const IN_SLOTS = 'Add people to a Team box in its slots.';
+    public const SLOT_HOLDS_NO_BOX = 'A slot holds one person, not boxes or a team.';
+    public const SLOT_STAYS = 'A slot stays in its Team box. Use Remove from team.';
+    public const SLOT_LEVEL = "A slot's level follows its Team box.";
+    public const NO_SLOT = 'This slot is no longer in the team. Reload.';
+    public const NOT_A_CARD = 'This box is not a Team box.';
+    public const CARD_KEEPS_TEAM = 'A Team box keeps its team. Remove the Team box instead.';
+
+    /** The refusal of a 7th member: "<Team name> already has 6 members." (the leaders' one is leadersFull()). */
+    public static function membersFull(string $team): string
+    {
+        return $team . ' already has ' . self::MAX_MEMBERS . ' members.';
+    }
+
+    /** A new Team box's name: "Team <n>", n one more than the teams there are (or the next name no team has). */
+    public function defaultTeamName(): string
+    {
+        $names = [];
+        foreach ($this->teamBoxes() as $box) $names[mb_strtolower((string) $this->org['boxes'][$box]['team']['name'])] = true;
+        $n = count($names) + 1;
+        while (isset($names['team ' . $n])) $n++;
+
+        return 'Team ' . $n;
+    }
+
+    /** A Team box (kind team). */
+    public function isTeamCard(string $id): bool
+    {
+        return ($this->org['boxes'][$id]['kind'] ?? null) === self::KIND_TEAM;
+    }
+
+    /** @return array{team: string, role: string}|null a slot box's Team box and role; null for any other box */
+    public function slotOf(string $id): ?array
+    {
+        $role = $this->org['boxes'][$id]['slot'] ?? null;
+
+        return $role === null || !isset($this->boxes[$id]) ? null : ['team' => (string) $this->boxes[$id]['parent_id'], 'role' => $role];
+    }
+
+    /** @return array{leaders: list<string>, members: list<string>} a Team box's slot boxes by role, in chart order */
+    public function slots(string $card): array
+    {
+        $out = ['leaders' => [], 'members' => []];
+        foreach ($this->boxes as $id => $box) {
+            $role = $this->org['boxes'][(string) $id]['slot'] ?? null;
+            if ($role === null || $box['parent_id'] !== $card) continue;
+            $out[$role === self::SLOT_LEADER ? 'leaders' : 'members'][] = (string) $id;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Where a box stands for the team rules: a Team Leader's slot stands at its Team box, as a Team Leader box stands at
+     * itself (its line up, its place for the "last held" pages); any other box at itself.
+     */
+    public function placeOf(string $id): string
+    {
+        $slot = $this->slotOf($id);
+
+        return $slot !== null && $slot['role'] === self::SLOT_LEADER ? $slot['team'] : $id;
+    }
+
+    /** Boxes and people go into a Team box only through its slots, and a slot holds no boxes. */
+    private function notIntoCard(string $parent): void
+    {
+        if ($this->isTeamCard($parent)) throw new ChartRefused(self::IN_SLOTS);
+        if ($this->slotOf($parent) !== null) throw new ChartRefused(self::SLOT_HOLDS_NO_BOX);
+    }
+
+    /** The Team box without its slots (their people in no box) and as a plain box holding its team, ready to go. */
+    private function plainCard(string $card): self
+    {
+        $chart = $this;
+        foreach ([...$this->slots($card)['leaders'], ...$this->slots($card)['members']] as $slot) $chart = $chart->remove($slot);
+        $org = $chart->org();
+        unset($org['boxes'][$card]['kind']);
+
+        return $chart->withOrgPart($org);
+    }
+
+    /**
+     * A new Team box under $parentId: a box on the team level holding $team (from team(): its name and pages, the pages
+     * of another team moving here as setTeam moves them) with the default commission rule, and no person. lastAdded()
+     * gives its id; the same add key again makes nothing.
+     *
+     * @param  array{name: string, pages: string|list<string>}  $team
+     * @param  array<string, string>  $companyPages  page key => name
+     */
+    public function addTeamCard(mixed $title, ?string $parentId, mixed $key, array $team, array $companyPages, ?string $today = null): self
+    {
+        $next = $this->addBox($title, $parentId, $key);
+        $id = $next->lastAdded();
+        if ($id === null) return $next;
+        $next = $next->setTeam($id, $team, $companyPages, $today);
+        $org = $next->org();
+        $org['boxes'][$id]['level'] = $org['team_level'];
+        $org['boxes'][$id]['kind'] = self::KIND_TEAM;
+        $out = $next->withOrgPart($org);
+        $out->lastAdded = $id;
+
+        return $out;
+    }
+
+    /**
+     * One slot of a Team box. $slot null: a new $role slot with $userId in it (refused when the team has its 2 leaders or
+     * 6 members; the boxes under the Team box count as members, as the boxes under a Team Leader box do); else the slot
+     * box $slot: its person changed to $userId, or with null the slot goes ("Remove from team": its person is in no
+     * box). Whether the person may sit there (in no other box) is the store's check.
+     */
+    public function setSlot(string $card, string $role, ?string $slot, ?int $userId, string $name = '', ?string $title = null): self
+    {
+        $this->existing($card);
+        if (!$this->isTeamCard($card)) throw new ChartRefused(self::NOT_A_CARD);
+        if ($role !== self::SLOT_LEADER && $role !== self::SLOT_MEMBER) throw new ChartRefused(self::BAD_KEY);
+        if ($slot !== null) {
+            $at = $this->slotOf($slot);
+            if ($at === null || $at['team'] !== $card || $at['role'] !== $role) throw new ChartRefused(self::NO_SLOT);
+            if ($userId === null) return $this->remove($slot);
+            $now = $this->boxes[$slot]['user_id'];
+            if ($now === $userId) return $this;
+
+            return ($now === null ? $this : $this->takeOut($slot))->put($slot, $userId, $name);
+        }
+        if ($userId === null) return $this;
+        $teamName = (string) ($this->org['boxes'][$card]['team']['name'] ?? '');
+        $slots = $this->slots($card);
+        if ($role === self::SLOT_LEADER && count($slots['leaders']) >= self::MAX_LEADERS) throw new ChartRefused(self::leadersFull($teamName));
+        if ($role === self::SLOT_MEMBER && count($this->below($card)) - count($slots['leaders']) >= self::MAX_MEMBERS) throw new ChartRefused(self::membersFull($teamName));
+        $org = $this->org();
+        $teamIndex = $this->teamLevelIndex();
+        $level = $role === self::SLOT_LEADER ? $org['team_level'] : ($org['levels'][$teamIndex + 1]['id'] ?? null);
+        $levelName = $role === self::SLOT_LEADER ? $org['levels'][$teamIndex]['name'] : ($org['levels'][$teamIndex + 1]['name'] ?? 'Member');
+        $next = $this->newBox($title ?? $levelName, $card, bin2hex(random_bytes(16)));
+        $id = (string) $next->lastAdded();
+        $org = $next->org();
+        $org['boxes'][$id] = ['level' => $level, 'team' => null, 'slot' => $role];
+
+        return $next->withOrgPart($org)->put($id, $userId, $name);
+    }
+
+    /**
+     * The one-time conversion of an old-style team (a Team Leader box with a team, a second Team Leader box that joined
+     * it, the boxes under them) into a Team box with the same team rules: the team's first box becomes the Team box (same
+     * id, so the same team id, pages, commission, saved place and "last held" pages), its person moves into a new leader
+     * slot with the box's old title, a joined Team Leader box becomes the second leader slot, the boxes directly under the
+     * leaders become member slots (the first 6, in chart order). What cannot fit stays a box under the Team box: a third
+     * leader, a 7th member and the boxes that were under a member box. Every box stays under the Team box, so everyone is
+     * in the same team as before.
+     *
+     * @return array{0: self, 1: array{lead: string, name: string, leaders: list<string>, members: list<string>, stays: list<array{box: string, why: string, from?: string}>}}
+     *                                                                 leaders/members: the boxes the people come from (the first box itself for the first leader)
+     */
+    public function toTeamCard(string $lead): array
+    {
+        $this->existing($lead);
+        if ($this->leadOf($lead) !== $lead || $this->isTeamCard($lead)) throw new ChartRefused(self::NOT_A_CARD);
+        $org = $this->org();
+        $boxes = $this->boxes;
+        $layout = $this->layout;
+        $leaders = $this->leadersOf($lead);
+        $name = (string) $org['boxes'][$lead]['team']['name'];
+        $report = ['lead' => $lead, 'name' => $name, 'leaders' => [], 'members' => [], 'stays' => []];
+
+        $direct = [];
+        foreach ($boxes as $id => $b) {
+            if (in_array($b['parent_id'], $leaders, true) && !in_array((string) $id, $leaders, true)) $direct[] = (string) $id;
+        }
+
+        // The first box: the Team box, with the team's name as its title; its person goes into the first leader slot.
+        $first = $boxes[$lead];
+        $slotId = null;
+        do {
+            $slotId = bin2hex(random_bytes(6));
+        } while (isset($boxes[$slotId]));
+        $rebuilt = [];
+        foreach ($boxes as $id => $b) {
+            $rebuilt[$id] = $b;
+            if ((string) $id === $lead) $rebuilt[$slotId] = ['id' => $slotId, 'title' => $first['title'], 'parent_id' => $lead, 'user_id' => $first['user_id']];
+        }
+        $boxes = $rebuilt;
+        $boxes[$lead]['user_id'] = null;
+        $boxes[$lead]['title'] = $name;
+        $org['boxes'][$lead]['kind'] = self::KIND_TEAM;
+        $org['boxes'][$lead]['level'] = $org['team_level'];
+        $org['boxes'][$slotId] = ['level' => $org['team_level'], 'team' => null, 'slot' => self::SLOT_LEADER];
+        $report['leaders'][] = $lead;
+
+        foreach (array_slice($leaders, 1) as $i => $other) {
+            $boxes[$other]['parent_id'] = $lead;
+            unset($layout[$other]);
+            if ($i === 0) {
+                $org['boxes'][$other] = ['level' => $org['boxes'][$other]['level'] ?? $org['team_level'], 'team' => null, 'slot' => self::SLOT_LEADER];
+                $report['leaders'][] = $other;
+            } else {
+                $org['boxes'][$other]['team'] = null;
+                $report['stays'][] = ['box' => $other, 'why' => 'leader'];
+            }
+        }
+        foreach ($direct as $i => $member) {
+            $boxes[$member]['parent_id'] = $lead;
+            if ($i >= self::MAX_MEMBERS) {
+                $report['stays'][] = ['box' => $member, 'why' => 'member'];
+                continue;
+            }
+            unset($layout[$member]);
+            $org['boxes'][$member] = ['level' => $org['boxes'][$member]['level'] ?? null, 'team' => null, 'slot' => self::SLOT_MEMBER];
+            $report['members'][] = $member;
+            // A slot holds no boxes: the boxes under a member box hang under the Team box (still in the team).
+            foreach ($boxes as $id => $b) {
+                if ($b['parent_id'] !== $member) continue;
+                $boxes[$id]['parent_id'] = $lead;
+                $report['stays'][] = ['box' => (string) $id, 'why' => 'under_member', 'from' => $member];
+            }
+        }
+        $out = (new self($boxes, $this->adds, null, $org, $layout))->checked();
+
+        return [$out, $report];
+    }
+
     /** The whole org part replaced: the stored org, validated with the boxes. */
     private function withOrgPart(array $org): self
     {
@@ -782,6 +1039,7 @@ final class OrgChart
         $meta = $org['boxes'][$id] ?? ['level' => null, 'team' => null];
         if ($meta['team'] !== null && $level !== $org['team_level']) throw new ChartRefused(self::TEAM_FIRST);
         if ($meta['level'] === $level) return $this;
+        if (isset($meta['slot'])) throw new ChartRefused(self::SLOT_LEVEL); // spec 435
         $meta['level'] = $level;
         if ($meta['level'] === null && $meta['team'] === null) unset($org['boxes'][$id]);
         else $org['boxes'][$id] = $meta;
@@ -838,6 +1096,9 @@ final class OrgChart
     public function setTeam(string $id, ?array $team, array $companyPages, ?string $today = null): self
     {
         $this->existing($id);
+        // Spec 435: a slot holds one person, never a team; a Team box keeps its team until the Team box goes (remove()).
+        if ($team !== null && $this->slotOf($id) !== null) throw new ChartRefused(self::SLOT_HOLDS_NO_BOX);
+        if ($team === null && $this->isTeamCard($id)) throw new ChartRefused(self::CARD_KEEPS_TEAM);
         if ($team !== null && isset($team['join'])) return $this->joinTeam($id, $team['join']);
         $org = $this->org();
         $own = $org['boxes'][$id]['team'] ?? null;
@@ -898,6 +1159,8 @@ final class OrgChart
         $lead = isset($this->boxes[$target]) ? $this->leadOf($target) : null;
         if ($lead === null) throw new ChartRefused(self::NO_TEAM_TO_JOIN);
         if ($lead === $id) return $this;
+        // Spec 435: a Team box takes its leaders in its leader slots, never a joined box.
+        if ($this->isTeamCard($lead)) throw new ChartRefused(self::IN_SLOTS);
         $org = $this->org();
         $meta = $org['boxes'][$id] ?? ['level' => null, 'team' => null];
         if ($meta['team'] !== null && !isset($meta['team']['with'])) throw new ChartRefused(self::OWN_TEAM_FIRST);
@@ -1010,6 +1273,12 @@ final class OrgChart
         foreach ($metas as $id => $m) {
             $id = (string) $id;
             if (!isset($boxes[$id]) || !is_array($m) || !array_key_exists('level', $m) || !array_key_exists('team', $m)) throw $broken;
+            // Spec 435: a Team box (kind team, holding a team of its own) or a slot box (no team); never both.
+            $kind = $m['kind'] ?? null;
+            $slot = $m['slot'] ?? null;
+            if ((array_key_exists('kind', $m) && $kind !== self::KIND_TEAM) || (array_key_exists('slot', $m) && $slot !== self::SLOT_LEADER && $slot !== self::SLOT_MEMBER)
+                || ($kind !== null && $slot !== null) || ($kind !== null && (!is_array($m['team']) || array_key_exists('with', $m['team'])))) throw $broken;
+            if ($slot !== null && $m['team'] !== null) throw new ChartRefused(self::SLOT_HOLDS_NO_BOX);
             $level = $m['level'];
             if ($level !== null && (!is_string($level) || !isset($ids[$level]))) throw $broken;
             $team = $m['team'];
@@ -1059,12 +1328,31 @@ final class OrgChart
                 }
                 $team = ['name' => $teamName, 'pages' => $pages] + ($rules === null ? [] : ['commission' => $rules]);
             }
-            if ($level === null && $team === null) continue;
-            $outBoxes[$id] = ['level' => $level, 'team' => $team];
+            if ($level === null && $team === null && $slot === null) continue;
+            $outBoxes[$id] = ['level' => $level, 'team' => $team] + ($kind === null ? [] : ['kind' => $kind]) + ($slot === null ? [] : ['slot' => $slot]);
         }
         // Spec 417: a joined box names a box that holds a team itself (not one that joined another).
         foreach ($outBoxes as $m) {
             if (isset($m['team']['with']) && (($outBoxes[$m['team']['with']]['team'] ?? null) === null || isset($outBoxes[$m['team']['with']]['team']['with']))) throw $broken;
+        }
+        // Spec 435: a Team box holds no person and no joined box; a slot sits directly under a Team box and holds no box;
+        // a Team box has at most 2 leader slots and 6 member slots.
+        $slotCount = [];
+        foreach ($outBoxes as $id => $m) {
+            if (isset($m['kind']) && $boxes[$id]['user_id'] !== null) throw new ChartRefused(self::TEAM_BOX_PERSON);
+            if (isset($m['team']['with']) && isset($outBoxes[$m['team']['with']]['kind'])) throw new ChartRefused(self::IN_SLOTS);
+            if (!isset($m['slot'])) continue;
+            $parent = $boxes[$id]['parent_id'];
+            if ($parent === null || !isset($outBoxes[$parent]['kind'])) throw new ChartRefused(self::SLOT_STAYS);
+            $slotCount[$parent][$m['slot']] = ($slotCount[$parent][$m['slot']] ?? 0) + 1;
+        }
+        foreach ($boxes as $box) {
+            if ($box['parent_id'] !== null && isset($outBoxes[$box['parent_id']]['slot'])) throw new ChartRefused(self::SLOT_HOLDS_NO_BOX);
+        }
+        foreach ($slotCount as $card => $n) {
+            $teamName = (string) $outBoxes[$card]['team']['name'];
+            if (($n[self::SLOT_LEADER] ?? 0) > self::MAX_LEADERS) throw new ChartRefused(self::leadersFull($teamName));
+            if (($n[self::SLOT_MEMBER] ?? 0) > self::MAX_MEMBERS) throw new ChartRefused(self::membersFull($teamName));
         }
         // Teams don't nest: no team box (a team's first box or a joined one) has a team box above it.
         foreach ($outBoxes as $id => $m) {

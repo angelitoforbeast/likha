@@ -240,6 +240,8 @@ final class TeamPages
         if (AccountRoles::isCeoOrOwner($role)) return null;
         $level = $chart->roleLevel($role);
         $box = $chart->boxOf($userId);
+        // Spec 435: a Team Leader's slot stands at its Team box (its line up, its team), as a Team Leader box does.
+        $own = $box === null ? null : $chart->placeOf((string) $box['id']);
         if ($byChart) {
             // Spec 411 amendment 3 (the company's "page access follows the org chart" switch on): only the chart opens
             // pages. A box on the top level (its own level, else the role's) sees every page; a team member their
@@ -251,16 +253,16 @@ final class TeamPages
             if ($box === null) return [];
             $top = $chart->org()['levels'][0]['id'] ?? null;
             if ($top !== null && ($chart->meta((string) $box['id'])['level'] ?? $level) === $top) return null;
-            if ($box['parent_id'] === null) return [];
+            if ($chart->box($own)['parent_id'] === null) return [];
 
-            return self::teamsOf($chart, (string) $box['id'], $level, $companyPages) ?? [];
+            return self::teamsOf($chart, $own, $level, $companyPages) ?? [];
         }
         if (!$chart->hasOrg() || $chart->teamBoxes() === []) return null;
         $index = $chart->levelIndex($level);
         if ($index === null || $index === 0) return null;
         if ($box === null) return null;
 
-        return self::teamsOf($chart, (string) $box['id'], $level, $companyPages);
+        return self::teamsOf($chart, $own, $level, $companyPages);
     }
 
     /** The pages of the teams at or above box $own and below it (and a Manager's held pages); null when no team. */
