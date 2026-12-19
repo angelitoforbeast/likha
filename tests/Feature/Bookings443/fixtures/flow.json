@@ -1,0 +1,1224 @@
+{
+    "nodes": [
+        {
+            "id": "n1",
+            "type": "start",
+            "x": 0,
+            "y": 0,
+            "config": []
+        },
+        {
+            "id": "n2",
+            "type": "set",
+            "x": 260,
+            "y": 0,
+            "config": {
+                "ops": [
+                    {
+                        "op": "clear",
+                        "field": "booking result",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking error",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "set",
+                        "field": "booking date kept",
+                        "value": "{{booking_date}}",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "set",
+                        "field": "booking service kept",
+                        "value": "{{booking_service}}",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "set",
+                        "field": "booking previous message",
+                        "value": "{{booking_last_message}}",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "set",
+                        "field": "booking last message",
+                        "value": "{{last_input}}",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n33",
+            "type": "condition",
+            "x": 260,
+            "y": -260,
+            "config": {
+                "rows": [
+                    {
+                        "variable": "booking_field",
+                        "rule": "is_not_empty",
+                        "value": ""
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n3",
+            "type": "ai",
+            "x": 520,
+            "y": 0,
+            "config": {
+                "model": "gpt-4o-mini",
+                "system": "You decide the next step of a booking chat on Messenger. Today is {{current_date}} (Manila).\nServices of this page: {{page_services}}.\nSaved so far: service [{{booking_service}}], day [{{booking_date}}], time [{{booking_time}}].\nThe last message sent to the customer: [{{booking_answer}}]\nRead the customer's last message and answer with exactly one of these words:\nBOOK_NA - they want to book or set an appointment, or they answer a question asked for their booking: they pick a time, say yes to a time offered to them, or give the service, the day or the time.\nTINGNAN_ORAS - they ask which days or times are open (like \"may bakante po ba sa Tuesday?\" or \"anong oras po available?\"), even when they asked it before.\nPALIT_ORAS - they want to move a booking they already have to another day or time.\nCANCEL - they clearly ask to cancel a booking they already have.\nSAGOT - anything else: a greeting, thanks, a question about the services, prices or the place, or a message about no booking.\nExamples:\n\"hello\" -> SAGOT\n\"magkano po ang teeth cleaning?\" -> SAGOT\n\"may bakante po ba sa Monday?\" -> TINGNAN_ORAS\n\"may bakante po ba sa Tuesday para sa Dental Check-up?\" -> TINGNAN_ORAS\n\"pa-book po ng Dental Check-up sa Tuesday, 10:30 AM\" -> BOOK_NA\n\"sige po book ko bukas ng 2pm\" -> BOOK_NA\n\"10:30 AM po\" -> BOOK_NA\n\"Teeth Cleaning po\" -> BOOK_NA\n\"Monday na lang po 10am\" -> BOOK_NA\n\"pa-resched po ng appointment ko sa Friday\" -> PALIT_ORAS\n\"pa-cancel po ng appointment ko\" -> CANCEL\nAnswer with the word only, nothing else.",
+                "user": "Customer's last message: {{last_input}}\nAnswer with one word only: BOOK_NA, TINGNAN_ORAS, PALIT_ORAS, CANCEL or SAGOT.",
+                "history": 0,
+                "max_tokens": 10,
+                "save_to": "booking intent",
+                "send": false
+            }
+        },
+        {
+            "id": "n4",
+            "type": "condition",
+            "x": 780,
+            "y": 0,
+            "config": {
+                "rows": [
+                    {
+                        "variable": "booking_intent",
+                        "rule": "contains",
+                        "value": "BOOK_NA"
+                    },
+                    {
+                        "variable": "booking_intent",
+                        "rule": "contains",
+                        "value": "TINGNAN_ORAS"
+                    },
+                    {
+                        "variable": "booking_intent",
+                        "rule": "contains",
+                        "value": "PALIT_ORAS"
+                    },
+                    {
+                        "variable": "booking_intent",
+                        "rule": "contains",
+                        "value": "CANCEL"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n5",
+            "type": "set",
+            "x": 1040,
+            "y": -520,
+            "config": {
+                "ops": [
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n6",
+            "type": "ai",
+            "x": 1040,
+            "y": 0,
+            "config": {
+                "model": "gpt-4o-mini",
+                "system": "Read the day the customer gives for the appointment in their last message. Never work out a calendar date yourself.\n- A day of the week (Lunes, Martes, Miyerkules, Huwebes, Biyernes, Sabado, Linggo, or Monday to Sunday): answer only its English name in lowercase: monday, tuesday, wednesday, thursday, friday, saturday or sunday. When they say next (next, sa susunod na), answer like: next monday.\n- ngayon, today or mamaya: answer today. bukas or tomorrow: answer tomorrow.\n- Answer YYYY-MM-DD only when the customer writes a month and a day (like Dec 23, December 23 or 12/23); today is {{current_date}}, so the year is this year, or the next year when that day has passed.\n- If they say yes to a day in the last message sent to them ([{{booking_answer}}]), answer that day by the same rules.\n- If the last message gives no day, answer NONE.\n- Never answer today unless the customer says ngayon, today or mamaya.\nExamples:\n\"may bakante po ba sa Tuesday para sa Dental Check-up?\" -> tuesday\n\"sige po book ko bukas ng 2pm\" -> tomorrow\n\"book po Dental Check-up Linggo 10am\" -> sunday\n\"Monday na lang po 10am\" -> monday\n\"pwede po ba next Lunes ng umaga?\" -> next monday\n\"10:30 AM po\" -> NONE\n\"Teeth Cleaning po\" -> NONE\nAnswer with the day only, nothing else.",
+                "user": "{{last_input}}",
+                "history": 0,
+                "max_tokens": 20,
+                "save_to": "booking date",
+                "send": false
+            }
+        },
+        {
+            "id": "n34",
+            "type": "condition",
+            "x": 1040,
+            "y": 260,
+            "config": {
+                "rows": [
+                    {
+                        "variable": "booking_date",
+                        "rule": "contains",
+                        "value": "NONE"
+                    },
+                    {
+                        "variable": "booking_date",
+                        "rule": "is_empty",
+                        "value": ""
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n35",
+            "type": "set",
+            "x": 1300,
+            "y": 260,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking date",
+                        "value": "{{booking_date_kept}}",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n7",
+            "type": "ai",
+            "x": 1300,
+            "y": 0,
+            "config": {
+                "model": "gpt-4o-mini",
+                "system": "Find the service the customer wants. The services of this page: {{page_services}}.\nThe last message sent to the customer: [{{booking_answer}}]\nThe customer's message before their last one: [{{booking_previous_message}}]\nUse the first rule that fits:\n1. The customer's last message names a service of the list (any spelling or case, like \"dental check-up\", \"teeth cleaning\", \"cleaning\"): answer that service exactly as written in the list.\n2. The last message sent to the customer names exactly one service of the list: answer that service.\n3. The customer's message before their last one names exactly one service of the list: answer that service.\n4. The list has only one service: answer it.\n5. Otherwise answer NONE.\nA symptom, a problem or a concern (like \"masakit po ang ngipin ko\") is not a service.\nExamples:\n\"pa-book po ng Dental Check-up sa Tuesday, 10:30 AM\" -> Dental Check-up\n\"Teeth Cleaning po\" -> Teeth Cleaning\n\"Monday na lang po 10am\" (the last message sent: \"Wala pong open time para sa Dental Check-up sa Sunday, Dec 20.\") -> Dental Check-up\n\"sige po book ko bukas ng 2pm\" (their message before: \"magkano po ang teeth cleaning?\") -> Teeth Cleaning\n\"may bakante po ba sa Monday?\" (no service named in any of them) -> NONE\nAnswer with the service only, exactly as written in the list, or NONE. Nothing else.",
+                "user": "{{last_input}}",
+                "history": 0,
+                "max_tokens": 30,
+                "save_to": "booking service",
+                "send": false
+            }
+        },
+        {
+            "id": "n38",
+            "type": "condition",
+            "x": 1300,
+            "y": 520,
+            "config": {
+                "rows": [
+                    {
+                        "variable": "booking_service",
+                        "rule": "contains",
+                        "value": "NONE"
+                    },
+                    {
+                        "variable": "booking_service",
+                        "rule": "is_empty",
+                        "value": ""
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n39",
+            "type": "set",
+            "x": 1560,
+            "y": 520,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking service",
+                        "value": "{{booking_service_kept}}",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n8",
+            "type": "ai",
+            "x": 1560,
+            "y": 0,
+            "config": {
+                "model": "gpt-4o-mini",
+                "system": "The staff of this page are: {{page_staff}}. If the customer's last message asks for one of them, answer with that name exactly as written in the list. If it names none, answer with the saved staff member when it is in the list: {{booking_staff}}. Otherwise answer with: any. Answer with the name only (or any), nothing else.",
+                "user": "{{last_input}}",
+                "history": 0,
+                "max_tokens": 30,
+                "save_to": "booking staff",
+                "send": false
+            }
+        },
+        {
+            "id": "n9",
+            "type": "ai",
+            "x": 1820,
+            "y": 0,
+            "config": {
+                "model": "gpt-4o-mini",
+                "system": "Read the appointment time the customer gives in their last message.\n- When the message gives a time (like 10:30 AM, 10:30, 2pm, 2 pm, alas-2 ng hapon, 9 ng umaga), answer it like 10:30 AM or 2:00 PM.\n- When they pick or say yes to a time offered to them ([{{booking_offer}}]), like \"yung una po\" or \"sige po yan\", answer that time.\n- When the message gives no time and picks none, answer the saved time: [{{booking_time}}]. When there is no saved time, answer NONE.\nExamples:\n\"pa-book po ng Dental Check-up sa Tuesday, 10:30 AM\" -> 10:30 AM\n\"sige po book ko bukas ng 2pm\" -> 2:00 PM\n\"book po Dental Check-up Linggo 10am\" -> 10:00 AM\n\"9:00 AM po\" -> 9:00 AM\n\"may bakante po ba sa Monday?\" (no saved time) -> NONE\n\"Teeth Cleaning po\" (no saved time) -> NONE\nAnswer with the time only, like 9:00 AM, or NONE. Nothing else.",
+                "user": "{{last_input}}",
+                "history": 0,
+                "max_tokens": 20,
+                "save_to": "booking time",
+                "send": false
+            }
+        },
+        {
+            "id": "n31",
+            "type": "condition",
+            "x": 1820,
+            "y": 260,
+            "config": {
+                "rows": [
+                    {
+                        "variable": "booking_time",
+                        "rule": "contains_any",
+                        "value": "am, pm, :"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n32",
+            "type": "set",
+            "x": 2080,
+            "y": 260,
+            "config": {
+                "ops": [
+                    {
+                        "op": "clear",
+                        "field": "booking time",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "set",
+                        "field": "booking intent",
+                        "value": "TINGNAN_ORAS",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n10",
+            "type": "condition",
+            "x": 2080,
+            "y": 0,
+            "config": {
+                "rows": [
+                    {
+                        "variable": "booking_intent",
+                        "rule": "contains",
+                        "value": "BOOK_NA"
+                    },
+                    {
+                        "variable": "booking_intent",
+                        "rule": "contains",
+                        "value": "TINGNAN_ORAS"
+                    },
+                    {
+                        "variable": "booking_intent",
+                        "rule": "contains",
+                        "value": "PALIT_ORAS"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n11",
+            "type": "booking_fields",
+            "x": 2340,
+            "y": -360,
+            "config": {
+                "inputs": {
+                    "service": "{{booking_service}}",
+                    "answers": "{{booking_answers}}",
+                    "field": "{{booking_field}}",
+                    "answer": "{{booking_field_answer}}"
+                },
+                "outputs": {
+                    "field": "booking field",
+                    "label": "booking field label",
+                    "question": "booking field question",
+                    "answers": "booking answers",
+                    "reason": "booking error"
+                }
+            }
+        },
+        {
+            "id": "n36",
+            "type": "booking_open_times",
+            "x": 2080,
+            "y": -620,
+            "config": {
+                "inputs": {
+                    "date": "{{booking_date}}",
+                    "service": "{{booking_service}}",
+                    "staff": "{{booking_staff}}"
+                },
+                "outputs": {
+                    "times": "booking times",
+                    "count": "booking count",
+                    "first": "booking first",
+                    "date": "booking date",
+                    "date_label": "booking day",
+                    "service": "",
+                    "staff": "",
+                    "reason": "booking error"
+                }
+            }
+        },
+        {
+            "id": "n37",
+            "type": "condition",
+            "x": 2340,
+            "y": -620,
+            "config": {
+                "rows": [
+                    {
+                        "variable": "booking_times",
+                        "rule": "regex",
+                        "value": "(^|, ){{booking_time}}(,|$)"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n12",
+            "type": "booking_book",
+            "x": 2600,
+            "y": -360,
+            "config": {
+                "inputs": {
+                    "date": "{{booking_date}}",
+                    "time": "{{booking_time}}",
+                    "service": "{{booking_service}}",
+                    "staff": "{{booking_staff}}",
+                    "customer_name": "{{full_name}}",
+                    "phone": "{{customer_phone}}",
+                    "notes": "",
+                    "answers": "{{booking_answers}}"
+                },
+                "outputs": {
+                    "id": "booking id",
+                    "date": "",
+                    "date_label": "booking day",
+                    "time": "booking time",
+                    "service": "",
+                    "staff": "booking staff name",
+                    "status": "booking status",
+                    "reason": "booking error"
+                },
+                "fields": []
+            }
+        },
+        {
+            "id": "n13",
+            "type": "booking_open_times",
+            "x": 2340,
+            "y": 0,
+            "config": {
+                "inputs": {
+                    "date": "{{booking_date}}",
+                    "service": "{{booking_service}}",
+                    "staff": "{{booking_staff}}"
+                },
+                "outputs": {
+                    "times": "booking times",
+                    "count": "booking count",
+                    "first": "booking first",
+                    "date": "booking date",
+                    "date_label": "booking day",
+                    "service": "",
+                    "staff": "",
+                    "reason": "booking error"
+                }
+            }
+        },
+        {
+            "id": "n14",
+            "type": "booking_open_times",
+            "x": 2860,
+            "y": -360,
+            "config": {
+                "inputs": {
+                    "date": "{{booking_date}}",
+                    "service": "{{booking_service}}",
+                    "staff": "{{booking_staff}}"
+                },
+                "outputs": {
+                    "times": "booking times",
+                    "count": "booking count",
+                    "first": "booking first",
+                    "date": "booking date",
+                    "date_label": "booking day",
+                    "service": "",
+                    "staff": "",
+                    "reason": "booking error"
+                }
+            }
+        },
+        {
+            "id": "n15",
+            "type": "booking_change",
+            "x": 1040,
+            "y": 520,
+            "config": {
+                "inputs": {
+                    "booking_id": "{{booking_id}}",
+                    "date": "{{booking_date}}",
+                    "time": "{{booking_time}}",
+                    "staff": "",
+                    "reason": ""
+                },
+                "outputs": {
+                    "id": "booking id",
+                    "date": "",
+                    "date_label": "booking day",
+                    "time": "booking time",
+                    "service": "",
+                    "staff": "booking staff name",
+                    "status": "booking status",
+                    "reason": "booking error"
+                },
+                "find": "next",
+                "action": "cancel"
+            }
+        },
+        {
+            "id": "n16",
+            "type": "booking_change",
+            "x": 2340,
+            "y": 360,
+            "config": {
+                "inputs": {
+                    "booking_id": "{{booking_id}}",
+                    "date": "{{booking_date}}",
+                    "time": "{{booking_time}}",
+                    "staff": "",
+                    "reason": ""
+                },
+                "outputs": {
+                    "id": "booking id",
+                    "date": "",
+                    "date_label": "booking day",
+                    "time": "booking time",
+                    "service": "",
+                    "staff": "booking staff name",
+                    "status": "booking status",
+                    "reason": "booking error"
+                },
+                "find": "next",
+                "action": "reschedule"
+            }
+        },
+        {
+            "id": "n17",
+            "type": "set",
+            "x": 3120,
+            "y": -720,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "ASK_FIELD: {{booking_time}} on {{booking_day}} is open for {{booking_service}}. Before booking, ask only this question: {{booking_field_question}}",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n18",
+            "type": "set",
+            "x": 3120,
+            "y": -540,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "BOOKED: booking #{{booking_id}}, {{booking_service}} on {{booking_day}} at {{booking_time}} (Manila time) with {{booking_staff_name}}, status {{booking_status}}.",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking time",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking offer",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking answers",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n19",
+            "type": "set",
+            "x": 3120,
+            "y": -360,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "TAKEN: {{booking_time}} is no longer open. The open times for {{booking_service}} on {{booking_day}} now: {{booking_times}}.",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "set",
+                        "field": "booking offer",
+                        "value": "{{booking_times}}",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n20",
+            "type": "set",
+            "x": 3120,
+            "y": -180,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "TAKEN: {{booking_time}} is no longer open, and no other time is open for {{booking_service}} on {{booking_day}}.",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n21",
+            "type": "set",
+            "x": 3120,
+            "y": 0,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "OPEN: the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}.",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "set",
+                        "field": "booking offer",
+                        "value": "{{booking_times}}",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n22",
+            "type": "set",
+            "x": 3120,
+            "y": 180,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "NONE: no open time for {{booking_service}} on {{booking_day}}.",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n23",
+            "type": "set",
+            "x": 3120,
+            "y": 360,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "RESCHEDULED: booking #{{booking_id}} is now on {{booking_day}} at {{booking_time}} (Manila time), status {{booking_status}}.",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking time",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking offer",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n24",
+            "type": "set",
+            "x": 3120,
+            "y": 540,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "RESCHEDULE_TAKEN: {{booking_time}} on {{booking_date}} is not open, so the booking was not moved.",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n25",
+            "type": "set",
+            "x": 3120,
+            "y": 720,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "CANCELLED: booking #{{booking_id}} on {{booking_day}} at {{booking_time}} is cancelled.",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking time",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking offer",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n26",
+            "type": "set",
+            "x": 3120,
+            "y": 900,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "NOT_FOUND: {{booking_error}}",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n27",
+            "type": "set",
+            "x": 3120,
+            "y": 1080,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "FAILED: {{booking_error}}",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n28",
+            "type": "ai",
+            "x": 3400,
+            "y": 0,
+            "config": {
+                "model": "gpt-4.1-mini",
+                "system": "You write the reply of this page's booking assistant on Messenger. Today is {{current_date}} (Manila).\nServices: {{page_services}}. Staff: {{page_staff}}.\nSaved booking details: service [{{booking_service}}], time [{{booking_time}}].\nThis turn's result from the booking system (always right): [{{booking_result}}]\nWrite the reply by the first word of the result:\n- BOOKED: confirm the service, the day and the time (Manila time) as written in the result, and say a reminder will be sent before the appointment. Ask nothing else.\n- ASK_FIELD: say that the time is available, then ask only the question written after \"ask only this question:\". Never say that a time is taken or not open; never ask for the service, the day or the time.\n- OPEN: say there are open times on that day, list the times as written (only the first six when there are more, then say there are more), and ask which one they want. Every time in this list is open. Never say that a listed time is taken or already booked.\n- NONE: say there is no open time on that day and ask for another day.\n- TAKEN: say that time is not open; when open times are written, offer the first few of them and ask which one they want; when none are, ask for another day.\n- RESCHEDULED or CANCELLED: say what changed. RESCHEDULE_TAKEN: say that time is not open and ask for another time. NOT_FOUND: say you found no upcoming booking of theirs on this page.\n- FAILED: nothing could be checked: ask only for what is missing or wrong (the service, the day or the time) in simple words; say nothing about open times; never copy the error text.\n- Empty result and a short \"no\", \"none\" or thanks (like \"wala po\", \"wala\", \"salamat po\"): thank them and say they can message anytime; ask nothing.\n- Empty result otherwise: answer their message. When they want to book, ask only for what is missing (the service, the day or the time). Never say a day has no open time and never name a day or a time.\nFor every reply:\n- Write in Taglish (mostly Tagalog with some English words), never in full English, unless the customer writes in another language; then their language. Always polite: po and opo, and niyo, kayo and inyo; never mo, ka, iyo or iyong.\n- Say \"available\" or \"open\" for an open time, never \"bukas\" (it also means tomorrow).\n- Never write the first word of the result (BOOKED, ASK_FIELD, OPEN, NONE, TAKEN, FAILED) or copy its English; say it in your own Taglish words.\n- One to three short sentences, plain text (no ** and no lists with symbols). Do not start with \"Pasensya na\". Greet only when the customer greets.\n- Name days exactly as written in the result (like \"Tuesday, Dec 22\"). Use only the days, times and services written above; never make up a price, a date, a time or a service. When asked a price, say you do not have the price here and offer to book that service (name it).\n- Never ask for the service when a service is saved. Never ask for a mobile number or a phone number.",
+                "user": "Customer's last message: {{last_input}}\nThis turn's result: [{{booking_result}}]\nWrite the reply that follows the result.",
+                "history": 0,
+                "max_tokens": 300,
+                "save_to": "booking answer",
+                "send": true
+            }
+        },
+        {
+            "id": "n29",
+            "type": "send",
+            "x": 3660,
+            "y": 0,
+            "config": {
+                "items": [],
+                "wait": true,
+                "save_to": "booking field answer"
+            }
+        },
+        {
+            "id": "n30",
+            "type": "send",
+            "x": 3660,
+            "y": 260,
+            "config": {
+                "items": [
+                    {
+                        "type": "text",
+                        "value": "Sandali lang po, may problema po ang system namin ngayon. Pakisend po ulit ang message ninyo after a few minutes."
+                    }
+                ],
+                "wait": true,
+                "save_to": "booking field answer"
+            }
+        }
+    ],
+    "edges": [
+        {
+            "from": "n1",
+            "port": "next",
+            "to": "n2"
+        },
+        {
+            "from": "n2",
+            "port": "next",
+            "to": "n33"
+        },
+        {
+            "from": "n33",
+            "port": "no",
+            "to": "n3"
+        },
+        {
+            "from": "n3",
+            "port": "success",
+            "to": "n4"
+        },
+        {
+            "from": "n4",
+            "port": "no",
+            "to": "n5"
+        },
+        {
+            "from": "n4",
+            "port": "row_1",
+            "to": "n6"
+        },
+        {
+            "from": "n4",
+            "port": "row_2",
+            "to": "n6"
+        },
+        {
+            "from": "n4",
+            "port": "row_3",
+            "to": "n6"
+        },
+        {
+            "from": "n6",
+            "port": "success",
+            "to": "n34"
+        },
+        {
+            "from": "n34",
+            "port": "row_1",
+            "to": "n35"
+        },
+        {
+            "from": "n34",
+            "port": "row_2",
+            "to": "n35"
+        },
+        {
+            "from": "n34",
+            "port": "no",
+            "to": "n7"
+        },
+        {
+            "from": "n35",
+            "port": "next",
+            "to": "n7"
+        },
+        {
+            "from": "n7",
+            "port": "success",
+            "to": "n38"
+        },
+        {
+            "from": "n38",
+            "port": "row_1",
+            "to": "n39"
+        },
+        {
+            "from": "n38",
+            "port": "row_2",
+            "to": "n39"
+        },
+        {
+            "from": "n38",
+            "port": "no",
+            "to": "n8"
+        },
+        {
+            "from": "n39",
+            "port": "next",
+            "to": "n8"
+        },
+        {
+            "from": "n8",
+            "port": "success",
+            "to": "n9"
+        },
+        {
+            "from": "n9",
+            "port": "success",
+            "to": "n31"
+        },
+        {
+            "from": "n31",
+            "port": "no",
+            "to": "n32"
+        },
+        {
+            "from": "n31",
+            "port": "row_1",
+            "to": "n10"
+        },
+        {
+            "from": "n32",
+            "port": "next",
+            "to": "n10"
+        },
+        {
+            "from": "n10",
+            "port": "row_1",
+            "to": "n36"
+        },
+        {
+            "from": "n36",
+            "port": "open",
+            "to": "n37"
+        },
+        {
+            "from": "n37",
+            "port": "row_1",
+            "to": "n11"
+        },
+        {
+            "from": "n33",
+            "port": "row_1",
+            "to": "n11"
+        },
+        {
+            "from": "n11",
+            "port": "done",
+            "to": "n12"
+        },
+        {
+            "from": "n37",
+            "port": "no",
+            "to": "n12"
+        },
+        {
+            "from": "n10",
+            "port": "row_2",
+            "to": "n13"
+        },
+        {
+            "from": "n12",
+            "port": "taken",
+            "to": "n14"
+        },
+        {
+            "from": "n4",
+            "port": "row_4",
+            "to": "n15"
+        },
+        {
+            "from": "n10",
+            "port": "row_3",
+            "to": "n16"
+        },
+        {
+            "from": "n11",
+            "port": "ask",
+            "to": "n17"
+        },
+        {
+            "from": "n12",
+            "port": "booked",
+            "to": "n18"
+        },
+        {
+            "from": "n14",
+            "port": "open",
+            "to": "n19"
+        },
+        {
+            "from": "n14",
+            "port": "none",
+            "to": "n20"
+        },
+        {
+            "from": "n13",
+            "port": "open",
+            "to": "n21"
+        },
+        {
+            "from": "n13",
+            "port": "none",
+            "to": "n22"
+        },
+        {
+            "from": "n36",
+            "port": "none",
+            "to": "n22"
+        },
+        {
+            "from": "n16",
+            "port": "changed",
+            "to": "n23"
+        },
+        {
+            "from": "n16",
+            "port": "taken",
+            "to": "n24"
+        },
+        {
+            "from": "n15",
+            "port": "changed",
+            "to": "n25"
+        },
+        {
+            "from": "n15",
+            "port": "not_found",
+            "to": "n26"
+        },
+        {
+            "from": "n16",
+            "port": "not_found",
+            "to": "n26"
+        },
+        {
+            "from": "n11",
+            "port": "failed",
+            "to": "n27"
+        },
+        {
+            "from": "n12",
+            "port": "failed",
+            "to": "n27"
+        },
+        {
+            "from": "n13",
+            "port": "failed",
+            "to": "n27"
+        },
+        {
+            "from": "n14",
+            "port": "failed",
+            "to": "n27"
+        },
+        {
+            "from": "n15",
+            "port": "failed",
+            "to": "n27"
+        },
+        {
+            "from": "n15",
+            "port": "taken",
+            "to": "n27"
+        },
+        {
+            "from": "n16",
+            "port": "failed",
+            "to": "n27"
+        },
+        {
+            "from": "n36",
+            "port": "failed",
+            "to": "n27"
+        },
+        {
+            "from": "n17",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n18",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n19",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n20",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n21",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n22",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n23",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n24",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n25",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n26",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n27",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n5",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n3",
+            "port": "failed",
+            "to": "n28"
+        },
+        {
+            "from": "n6",
+            "port": "failed",
+            "to": "n28"
+        },
+        {
+            "from": "n7",
+            "port": "failed",
+            "to": "n28"
+        },
+        {
+            "from": "n8",
+            "port": "failed",
+            "to": "n28"
+        },
+        {
+            "from": "n9",
+            "port": "failed",
+            "to": "n28"
+        },
+        {
+            "from": "n10",
+            "port": "no",
+            "to": "n28"
+        },
+        {
+            "from": "n28",
+            "port": "success",
+            "to": "n29"
+        },
+        {
+            "from": "n29",
+            "port": "reply",
+            "to": "n2"
+        },
+        {
+            "from": "n28",
+            "port": "failed",
+            "to": "n30"
+        },
+        {
+            "from": "n30",
+            "port": "reply",
+            "to": "n2"
+        }
+    ]
+}

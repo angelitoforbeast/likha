@@ -38,7 +38,7 @@ class BookingLoop443Test extends BookingTestCase
 
     private static function dir(): string
     {
-        return getenv('BOOKING_LOOP_DIR') ?: 'C:/Users/Forbeast/AppData/Local/Temp/claude/2e760ef270dbe960/2fb52c53-4be0-43eb-aa8a-499578a21e95/scratchpad/bookingloop';
+        return getenv('BOOKING_LOOP_DIR') ?: __DIR__ . '/fixtures';
     }
 
     protected function setUp(): void
