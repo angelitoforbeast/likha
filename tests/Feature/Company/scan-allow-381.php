@@ -582,7 +582,6 @@ return [
     'app/Services/Bookings/BookingPages.php::ofCompany@BookingStaff' => 'SAFE-ROW: Company::scopeHost($q, \'host_scope\', $co) on the same query',
     'app/Services/Bookings/BookingView.php::cards@Appointment' => 'NO-READ: Appointment constants (labels); the bookings come in already scoped (Bookings::day / appointment, Company::scopeHost)',
     'app/Services/Bookings/BookingView.php::reminder@Appointment' => 'NO-READ: Appointment::REMINDER labels only',
-    'app/Services/Bookings/Bookings.php::openStaff@BookingStaff' => 'SAFE-ROW: locks the ids of OpenTimes::eligible, which reads the company\'s staff with Company::scopeHost',
     'app/Services/Bookings/Reminders.php::one@BookingService' => 'SAFE-ROW: the service of a booking claimed from the company-scoped due list (Reminders::run, Company::scopeHost)',
     'app/Services/Bookings/Reminders.php::one@BookingStaff' => 'SAFE-ROW: the staff member of a booking claimed from the company-scoped due list',
     // Amendment 412-3: the booking steps and the reminder's record of the start it was sent for.

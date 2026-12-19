@@ -237,7 +237,7 @@ class Bookings
             if ($row->status === 'cancelled') throw BookingError::invalid('This booking is cancelled.');
             $before = $this->snapshot($row);
             // The staff member it stays with: the one picked (a desk booking), else its own.
-            $staff ??= $row->staff_id ? BookingStaff::query()->whereKey($row->staff_id)->first() : null;
+            $staff ??= $row->staff_id ? Company::scopeHost(BookingStaff::query()->whereKey($row->staff_id), 'host_scope', $co)->first() : null;
             $moved = !$start->eq(CarbonImmutable::parse($row->starts_at->format('Y-m-d H:i:s'), OpenTimes::TZ)) || $duration !== (int) $row->duration_min
                 || $service->id !== $row->service_id || ($staff?->id ?? $row->staff_id) !== $row->staff_id;
             if ($moved) {
@@ -419,8 +419,8 @@ class Bookings
             ->orderBy('hold_until')->orderBy('id')->limit(max(1, $limit));
         $n = 0;
         foreach (Company::scopeHost($q, 'host_scope', $co)->pluck('id') as $id) {
-            $n += DB::transaction(function () use ($id) {
-                $row = Appointment::query()->whereKey($id)->lockForUpdate()->first();
+            $n += DB::transaction(function () use ($id, $co) {
+                $row = Company::scopeHost(Appointment::query()->whereKey($id), 'host_scope', $co)->lockForUpdate()->first();
                 if ($row === null || $row->status !== 'pending' || $row->slot_hold !== 1 || $row->hold_until === null || $row->hold_until->gt(now())) return 0;
                 $row->fill(['status' => 'cancelled', 'cancel_reason' => self::EXPIRED, 'slot_hold' => null, 'clash' => false, 'hold_until' => null,
                     'reminder_status' => $row->reminder_status === 'sent' ? 'sent' : 'off'])->save();

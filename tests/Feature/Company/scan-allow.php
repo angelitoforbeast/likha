@@ -365,5 +365,17 @@ return [
     'app/Services/Chatbot/DefaultFlows.php::save' => 'shared: writes and retires rows of the server\'s reserved page _all, provider page_default only (platform admins, spec 441); no company page row is read or written',
     'app/Http/Controllers/PlatformDefaultFlowController.php::genericBookingFlow@appointments' => 'no read: "appointments" is the type word in the redirect and its anchor (#t-appointments), not the appointments table; the flow is made by GenericBookingFlow::create (chatbot_flows only)',
     'app/Services/Bookings/GenericBookingFlow.php::graph@booking_staff' => 'no read: "booking_staff" is the customer field the AI step saves to (save_to), not the booking_staff table; the graph is built from fixed texts only',
+    // Spec 444: the booking desk core. Constants are labels and value lists; the reads are by the id of a row read company-scoped.
+    'app/Services/Bookings/BookingDesk.php::create@Appointment' => 'NO-READ: Appointment::DESK_SOURCES (the allowed source values) only; the booking is written by Bookings::book (Company::scopeHost)',
+    'app/Services/Bookings/BookingSetup.php::cleanFields@Appointment' => 'NO-READ: Appointment::SYSTEM_FIELDS (reserved field keys) only',
+    'app/Services/Bookings/BookingView.php::historyRow@Appointment' => 'NO-READ: Appointment::STATUSES / SOURCES labels only; the history rows come for cards already scoped',
+    'app/Services/Bookings/Bookings.php::customFields@Appointment' => 'NO-READ: Appointment::SYSTEM_FIELDS only; the field rows are of a booking read with Company::scopeHost',
+    'app/Services/Bookings/Bookings.php::edit@Appointment' => 'NO-READ: Appointment::SYSTEM_FIELDS only; the booking was read with Company::scopeHost (Bookings::appointment) and is locked by lockRow',
+    'app/Services/Bookings/Bookings.php::fields@Appointment' => 'NO-READ: Appointment::SYSTEM_FIELDS only',
+    'app/Services/Bookings/Bookings.php::setStatus@Appointment' => 'NO-READ: Appointment::VISIT / ACTIVE value lists only; the row is locked by lockRow',
+    'app/Services/Bookings/Bookings.php::lockRow@Appointment' => 'SAFE-ROW: locks by the id of a booking read with Company::scopeHost (Bookings::appointment); no other row',
+    'app/Services/Bookings/Bookings.php::snapshot@BookingService' => 'SAFE-ROW: the name of the service of a booking read with Company::scopeHost (history text only)',
+    'app/Services/Bookings/Bookings.php::snapshot@BookingStaff' => 'SAFE-ROW: the label of the staff member of a booking read with Company::scopeHost (history text only)',
+    'app/Services/Bookings/OpenTimes.php::busy@Appointment' => 'NO-READ: Appointment::BLOCK (a source value); the busy rows are read with Company::scopeHost on the same query',
     'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page or a booking, amendment 424-1); exists() checks, no row is read or shown',
 ];

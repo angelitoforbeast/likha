@@ -213,7 +213,7 @@ class OpenTimes
         $rows = $q->get(['staff_id', 'service_id', 'source', 'starts_at', 'ends_at']);
         $buffers = [];
         $ids = $rows->pluck('service_id')->filter()->unique()->values()->all();
-        if ($ids !== []) $buffers = \App\Models\BookingService::query()->whereIn('id', $ids)->pluck('buffer_min', 'id')->all();
+        if ($ids !== []) $buffers = Company::scopeHost(\App\Models\BookingService::query()->whereIn('id', $ids), 'host_scope', $co)->pluck('buffer_min', 'id')->all();
         $out = [];
         foreach ($rows as $a) {
             $block = $a->source === Appointment::BLOCK;
