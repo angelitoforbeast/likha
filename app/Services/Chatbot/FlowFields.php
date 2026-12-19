@@ -72,9 +72,10 @@ class FlowFields
         $columns ??= $this->fields->columns();
         $rows ??= $this->rows($page);
         $labels = array_column($columns, 'label', 'key');
+        $defaults = $this->defaults($page, $rows);
         $out = [];
         foreach ($this->needs($flow, $page, $columns, $rows) as $key => $required) {
-            $out[] = $this->field($key, $labels[$key] ?? $key, $page, $rows, $required);
+            $out[] = $this->field($key, $labels[$key] ?? $key, $page, $rows, $required, $defaults);
         }
 
         return $out;
@@ -88,6 +89,8 @@ class FlowFields
     {
         $values = [];
         foreach ($rows as $key => $s) if (!in_array($key, ChatbotFields::RESERVED, true)) $values[$key] = trim((string) $s->plainValue());
+        // Spec 437: the fields a default text names are needed too (the page uses that text).
+        foreach ($this->defaults($page, $rows) as $key => $d) if (($values[$key] ?? '') === '') $values[$key] = trim($d['value']);
         $values[ShopDetails::KEY] = ShopDetails::build($page, $values);
         $labels = array_column($columns, 'label', 'key');
 
@@ -116,10 +119,14 @@ class FlowFields
     /**
      * Ang isang field gaya ng ibinabalik sa Forbeast: ang dating anyo (key, label, type, value, editable, updated_at) at ang
      * mga bagong paglalarawan (group, kind, required, hint, max_length, read_only, pair, updated_by).
+     * Spec 437: `value` stays the page's own value (the PUT writes only what is sent, so a default is never copied into
+     * the page); `source` (own, default, empty), `default_value` and `default_since` say what the page uses.
      * @param array<string, PageSetting> $rows
+     * @param array<string, array{value: string, since: string, id: int}>|null $defaults defaults(), when read already
      */
-    public function field(string $key, string $label, string $page, array $rows, bool $required): array
+    public function field(string $key, string $label, string $page, array $rows, bool $required, ?array $defaults = null): array
     {
+        $defaults ??= $this->defaults($page, $rows);
         $at = fn (?PageSetting $s) => $s?->created_at?->toIso8601String();
         $by = fn (?PageSetting $s) => $s === null ? null : ((string) $s->source !== '' ? self::FORBEAST : self::LIKHA);
         if ($key === ShopDetails::KEY) {
@@ -140,7 +147,22 @@ class FlowFields
             'value' => $value, 'editable' => !$readOnly, 'updated_at' => $at($row),
             'group' => self::group($key), 'kind' => $kind, 'required' => $required, 'hint' => self::hint($key, $label), 'max_length' => self::maxLength($key),
             'read_only' => $readOnly, 'pair' => preg_match('/^seq_(?:img_)?(\d+)$/', $key, $m) ? (int) $m[1] : null, 'updated_by' => $by($row),
+            'source' => $readOnly ? null : PageDefaults::source($key, $value, $defaults), 'default_value' => $readOnly ? null : ($defaults[$key]['value'] ?? null),
+            'default_since' => $readOnly ? null : ($defaults[$key]['since'] ?? null),
         ];
+    }
+
+    /**
+     * Spec 437: the defaults of the page's type in use today (PageDefaults::usable), from rows(): the ones that fill an
+     * empty field and the ones behind a field with its own value (its placeholder once cleared).
+     * @param array<string, PageSetting> $rows
+     * @return array<string, array{value: string, since: string, id: int}>
+     */
+    public function defaults(string $page, array $rows): array
+    {
+        if (!PageDefaults::versions()) return [];
+
+        return PageDefaults::usable(PageDefaults::typeOf($page, array_map(fn (PageSetting $s) => (string) $s->plainValue(), $rows)));
     }
 
     public static function group(string $key): string

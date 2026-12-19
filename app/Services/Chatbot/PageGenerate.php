@@ -168,14 +168,17 @@ class PageGenerate
     public function run(string $page, array $form, ?array $only): array
     {
         $plan = $this->plan($page, $only);
-        $was = $this->screen->values($page)['values'];
+        // Spec 437: `was` is what the page uses now (its own value or the default of its type); the tick follows the
+        // page's own value only.
+        $read = $this->screen->valuesInUse($page);
+        $was = $read['values'];
         $fields = [];
         $labels = array_column($this->screen->typedFields($plan['type']), 'label', 'key');
-        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $plan) {
+        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $read, $labels, $plan) {
             $old = (string) ($was[$key] ?? '');
             // Amendment 421b-2: the company's own field that already has a value comes unticked; it is ticked by hand.
             $fields[] = ['key' => $key, 'label' => $labels[$key] ?? $key, 'group' => PageSettingsScreen::group($key), 'kind' => $kind,
-                'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !(isset($plan['own'][$key]) && trim($old) !== '')];
+                'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !(isset($plan['own'][$key]) && trim((string) ($read['own'][$key] ?? '')) !== '')];
         };
 
         // The product itself: the form's values, as typed.
@@ -244,7 +247,8 @@ class PageGenerate
     public function plan(string $page, ?array $only): array
     {
         $keys = array_column($this->screen->fields(), 'key');
-        $values = $this->screen->values($page)['values'];
+        // Spec 437: the values the page uses (an empty field reads the default of its type).
+        $values = $this->screen->valuesInUse($page)['values'];
         // Spec 424: the page's type decides its own fields (used for that type or both) and the words of every text.
         $type = PageType::of($page);
         $steps = 0;

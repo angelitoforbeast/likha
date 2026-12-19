@@ -361,5 +361,7 @@ return [
     // (usedFor none, usedForMap app_settings, anyAppointmentsPage page_settings and appointments); a new read fails it.
     'app/Services/ChatbotFields.php::usedFor' => 'no read: "appointments" is the page type word (a field used for Appointments pages), not the appointments table; reads only app settings: the company\'s own company.<co>.chatbot.columns_used_for and chatbot.columns',
     'app/Services/ChatbotFields.php::usedForMap' => 'no read: "appointments" is the page type word, not the appointments table; reads only app settings: the company\'s own company.<co>.chatbot.columns_used_for and chatbot.columns',
+    'app/Services/Chatbot/PageDefaults.php::rows' => 'shared: the server\'s reserved page _all, provider page_default only (the platform-wide default page content of spec 437, the same for every company, 437-9); no company page row is read',
+    'app/Services/Chatbot/PageDefaults.php::save' => 'shared: writes and retires rows of the server\'s reserved page _all, provider page_default only (platform admins, spec 437); no company page row is read or written',
     'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page or a booking, amendment 424-1); exists() checks, no row is read or shown',
 ];
