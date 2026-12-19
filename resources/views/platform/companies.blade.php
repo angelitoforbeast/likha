@@ -55,6 +55,7 @@
   @endphp
 
   <div class="p-wrap">
+    @include('platform._menu', ['current' => 'companies'])
     @if (session('success'))<div class="p-msg p-msg-ok">{{ session('success') }}</div>@endif
     @if ($errors->any())<div class="p-msg p-msg-err">@foreach ($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
 

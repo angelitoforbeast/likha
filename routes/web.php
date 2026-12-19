@@ -148,6 +148,14 @@ Route::middleware(['auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allow
         Route::post('/admins', 'addAdmin')->middleware('throttle:30,1')->name('admins.add');
         Route::post('/admins/{id}/remove', 'removeAdmin')->whereNumber('id')->middleware('throttle:30,1')->name('admins.remove');
     });
+// Spec 437: the default page content of each business type, the platform admins' (404 for everyone else). Site only.
+Route::middleware(['auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/page-defaults')->name('platform.page-defaults.')
+    ->controller(\App\Http\Controllers\PlatformPageDefaultsController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'save')->middleware('throttle:60,1')->name('save');
+        Route::post('/remove', 'remove')->middleware('throttle:60,1')->name('remove');
+        Route::get('/history', 'history')->name('history');
+    });
 Route::middleware(['auth', 'allowed_ip'])->group(function () {
     Route::get('/company/profile', [\App\Http\Controllers\CompanyProfileController::class, 'edit'])->name('company.profile');
     Route::post('/company/profile', [\App\Http\Controllers\CompanyProfileController::class, 'update'])->middleware('throttle:30,1')->name('company.profile.update');

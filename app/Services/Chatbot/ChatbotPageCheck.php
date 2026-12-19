@@ -136,15 +136,18 @@ class ChatbotPageCheck
         $known = array_keys($this->knownNames(self::byName($this->fields->columns()), $flowPrints));
         sort($known);
 
-        return ['pages' => $pages, 'flows' => $flows, 'answers' => $answers, 'answers_max' => $answersMax, 'known' => sha1(implode("\n", $known))];
+        // Spec 437: the defaults in use today ('' while none is set).
+        return ['pages' => $pages, 'flows' => $flows, 'answers' => $answers, 'answers_max' => $answersMax, 'known' => sha1(implode("\n", $known)), 'defaults' => PageDefaults::print()];
     }
 
     private function key(string $page, ?array $prints = null): string
     {
         $prints ??= $this->prints($page);
         $pk = $this->settings->pageKey($page);
+        // Spec 437: with defaults set, the key also changes with the defaults in use (none set: the key as before).
+        $defaults = (string) ($prints['defaults'] ?? '');
 
-        return 'chatbot:page-check:' . sha1(implode("\0", [$pk, $prints['pages'][$pk] ?? '', $prints['flows'][$pk] ?? '', $prints['answers'][$pk] ?? '', $prints['known']]));
+        return 'chatbot:page-check:' . sha1(implode("\0", [$pk, $prints['pages'][$pk] ?? '', $prints['flows'][$pk] ?? '', $prints['answers'][$pk] ?? '', $prints['known'], ...($defaults !== '' ? [$defaults] : [])]));
     }
 
     /**
@@ -267,9 +270,13 @@ class ChatbotPageCheck
         $byName = self::byName($columns);
         $labels = array_column($columns, 'label', 'key');
         $values = [];
+        $type = null;
         foreach ($this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->where('active', true)->orderBy('id')->get() as $s) {
             if (!in_array($s->key, ChatbotFields::RESERVED, true)) $values[$s->key] = trim((string) $s->plainValue());
+            elseif ($s->key === \App\Support\PageType::KEY) $type = (string) $s->plainValue();
         }
+        // Spec 437: an empty field that a default of the page's type fills is not missing (the page uses the default).
+        foreach (PageDefaults::forPage($page, $values + ($type !== null ? [\App\Support\PageType::KEY => $type] : [])) as $k => $d) $values[$k] = trim($d['value']);
         $values[ShopDetails::KEY] = ShopDetails::build($page, $values); // binubuo: ang kulang na bahagi ay X ng content check
 
         $used = self::usedKeys($flow, $columns, $values);

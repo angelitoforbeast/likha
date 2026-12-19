@@ -100,7 +100,8 @@ class ChatbotPage
 
     /**
      * $group: ang ad group ng customer (AdGroups); ang bawat value na itinakda nito ang pumapalit sa page value, kasama
-     * ang SHOP DETAILS na binubuo mula sa item, presyo at dami. null = ang page values.
+     * ang SHOP DETAILS na binubuo mula sa item, presyo at dami. null = ang page values. Spec 437: the page values include
+     * the defaults of its type for the fields it has no value for.
      * @return array<string, string> key at label => value
      */
     public function botfields(string $page, ?int $group = null): array
@@ -109,6 +110,9 @@ class ChatbotPage
         $out = [];
         $ids = [];
         $rows = $this->settings->allWithIds($page, ChatbotFields::PROVIDER);
+        // Spec 437: a field the page has no value for takes the default of its type in use today (PageDefaults), with
+        // the default's own row id as its version; an ad group's value still wins over both.
+        foreach (PageDefaults::forPage($page, array_map(fn (array $r) => $r['value'], $rows)) as $key => $d) $rows[$key] = ['value' => $d['value'], 'id' => $d['id']];
         $g = $group !== null ? ($this->groups()->groups($page)[$group] ?? null) : null;
         foreach ($g['values'] ?? [] as $key => $value) {
             if ($key !== 'flow_id') $rows[$key] = ['value' => $value, 'id' => $g['ids'][$key]];
