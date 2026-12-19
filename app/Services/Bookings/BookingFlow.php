@@ -47,6 +47,38 @@ class BookingFlow
         // Spec 424: the page's type decides (its own, else its company's).
         if (!\App\Support\PageType::appointments($page, $co)) throw new BookingError('not_found', 'Bookings are for Appointments pages.');
         if ($this->pageFlow($page) !== null) throw BookingError::invalid('This page already has a flow; the booking flow is not put in its place. Pick it on the page settings if you want it.');
+        $graph = $this->templateGraph($co, $page);
+        $base = self::flowName($page);
+        $name = $base;
+        for ($i = 2; ChatbotFlow::where('name', $name)->exists(); $i++) $name = $base . ' (' . $i . ')';
+
+        return DB::transaction(function () use ($name, $graph, $page, $userId) {
+            $flow = ChatbotFlow::create(['name' => $name, 'graph' => $graph, 'updated_by' => $userId]);
+            $flow->forceFill(['published_at' => now()] + (Schema::hasColumn('chatbot_flows', 'published_by') ? ['published_by' => $userId] : []))->save();
+            if (Schema::hasTable('chatbot_flow_versions')) {
+                DB::table('chatbot_flow_versions')->insert(['flow_id' => $flow->id, 'graph' => json_encode($graph), 'note' => self::CREATE_NOTE, 'published_by' => $userId, 'created_at' => now()]);
+            }
+            $this->chatbotPage->link($page, $flow, $userId);
+
+            return $flow->fresh();
+        });
+    }
+
+    /** The version note of a flow made by "Create booking flow", and of one refreshed from the template (spec 440). */
+    public const CREATE_NOTE = 'Booking flow (spec 412)';
+    public const REFRESH_NOTE = 'Booking flow refreshed from the template (spec 440)';
+    /** At most this many version rows are read to tell whether the owner edited the flow (the editor keeps 50). */
+    private const READ_VERSIONS = 60;
+
+    /** "Booking – <page>", the name "Create booking flow" gives (a taken name gets " (2)", " (3)" …). */
+    public static function flowName(string $page): string
+    {
+        return 'Booking – ' . mb_substr($page, 0, 80);
+    }
+
+    /** The template graph for the page as it is now (its services, staff and custom fields): cleaned and publishable. */
+    public function templateGraph(string $co, string $page): array
+    {
         $services = $this->setup->services($co, $page, true);
         $staff = array_map(fn ($s) => $s->label(), $this->setup->staff($co, $page, true));
         try {
@@ -55,20 +87,66 @@ class BookingFlow
         } catch (\InvalidArgumentException $e) {
             throw BookingError::invalid('The booking flow could not be made: ' . mb_substr($e->getMessage(), 0, 200));
         }
-        $base = 'Booking – ' . mb_substr($page, 0, 80);
-        $name = $base;
-        for ($i = 2; ChatbotFlow::where('name', $name)->exists(); $i++) $name = $base . ' (' . $i . ')';
 
-        return DB::transaction(function () use ($name, $graph, $page, $userId) {
-            $flow = ChatbotFlow::create(['name' => $name, 'graph' => $graph, 'updated_by' => $userId]);
-            $flow->forceFill(['published_at' => now()] + (Schema::hasColumn('chatbot_flows', 'published_by') ? ['published_by' => $userId] : []))->save();
-            if (Schema::hasTable('chatbot_flow_versions')) {
-                DB::table('chatbot_flow_versions')->insert(['flow_id' => $flow->id, 'graph' => json_encode($graph), 'note' => 'Booking flow (spec 412)', 'published_by' => $userId, 'created_at' => now()]);
-            }
-            $this->chatbotPage->link($page, $flow, $userId);
+        return $graph;
+    }
+
+    /**
+     * Spec 440: what `bookings:refresh-flow` would do to the page's linked flow. Refused (BookingError) unless the flow is
+     * still a booking-template flow (named "Booking – <page>", its booking steps there) that the owner has not edited
+     * since it was made: its version rows are only the template's (the first one "Create booking flow"'s, then refreshes),
+     * its live graph is the last of them and it has no unpublished draft.
+     * @return array{flow: ChatbotFlow, old: array, new: array, same: bool}
+     */
+    public function refreshPlan(string $co, string $page): array
+    {
+        if (!\App\Support\PageType::appointments($page, $co)) throw new BookingError('not_found', 'Bookings are for Appointments pages.');
+        $flow = $this->pageFlow($page);
+        if ($flow === null) throw new BookingError('not_found', 'The page "' . $page . '" has no flow.');
+        if ($why = $this->notTemplate($flow, $page)) throw BookingError::invalid($why);
+        $new = $this->templateGraph($co, $page);
+
+        return ['flow' => $flow, 'old' => (array) $flow->graph, 'new' => $new, 'same' => $new === $flow->graph];
+    }
+
+    /** Spec 440: publish the template graph over the page's linked flow (same flow, same link, a new version row). */
+    public function refresh(string $co, string $page): ChatbotFlow
+    {
+        return DB::transaction(function () use ($co, $page) {
+            $plan = $this->refreshPlan($co, $page);
+            $flow = ChatbotFlow::lockForUpdate()->findOrFail($plan['flow']->id);
+            if ($why = $this->notTemplate($flow, $page)) throw BookingError::invalid($why);
+            if ($plan['same']) return $flow;
+            $graph = $plan['new'];
+            // As the editor's Publish writes it: the live graph, no draft, a new draft version (an open editor reloads).
+            ChatbotFlow::whereKey($flow->id)->update(['graph' => json_encode($graph), 'draft_graph' => null, 'published_at' => now(), 'draft_version' => DB::raw('draft_version + 1'), 'updated_at' => now()]
+                + (Schema::hasColumn('chatbot_flows', 'published_by') ? ['published_by' => null] : []));
+            DB::table('chatbot_flow_versions')->insert(['flow_id' => $flow->id, 'graph' => json_encode($graph), 'note' => self::REFRESH_NOTE, 'published_by' => null, 'created_at' => now()]);
+            \App\Services\Chatbot\BotConfigCache::forgetFlow((int) $flow->id);
+            DB::afterCommit(fn () => \App\Services\Chatbot\ChatbotTags::forgetFlowVersion((int) $flow->id, $graph));
 
             return $flow->fresh();
         });
+    }
+
+    /** Why the flow is not one to refresh from the template, or null. */
+    private function notTemplate(ChatbotFlow $flow, string $page): ?string
+    {
+        $label = 'Flow #' . $flow->id . ' "' . $flow->name . '"';
+        $types = array_column((array) ($flow->graph['nodes'] ?? []), 'type');
+        $named = preg_match('/^' . preg_quote(self::flowName($page), '/') . '( \(\d+\))?$/u', (string) $flow->name) === 1;
+        if (!$named || !in_array('booking_open_times', $types, true) || !in_array('booking_book', $types, true)) {
+            return $label . ' is not a booking flow made by "Create booking flow" (its name or its booking steps changed). Nothing was written.';
+        }
+        $edited = $label . ' was edited since it was made (%s). Nothing was written; change it in the flow editor.';
+        if (!Schema::hasTable('chatbot_flow_versions')) return sprintf($edited, 'its versions can\'t be read');
+        $rows = DB::table('chatbot_flow_versions')->where('flow_id', $flow->id)->orderBy('id')->limit(self::READ_VERSIONS)->get(['note', 'graph']);
+        if ($rows->isEmpty() || $rows->first()->note !== self::CREATE_NOTE) return sprintf($edited, 'its first version is not the one "Create booking flow" made');
+        if ($rows->contains(fn ($r) => !in_array($r->note, [self::CREATE_NOTE, self::REFRESH_NOTE], true))) return sprintf($edited, 'it was published from the flow editor');
+        if ($flow->draft_graph !== null && $flow->draft_graph !== $flow->graph) return sprintf($edited, 'it has unpublished changes');
+        if (json_decode((string) $rows->last()->graph, true) !== $flow->graph) return sprintf($edited, 'its live graph is not the one the template made');
+
+        return null;
     }
 
     /**
@@ -113,8 +191,11 @@ class BookingFlow
         $wire = function (string $from, string $port, string $to) use (&$edges) {
             $edges[] = ['from' => $from, 'port' => $port, 'to' => $to];
         };
-        $ai = fn (string $system, string $saveTo, int $tokens = 60) => ['model' => 'gpt-4o-mini', 'system' => $system, 'user' => '{{last_input}}',
-            'history' => 10, 'max_tokens' => $tokens, 'save_to' => $saveTo, 'send' => false];
+        // Spec 440: an AI step that reads a value gets no chat history (the reply is {{last_input}}, the lists are in its
+        // prompt), else it answers like the chatbot from the old conversation; the steps that write to the customer keep it.
+        $ai = fn (string $system, string $saveTo, int $tokens = 60, int $history = 0) => ['model' => 'gpt-4o-mini', 'system' => $system, 'user' => '{{last_input}}',
+            'history' => $history, 'max_tokens' => $tokens, 'save_to' => $saveTo, 'send' => false];
+        $language = 'Answer in Taglish unless the customer writes in another language; then answer in their language.';
         $ask = fn (string $text, string $saveTo) => ['items' => [['type' => 'text', 'value' => $text]], 'wait' => true, 'save_to' => $saveTo];
         $say = fn (string $text) => ['items' => [['type' => 'text', 'value' => $text]], 'wait' => false];
         // The booking steps with their defaults (every input and output named; BookingSteps::clean fills the rest).
@@ -123,17 +204,17 @@ class BookingFlow
         $staffList = $staff ? implode(', ', $staff) : '(none)';
 
         $start = $add('start', []);
-        $date = $add('ai', $ai("Today is {{current_date}} (Manila). Read the date the customer asks for an appointment and answer with that date only, as YYYY-MM-DD. If they give no date, answer with today's date.", 'booking_date'));
+        $date = $add('ai', $ai("Today is {{current_date}} (Manila). Read the date the customer asks for an appointment. If they give no date, answer with today's date. Answer with the date only, as YYYY-MM-DD, nothing else.", 'booking_date'));
         $wire($start, 'next', $date);
-        $service = $add('ai', $ai('The services are: ' . $serviceList . '. Answer with the one service the customer wants, written exactly as in the list. If it is not clear, answer with the first service.', 'booking_service'));
+        $service = $add('ai', $ai('The services are: ' . $serviceList . '. Answer with the one service the customer wants, written exactly as in the list. If it is not clear, answer with the first service. Answer with the service only, nothing else.', 'booking_service'));
         $wire($date, 'success', $service);
-        $who = $add('ai', $ai('The staff are: ' . $staffList . '. If the customer asks for one of them, answer with that name exactly as written in the list. Otherwise answer with: any', 'booking_staff'));
+        $who = $add('ai', $ai('The staff are: ' . $staffList . '. If the customer asks for one of them, answer with that name exactly as written in the list. Otherwise answer with: any. Answer with the name only (or any), nothing else.', 'booking_staff'));
         $wire($service, 'success', $who);
-        $phone = $add('send', $ask('May we have your mobile number, in case we need to reach you about your appointment?', 'customer_phone'));
+        $phone = $add('send', $ask('Pakibigay po ng mobile number ninyo para ma-contact namin kayo tungkol sa appointment.', 'customer_phone'));
         $wire($who, 'success', $phone);
         $pending = [[$phone, 'reply']]; // the ports the next step is wired from
         foreach ($fields as $f) {
-            $q = $add('send', $ask('Please tell us your ' . mb_strtolower($f['label']) . '.', 'booking_' . $f['key']));
+            $q = $add('send', $ask('Pakisagot po: ' . $f['label'], 'booking_' . $f['key']));
             $for = array_slice(array_values(array_unique($f['services'])), 0, FlowGraph::MAX_ROWS);
             if (count($for) < count($services)) {
                 // Asked only when the service has the field; the others go on past it.
@@ -148,28 +229,29 @@ class BookingFlow
         }
         $find = $add('booking_open_times', $open());
         foreach ($pending as [$from, $port]) $wire($from, $port, $find);
-        $noTimes = $add('send', $say('Sorry, there are no open times for {{booking_service}} on {{booking_day}}. Which other date works for you?'), -200);
+        $noTimes = $add('send', $say('Pasensya na po, walang bakanteng oras para sa {{booking_service}} sa {{booking_day}}. Pumili po ng ibang araw.'), -200);
         $wire($find, 'none', $noTimes);
-        $offer = $add('ai', $ai('You book appointments for this page. Tell the customer, in their language, the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which time they want. Keep it short.', 'booking_answer', 200));
+        $offer = $add('ai', $ai('You book appointments for this page. Tell the customer the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which time they want. Keep it short. ' . $language, 'booking_answer', 200, 10));
         $wire($find, 'open', $offer);
         $offerSend = $add('send', $ask('{{booking_answer}}', 'booking_reply'));
         $wire($offer, 'success', $offerSend);
-        $pick = $add('ai', $ai('The open times are: {{booking_times}}. Answer with the one time the customer picked, exactly as written in the list (e.g. 9:00 AM). If they did not pick one, answer with {{booking_first}}.', 'booking_time'));
+        // The pick of the offer and of the retry message (both replies come here).
+        $pick = $add('ai', $ai('The open times are: {{booking_times}}. Answer with the one time the customer picked, exactly as written in the list. If they did not pick one, answer with {{booking_first}}. Answer with the time only, like 9:00 AM, nothing else.', 'booking_time'));
         $wire($offerSend, 'reply', $pick);
         $book = BookingSteps::clean('booking_book', ['fields' => array_map(fn ($f) => ['key' => $f['key'], 'value' => '{{booking_' . $f['key'] . '}}'], $fields)]);
         $booked = $add('booking_book', $book);
         $wire($pick, 'success', $booked);
-        $done = $add('send', $say("You're booked: {{booking_service}} on {{booking_day}} at {{booking_time}} (Manila time). We'll send you a reminder before your appointment."));
+        $done = $add('send', $say('Booked na po kayo: {{booking_service}} sa {{booking_day}}, {{booking_time}} (oras sa Manila). Magpapadala po kami ng paalala bago ang appointment ninyo.'));
         $wire($booked, 'booked', $done);
         $again = $add('booking_open_times', $open(), 260);
         $wire($booked, 'taken', $again);
-        $retry = $add('ai', $ai('The time the customer picked could not be booked. Say so briefly, in their language, and offer these open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which one they want.', 'booking_answer', 200), 260);
+        $retry = $add('ai', $ai('The time the customer picked could not be booked. Say so briefly, and offer these open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which one they want. ' . $language, 'booking_answer', 200, 10), 260);
         $wire($again, 'open', $retry);
         $wire($again, 'none', $noTimes);
         $retrySend = $add('send', $ask('{{booking_answer}}', 'booking_reply'), 260);
         $wire($retry, 'success', $retrySend);
         $wire($retrySend, 'reply', $pick);
-        $sorry = $add('send', $say("Sorry, I couldn't book that: {{booking_error}} Please send the details again, or try again in a few minutes."), 260);
+        $sorry = $add('send', $say('Pasensya na po, hindi po namin na-book: {{booking_error}} Pakisend po ulit ang detalye, o subukan po ulit after a few minutes.'), 260);
         foreach ([[$find, 'failed'], [$again, 'failed'], [$booked, 'failed']] as [$from, $port]) $wire($from, $port, $sorry);
 
         return ['nodes' => $nodes, 'edges' => $edges];

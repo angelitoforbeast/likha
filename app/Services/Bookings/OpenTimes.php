@@ -137,10 +137,18 @@ class OpenTimes
     /**
      * A date as the AI or a person gives it ("2026-12-18", "Dec 18", "December 18, 2026", "tomorrow"), at the start of the
      * day in Manila; a date with no year that already passed this year is next year's. null when it is not a date.
+     * Spec 440: a reply with words around one YYYY-MM-DD date ("Petsa: 2026-12-18 po") is that date; two different ones
+     * are null (never a pick between two). A plain date or date-time is read as before.
      */
     public static function day(mixed $text, ?CarbonInterface $now = null): ?CarbonImmutable
     {
         $text = is_scalar($text) ? trim((string) $text) : '';
+        if ($text !== '' && mb_strlen($text) <= 500 && !preg_match('/^\d{4}-\d{2}-\d{2}([ T][\d:.+\-Z]*)?$/', $text)) {
+            preg_match_all('/(?<!\d)((?:19|20)\d{2}-\d{2}-\d{2})(?!\d)/', $text, $iso);
+            $dates = array_values(array_unique($iso[1]));
+            if (count($dates) > 1) return null;
+            if (count($dates) === 1) $text = $dates[0];
+        }
         if ($text === '' || mb_strlen($text) > 60) return null;
         $now = CarbonImmutable::instance($now ?? now())->setTimezone(self::TZ);
         try {
@@ -154,15 +162,31 @@ class OpenTimes
         return $d;
     }
 
-    /** A time on $day ("9:00 AM", "9am", "13:30", "1:30 pm"), or null. */
+    /**
+     * A time on $day ("9:00 AM", "9am", "13:30", "1:30 pm"), or null. Spec 440: a reply with words around the time ("9:00 AM
+     * po", "Oras: 9:00 AM") is that time when it holds exactly one time (with a colon or am/pm); none, or two different
+     * times, is null: never a pick between two.
+     */
     public static function time(CarbonImmutable $day, mixed $text): ?CarbonImmutable
     {
         $text = is_scalar($text) ? strtolower(trim((string) $text)) : '';
         $text = (string) preg_replace('/\s+/', ' ', str_replace('.', '', $text));
-        if (!preg_match('/^(\d{1,2})(?::(\d{2}))? ?(am|pm)?$/', $text, $m)) return null;
-        $h = (int) $m[1];
-        $min = isset($m[2]) && $m[2] !== '' ? (int) $m[2] : 0;
-        $ap = $m[3] ?? '';
+        if (preg_match('/^(\d{1,2})(?::(\d{2}))? ?(am|pm)?$/', $text, $m)) return self::hm($day, (int) $m[1], $m[2] ?? '', $m[3] ?? '');
+        if (mb_strlen($text) > 500) return null;
+        preg_match_all('/(?<![\d:])(\d{1,2})(?::(\d{2}))? ?(am|pm)\b|(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/', $text, $all, PREG_SET_ORDER);
+        $found = [];
+        foreach ($all as $m) {
+            $t = ($m[3] ?? '') !== '' ? self::hm($day, (int) $m[1], $m[2], $m[3]) : self::hm($day, (int) $m[4], $m[5], '');
+            if ($t === null) return null; // a time that is not a time ("25:00"): not read around it
+            $found[$t->format('H:i')] = $t;
+        }
+
+        return count($found) === 1 ? reset($found) : null;
+    }
+
+    private static function hm(CarbonImmutable $day, int $h, string $minutes, string $ap): ?CarbonImmutable
+    {
+        $min = $minutes !== '' ? (int) $minutes : 0;
         if ($min > 59) return null;
         if ($ap !== '') {
             if ($h < 1 || $h > 12) return null;
