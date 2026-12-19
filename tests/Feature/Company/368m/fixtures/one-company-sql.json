@@ -736,7 +736,7 @@
                     ]
                 ],
                 [
-                    "insert into \"cpp_snapshots\" (\"snapshot_date\", \"snapshot_bucket\", \"page_name\", \"snapshot_at\", \"page_key\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"saved_by_user_id\", \"saved_by_user_email\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "insert into \"cpp_snapshots\" (\"snapshot_date\", \"snapshot_bucket\", \"page_name\", \"snapshot_at\", \"page_key\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"saved_by_user_id\", \"saved_by_user_email\", \"updated_at\", \"cods\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [
                         "2026-12-01",
                         "10AM",
@@ -754,6 +754,7 @@
                         1,
                         "one.m.n@example.test",
                         "2026-12-01 12:00:00",
+                        "100",
                         "2026-12-01 12:00:00"
                     ]
                 ],
@@ -766,7 +767,7 @@
                     ]
                 ],
                 [
-                    "update \"cpp_snapshots\" set \"snapshot_at\" = ?, \"page_key\" = ?, \"item_names\" = ?, \"amount_spent\" = ?, \"orders\" = ?, \"proceed_orders\" = ?, \"cpp\" = ?, \"cpi\" = ?, \"cpm\" = ?, \"tcpr_pct\" = ?, \"saved_by_user_id\" = ?, \"saved_by_user_email\" = ?, \"updated_at\" = ? where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?)",
+                    "update \"cpp_snapshots\" set \"snapshot_at\" = ?, \"page_key\" = ?, \"item_names\" = ?, \"amount_spent\" = ?, \"orders\" = ?, \"proceed_orders\" = ?, \"cpp\" = ?, \"cpi\" = ?, \"cpm\" = ?, \"tcpr_pct\" = ?, \"saved_by_user_id\" = ?, \"saved_by_user_email\" = ?, \"updated_at\" = ?, \"cods\" = ? where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?)",
                     [
                         "2026-12-01 12:00:00",
                         "tele1",
@@ -781,6 +782,7 @@
                         1,
                         "one.m.n@example.test",
                         "2026-12-01 12:00:00",
+                        "100",
                         "2026-12-01",
                         "10AM",
                         "TELE 1"
@@ -834,7 +836,7 @@
         "cpp_detail": {
             "sql": [
                 [
-                    "select \"page_name\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"snapshot_at\", \"saved_by_user_email\" from \"cpp_snapshots\" where \"snapshot_date\" = ? and \"snapshot_bucket\" = ? order by \"page_name\" asc",
+                    "select \"page_name\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"snapshot_at\", \"saved_by_user_email\", \"cods\" from \"cpp_snapshots\" where \"snapshot_date\" = ? and \"snapshot_bucket\" = ? order by \"page_name\" asc",
                     [
                         "2026-12-01",
                         "10AM"
@@ -2185,7 +2187,7 @@
                     ]
                 ],
                 [
-                    "insert into \"cpp_snapshots\" (\"snapshot_date\", \"snapshot_bucket\", \"page_name\", \"snapshot_at\", \"page_key\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"saved_by_user_id\", \"saved_by_user_email\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "insert into \"cpp_snapshots\" (\"snapshot_date\", \"snapshot_bucket\", \"page_name\", \"snapshot_at\", \"page_key\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"saved_by_user_id\", \"saved_by_user_email\", \"updated_at\", \"cods\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [
                         "2026-12-01",
                         "10AM",
@@ -2203,6 +2205,7 @@
                         2,
                         "one.m.r@example.test",
                         "2026-12-01 12:00:00",
+                        "100",
                         "2026-12-01 12:00:00"
                     ]
                 ],
@@ -2215,7 +2218,7 @@
                     ]
                 ],
                 [
-                    "update \"cpp_snapshots\" set \"snapshot_at\" = ?, \"page_key\" = ?, \"item_names\" = ?, \"amount_spent\" = ?, \"orders\" = ?, \"proceed_orders\" = ?, \"cpp\" = ?, \"cpi\" = ?, \"cpm\" = ?, \"tcpr_pct\" = ?, \"saved_by_user_id\" = ?, \"saved_by_user_email\" = ?, \"updated_at\" = ? where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?)",
+                    "update \"cpp_snapshots\" set \"snapshot_at\" = ?, \"page_key\" = ?, \"item_names\" = ?, \"amount_spent\" = ?, \"orders\" = ?, \"proceed_orders\" = ?, \"cpp\" = ?, \"cpi\" = ?, \"cpm\" = ?, \"tcpr_pct\" = ?, \"saved_by_user_id\" = ?, \"saved_by_user_email\" = ?, \"updated_at\" = ?, \"cods\" = ? where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?)",
                     [
                         "2026-12-01 12:00:00",
                         "tele1",
@@ -2230,6 +2233,7 @@
                         2,
                         "one.m.r@example.test",
                         "2026-12-01 12:00:00",
+                        "100",
                         "2026-12-01",
                         "10AM",
                         "TELE 1"
@@ -2283,7 +2287,7 @@
         "cpp_detail": {
             "sql": [
                 [
-                    "select \"page_name\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"snapshot_at\", \"saved_by_user_email\" from \"cpp_snapshots\" where \"snapshot_date\" = ? and \"snapshot_bucket\" = ? order by \"page_name\" asc",
+                    "select \"page_name\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"snapshot_at\", \"saved_by_user_email\", \"cods\" from \"cpp_snapshots\" where \"snapshot_date\" = ? and \"snapshot_bucket\" = ? order by \"page_name\" asc",
                     [
                         "2026-12-01",
                         "10AM"
