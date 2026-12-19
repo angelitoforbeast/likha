@@ -39,8 +39,14 @@ final class BookingLoopGraph
 
         // 1. The start, and the start of every later turn (the wait's reply comes back here).
         $node('n1', 'start', 0, 0, []);
-        $node('n2', 'set', 260, 0, ['ops' => [$clear('booking_result'), $clear('booking_error')]]);
+        // Fix 2026-12-20 (4): the saved day is copied first, so a date step that answers NONE does not lose it (see n34).
+        $node('n2', 'set', 260, 0, ['ops' => [$clear('booking_result'), $clear('booking_error'), $set('booking_date_kept', '{{booking_date}}')]]);
         $wire('n1', 'next', 'n2');
+        // Fix 2026-12-20 (4): a custom-field question is pending (booking_field, set by "Booking: custom fields" when it asks
+        // and emptied on every other result): the message is its answer. It goes straight to the custom fields step, then
+        // to the booking with the saved service, day and time; no decide step, no value step.
+        $node('n33', 'condition', 260, -260, ['rows' => [['variable' => 'booking_field', 'rule' => 'is_not_empty', 'value' => '']]]);
+        $wire('n2', 'next', 'n33');
 
         // 2. AI 1 "Booking decide": one word. Fix 2026-12-20 (2): no chat history; with 10 lines of history it went on with
         // its own earlier "Wala pong bakanteng oras..." replies instead of answering a step word. The saved values and the last
@@ -58,7 +64,7 @@ final class BookingLoopGraph
             'SAGOT - anything else: a greeting, a question about the services, prices or the place, thanks, or a booking with the service or the day still missing.',
             'Answer with the word only, nothing else.',
         ]), 'booking_intent', 0, 10, false, "Customer's last message: {{last_input}}\nAnswer with one word only: BOOK_NA, TINGNAN_ORAS, PALIT_ORAS, CANCEL or SAGOT."));
-        $wire('n2', 'next', 'n3');
+        $wire('n33', 'no', 'n3');
 
         // 3. The condition on booking_intent only.
         $node('n4', 'condition', 780, 0, ['rows' => [
@@ -68,7 +74,7 @@ final class BookingLoopGraph
             ['variable' => 'booking_intent', 'rule' => 'contains', 'value' => 'CANCEL'],
         ]]);
         $wire('n3', 'success', 'n4');
-        // SAGOT (no match): no action; only the pending custom-field question is dropped.
+        // SAGOT (no match): no action; booking_field is emptied (with n33 nothing is pending here).
         $node('n5', 'set', 1040, -520, ['ops' => [$clear('booking_field')]]);
         $wire('n4', 'no', 'n5');
 
@@ -92,10 +98,20 @@ final class BookingLoopGraph
             'Answer with the day only, nothing else.',
         ]), 'booking_date', 0, 20));
         foreach (['row_1', 'row_2', 'row_3'] as $row) $wire('n4', $row, 'n6');
-        $node('n7', 'ai', 1300, 0, $ai('The services of this page are: {{page_services}}. If the customer\'s last message names one of them, answer with it exactly as written in the list. '
-            . 'If it names none, answer with the saved service when it is in the list: {{booking_service}}. If the list has only one service, answer with it. Otherwise answer NONE. '
+        // Fix 2026-12-20 (4): NONE (or nothing) from the date step keeps the day saved before it ("10:30 AM po" lost Dec 22).
+        $node('n34', 'condition', 1040, 260, ['rows' => [['variable' => 'booking_date', 'rule' => 'contains', 'value' => 'NONE'], ['variable' => 'booking_date', 'rule' => 'is_empty', 'value' => '']]]);
+        $wire('n6', 'success', 'n34');
+        $node('n35', 'set', 1300, 260, ['ops' => [$set('booking_date', '{{booking_date_kept}}')]]);
+        foreach (['row_1', 'row_2'] as $row) $wire('n34', $row, 'n35');
+        // Fix 2026-12-20 (4): the saved service is kept unless the customer clearly names another listed service; a symptom
+        // ("masakit po ang ngipin") is no service.
+        $node('n7', 'ai', 1300, 0, $ai('The services of this page are: {{page_services}}. The saved service: [{{booking_service}}]. '
+            . 'If the customer\'s last message clearly names another service of the list by its name, answer with that service exactly as written in the list. '
+            . 'A symptom, a problem or a concern (like "masakit po ang ngipin ko") is not a service: answer with the saved service. '
+            . 'If it names no service, answer with the saved service when it is in the list. If there is no saved service and the list has only one service, answer with it. Otherwise answer NONE. '
             . 'Answer with the service only, nothing else.', 'booking_service', 0, 30));
-        $wire('n6', 'success', 'n7');
+        $wire('n34', 'no', 'n7');
+        $wire('n35', 'next', 'n7');
         $node('n8', 'ai', 1560, 0, $ai('The staff of this page are: {{page_staff}}. If the customer\'s last message asks for one of them, answer with that name exactly as written in the list. '
             . 'If it names none, answer with the saved staff member when it is in the list: {{booking_staff}}. Otherwise answer with: any. '
             . 'Answer with the name only (or any), nothing else.', 'booking_staff', 0, 30));
@@ -123,6 +139,7 @@ final class BookingLoopGraph
         // BOOK_NA: the service's custom fields (asked one per turn), then the booking.
         $node('n11', 'booking_fields', 2340, -360, BookingSteps::clean('booking_fields', []));
         $wire('n10', 'row_1', 'n11');
+        $wire('n33', 'row_1', 'n11');
         $node('n12', 'booking_book', 2600, -360, BookingSteps::clean('booking_book', ['inputs' => ['answers' => '{{booking_answers}}']]));
         $wire('n11', 'done', 'n12');
         // TINGNAN_ORAS: the open times of the day.
@@ -139,7 +156,7 @@ final class BookingLoopGraph
         $wire('n10', 'row_3', 'n16');
 
         // Every outcome into booking_result (what AI 2 reads).
-        // ASK_FIELD keeps booking_field: the next message is the answer to that question.
+        // ASK_FIELD keeps booking_field: the next message is the answer to that question (n33 sends it straight to n11).
         $node('n17', 'set', 3120, -720, ['ops' => [$set('booking_result', 'ASK_FIELD: {{booking_field_question}}')]]);
         $wire('n11', 'ask', 'n17');
         // The times offered (OPEN, TAKEN with times) are kept in booking_offer for the time step; cleared like the time.
@@ -185,10 +202,11 @@ final class BookingLoopGraph
             '- RESCHEDULED or CANCELLED: say what changed.',
             '- RESCHEDULE_TAKEN: say that time is not open and ask for another time.',
             '- NOT_FOUND: say you found no upcoming booking of theirs on this page.',
-            '- ASK_FIELD: ask exactly that question.',
+            '- ASK_FIELD: ask only that question, nothing else; never ask for the service, the day or the time in the same reply.',
             '- FAILED: ask only for what is missing or wrong (the service, the day or the time) in simple words; do not copy the error text.',
             '- When the result is empty: never say a day has no open time and never name a date or a day that is not in the result; ask for what is missing or answer their question.',
             '- Nothing this turn: answer their message; when they want to book and the service, the day or the time is missing, ask only for what is missing.',
+            '- Never ask for the service when a service is saved above.',
             '- Never ask for a mobile number or a phone number.',
         ]), 'booking_answer', 0, 300, true));
         foreach (['n17', 'n18', 'n19', 'n20', 'n21', 'n22', 'n23', 'n24', 'n25', 'n26', 'n27', 'n5'] as $from) $wire($from, 'next', 'n28');
