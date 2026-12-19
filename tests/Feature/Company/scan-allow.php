@@ -376,6 +376,8 @@ return [
     'app/Services/Bookings/Bookings.php::lockRow@Appointment' => 'SAFE-ROW: locks by the id of a booking read with Company::scopeHost (Bookings::appointment); no other row',
     'app/Services/Bookings/Bookings.php::snapshot@BookingService' => 'SAFE-ROW: the name of the service of a booking read with Company::scopeHost (history text only)',
     'app/Services/Bookings/Bookings.php::snapshot@BookingStaff' => 'SAFE-ROW: the label of the staff member of a booking read with Company::scopeHost (history text only)',
+    // Spec 446: the desk views. The List view's filter lists are constants; its rows are read with Company::scopeHost.
+    'app/Services/Bookings/BookingDeskViews.php::list@Appointment' => 'NO-READ: Appointment::STATUSES / SOURCES (the allowed filter values and their labels) only; the rows are read with Company::scopeHost on their own statement',
     'app/Services/Bookings/OpenTimes.php::busy@Appointment' => 'NO-READ: Appointment::BLOCK (a source value); the busy rows are read with Company::scopeHost on the same query',
     'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page or a booking, amendment 424-1); exists() checks, no row is read or shown',
 ];

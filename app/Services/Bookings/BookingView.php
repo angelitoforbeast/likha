@@ -36,11 +36,18 @@ class BookingView
             ->when($serviceId !== null, fn ($w) => $w->where('service_id', $serviceId))->orderBy('starts_at')->orderBy('id')->limit(5000);
         Company::scopeHost($q, 'host_scope', $co);
         $days = [];
+        $firsts = [];
         // Spec 445: a flagged record (no name, a bad date or time) is not on the calendar.
         foreach (app(CalendarFields::class)->cardable($page, $q->get(['id', 'service_id', 'starts_at', 'clash', 'status', 'customer_name'])) as $a) {
             $d = $a->starts_at->format('Y-m-d');
             $days[$d] ??= ['date' => $d, 'count' => 0, 'chips' => [], 'more' => 0, 'clashes' => 0];
             $days[$d]['count']++;
+            // Spec 446: the day's first entry (time order) for the month cell; "+N more" is the rest.
+            if (!isset($firsts[$d])) {
+                $s = $byId[$a->service_id] ?? null;
+                $firsts[$d] = ['date' => $d, 'id' => (int) $a->id, 'time' => OpenTimes::label(CarbonImmutable::parse($a->starts_at->format('Y-m-d H:i:s'), self::TZ)),
+                    'name' => (string) $a->customer_name, 'service' => $s ? (string) $s->name : 'Service', 'color' => $s ? (string) $s->color : 'slate'];
+            }
             if ($a->clash && $a->active()) $days[$d]['clashes']++;
             if (count($days[$d]['chips']) < self::CHIPS) {
                 $s = $byId[$a->service_id] ?? null;
@@ -61,7 +68,32 @@ class BookingView
                 $this->setup->staff($co, $page)),
             'clashes' => $this->clashCount($co, $page),
             'colors' => BookingSetup::COLORS, 'timezone' => 'All times in Manila (GMT+8)',
+            // Spec 446 (new keys only; `days` keeps its shape for the bot): each day's first entry with its count and the
+            // rest ("+N more"), under the service filter; the blocked times of each day, whatever the filter.
+            'firsts' => array_values(array_map(fn ($f) => $f + ['count' => $days[$f['date']]['count'], 'more' => $days[$f['date']]['count'] - 1], $firsts)),
+            'blocks' => $this->monthBlocks($co, $page, $from, $to),
         ];
+    }
+
+    /**
+     * Spec 446: the blocked times of a page's month, per day: {date, count, reasons (up to three)}. A whole-day or longer
+     * block shows on the day it starts.
+     */
+    private function monthBlocks(string $co, string $page, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $q = Appointment::query()->where('page_key', Company::pageKey($page))->where('source', Appointment::BLOCK)->where('status', 'blocked')
+            ->where('starts_at', '>=', $from->format('Y-m-d H:i:s'))->where('starts_at', '<', $to->format('Y-m-d H:i:s'))->orderBy('starts_at')->orderBy('id')->limit(2000);
+        Company::scopeHost($q, 'host_scope', $co);
+        $out = [];
+        foreach ($q->get(['id', 'starts_at', 'notes']) as $b) {
+            $d = $b->starts_at->format('Y-m-d');
+            $out[$d] ??= ['date' => $d, 'count' => 0, 'reasons' => []];
+            $out[$d]['count']++;
+            $why = trim((string) ($b->notes ?? ''));
+            if ($why !== '' && count($out[$d]['reasons']) < 3 && !in_array($why, $out[$d]['reasons'], true)) $out[$d]['reasons'][] = $why;
+        }
+
+        return array_values($out);
     }
 
     /** One day of a page: a card per booking (spec 444: and per blocked time; an unblocked one is gone), in time order. */
