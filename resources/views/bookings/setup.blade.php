@@ -283,16 +283,38 @@
       };
       const text = el('textarea'); text.rows = 3; text.maxLength = 600; text.value = s.reminder_text;
       body.append(lbl('Bookings', f.enabled), lbl('New Messenger bookings', f.auto_confirm), lbl('Slot step', f.slot_step, 'Open times start every this many minutes.'),
-        lbl('Book ahead (days)', f.horizon_days), lbl('Minimum notice', f.min_notice_min), lbl('Reminder', f.reminder_lead_min, 'Sent once in Messenger.'));
+        lbl('Book ahead (days)', f.horizon_days), lbl('Minimum notice', f.min_notice_min), lbl('Reminder', f.reminder_lead_min, 'Sent once in Messenger. The default; each booking can pick its own on its card.'));
       const t = lbl('Reminder text', text, 'Can use ' + st.data.placeholders.map((p) => '{' + p + '}').join(', ') + '.'); t.style.gridColumn = '1 / -1';
       body.append(t);
-      st.settingsInputs = { ...f, reminder_text: text };
+      st.settingsInputs = { ...f, reminder_text: text, ...drawReplies(body, s, lbl) };
+    }
+
+    /**
+     * Spec 447: Messenger replies: the question after the reminder (Confirm / Reschedule / Cancel) and the answers to the
+     * customer's reply. Taglish with po; {options} = the open times offered (up to two other days within 21 days, same staff).
+     */
+    function drawReplies(body, s, lbl) {
+      const head = el('div', 'bks-replies-head');
+      head.append(el('h4', null, 'Messenger replies'), el('p', 'bk-hint', 'The reminder asks the customer to confirm. A Confirm keeps the slot; a Reschedule offers up to two other days within 21 days with the same staff member, and the old time stays held until a new one is saved; a Cancel frees the time. Each booking can pick its own reminder time on its card.'));
+      head.style.gridColumn = '1 / -1';
+      body.append(head);
+      const out = {};
+      Object.entries(st.data.reply_labels || {}).forEach(([k, label]) => {
+        const area = el('textarea'); area.rows = 3; area.maxLength = 600; area.value = s[k] ?? '';
+        const allowed = k === 'reminder_ask_text' ? st.data.placeholders : st.data.reply_placeholders;
+        const l = lbl(label, area, 'Can use ' + allowed.map((p) => '{' + p + '}').join(', ') + '.');
+        l.style.gridColumn = '1 / -1';
+        body.append(l);
+        out[k] = area;
+      });
+      return out;
     }
     $('bks-settings-save').onclick = async () => {
       const f = st.settingsInputs, err = $('bks-settings-err'); err.textContent = '';
       try {
         await api('PUT', '/bookings/setup/settings', { page: st.page, enabled: f.enabled.value === '1', auto_confirm: f.auto_confirm.value === '1', slot_step: Number(f.slot_step.value),
-          horizon_days: Number(f.horizon_days.value), min_notice_min: Number(f.min_notice_min.value), reminder_lead_min: Number(f.reminder_lead_min.value), reminder_text: f.reminder_text.value });
+          horizon_days: Number(f.horizon_days.value), min_notice_min: Number(f.min_notice_min.value), reminder_lead_min: Number(f.reminder_lead_min.value), reminder_text: f.reminder_text.value,
+          ...Object.fromEntries(Object.keys(st.data.reply_labels || {}).map((k) => [k, f[k].value])) });
         toast('Settings saved.'); await load();
       } catch (e) { err.textContent = e.message; }
     };

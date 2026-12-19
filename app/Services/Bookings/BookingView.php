@@ -205,7 +205,8 @@ class BookingView
             'messenger' => $chat, 'recipient' => $chat ? $recipient : null,
             'preset' => $preset, 'preset_label' => $preset !== 'default' ? Bookings::PRESETS[$preset][1] : $pageLabel . ' (page default)',
             'presets' => array_map(fn ($k, $v) => ['value' => $k, 'label' => $v[1]], array_keys(Bookings::PRESETS), Bookings::PRESETS),
-            'due_label' => $at ? $at->format('M j, Y · g:i A') . ' (Manila)' : null,
+            'sent_label' => $a->reminder_sent_at ? CarbonImmutable::parse($a->reminder_sent_at->format('Y-m-d H:i:s'), self::TZ)->format('M j, Y · g:i A') . ' (Manila)' : null,
+            'due_label' => $chat && $at ? $at->format('M j, Y · g:i A') . ' (Manila)' : null,
             'reason' => in_array($status, ['failed', 'skipped'], true) && $a->reminder_error !== null ? (string) $a->reminder_error : null,
             'reply_status' => $reply, 'reply_label' => $reply !== null ? Appointment::REPLY_STATUSES[$reply] : null,
             'can_edit' => $chat && $a->active() && $status !== 'sent',
@@ -255,6 +256,8 @@ class BookingView
                 $this->setup->staff($co, $page)),
             'settings' => $this->settings->of($page),
             'colors' => BookingSetup::COLORS, 'steps' => BookingSettings::STEPS, 'leads' => BookingSettings::LEADS, 'placeholders' => BookingSettings::PLACEHOLDERS,
+            // Spec 447: the Messenger reply texts (Taglish, po) and the placeholders they can use.
+            'reply_labels' => BookingSettings::REPLY_LABELS, 'reply_placeholders' => BookingSettings::REPLY_PLACEHOLDERS,
         ];
     }
 
