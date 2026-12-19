@@ -390,8 +390,8 @@ class PageSettingController extends Controller
     {
         $this->checkAccess();
         $this->ensurePage((string) $request->query('page_name', ''), rows: true);
-        // Spec 437: the default page content is the platform admins' (their own screen), never shown here.
-        if (strtolower(trim((string) $request->query('provider', ''))) === \App\Services\Chatbot\PageDefaults::PROVIDER) abort(404);
+        // Spec 441 (was 437): the default flows are the platform admins' (their own screen), never shown here.
+        if (strtolower(trim((string) $request->query('provider', ''))) === \App\Services\Chatbot\DefaultFlows::PROVIDER) abort(404);
 
         return response()->json(['history' => $grid->history(
             (string) $request->query('page_name', ''),
@@ -597,8 +597,8 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $setting = PageSetting::findOrFail($id);
-        // Spec 437: the default page content is changed on the platform admins' own screen only.
-        if ($setting->provider === \App\Services\Chatbot\PageDefaults::PROVIDER) abort(404);
+        // Spec 441 (was 437): the default flows are changed on the platform admins' own screen only.
+        if ($setting->provider === \App\Services\Chatbot\DefaultFlows::PROVIDER) abort(404);
         $this->ensurePage((string) $setting->page_name, rows: true);
         // Spec 368m review fix 3: a shared channel's row of another company, or the company row (site/company) of a page
         // that is not the current company's, is not found.

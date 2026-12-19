@@ -12,7 +12,7 @@ class FlowGraph
 {
     public const TYPES = ['start', 'condition', 'condition_set', 'send', 'set', 'ai', 'clear_ai', 'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'sequence', 'webhook', 'get_row', 'insert_row', 'update_row', 'upsert_row', 'end',
         // Amendment 412-3: the booking steps (BookingSteps), on the site's own booking tables.
-        'booking_open_times', 'booking_book', 'booking_change'];
+        'booking_open_times', 'booking_book', 'booking_change', 'booking_fields'];
 
     /** Ang mga cell A..H ng Encode order (ang I ay status, laging blangko): ang pangalan sa config. */
     public const ENCODE_FIELDS = ['date', 'page', 'name', 'phone', 'input', 'shop', 'extracted', 'price'];
@@ -67,7 +67,7 @@ class FlowGraph
             // Spec 355: Get row tells found, not found and a failed source apart (an outage is never "no such row").
             'get_row' => ['found', 'not_found', 'failed'],
             'insert_row', 'update_row', 'upsert_row' => ['next', 'failed'],
-            'booking_open_times', 'booking_book', 'booking_change' => \App\Services\Bookings\BookingSteps::PORTS[$node['type']],
+            'booking_open_times', 'booking_book', 'booking_change', 'booking_fields' => \App\Services\Bookings\BookingSteps::PORTS[$node['type']],
             default => [],
         };
     }
@@ -245,7 +245,7 @@ class FlowGraph
             'insert_row' => ['source' => TableSources::cleanId($c['source'] ?? ''), 'values' => self::tableRows($c['values'] ?? [], 'value')],
             'update_row', 'upsert_row' => self::tableFind($c) + ['values' => self::tableRows($c['values'] ?? [], 'value'), 'empty' => ($c['empty'] ?? '') === 'clear' ? 'clear' : 'skip'],
             // Amendment 412-3: every input (a text with variables) and every output (a customer field name), and the step's choices.
-            'booking_open_times', 'booking_book', 'booking_change' => \App\Services\Bookings\BookingSteps::clean($type, $c),
+            'booking_open_times', 'booking_book', 'booking_change', 'booking_fields' => \App\Services\Bookings\BookingSteps::clean($type, $c),
             // sequence_id 0 = lahat (unsubscribe lang)
             'sequence' => [
                 'action' => ($c['action'] ?? '') === 'unsubscribe' ? 'unsubscribe' : 'subscribe',

@@ -166,7 +166,9 @@ class FlowRun
             'page_id' => $this->pageId, 'page_name' => $this->pageName, 'current_date' => now('Asia/Manila')->toDateString(),
             'last_interaction' => $this->receivedAt, 'replies_via' => ChatbotProvider::repliesVia($this->pageName, $this->via()),
         ] + ($this->usesOrderVars() ? ($this->orderVars ??= OrderVars::read($this->pageName, (string) $this->fields->psid)) : [])
-            + ($this->usesAdId() ? ['ad_id' => $this->adId ??= app(BotcakeCustomerMatcher::class)->adOf($this->pageName, (string) $this->fields->psid, $this->pageId)] : []);
+            + ($this->usesAdId() ? ['ad_id' => $this->adId ??= app(BotcakeCustomerMatcher::class)->adOf($this->pageName, (string) $this->fields->psid, $this->pageId)] : [])
+            // Spec 441: the page's own booking services and staff (Bookings setup), read only when the flow names them.
+            + ($this->usesPageBooking() ? ($this->pageBooking ??= \App\Services\Bookings\GenericBookingFlow::pageVars($this->pageName)) : []);
         $base = ChatbotVars::merge($this->botfields, $this->fields->fields(), $run);
         $bot = array_map(fn ($v) => ChatbotVars::interpolate((string) $v, $base), $this->botfields);
 
@@ -187,6 +189,15 @@ class FlowRun
     {
         return $this->usesAd ??= preg_match('/\{\{\s*ad[\s_]+id\s*\}\}/i',(string) json_encode([$this->graph, $this->botfields], JSON_UNESCAPED_UNICODE)) === 1
             || collect((array) ($this->graph['nodes'] ?? []))->contains(fn ($n) => ($n['type'] ?? '') === 'upload_macro' && !array_key_exists('ad_id', (array) ($n['config'] ?? [])));
+    }
+
+    private ?bool $usesBooking = null;
+    private ?array $pageBooking = null;
+
+    /** Spec 441: {{page_services}} and {{page_staff}} are read only when the flow or the botfields name them. */
+    private function usesPageBooking(): bool
+    {
+        return $this->usesBooking ??= preg_match('/\{\{\s*page[\s_]+(services|staff)\s*\}\}/i', (string) json_encode([$this->graph, $this->botfields], JSON_UNESCAPED_UNICODE)) === 1;
     }
 
     public function text(string $template): string

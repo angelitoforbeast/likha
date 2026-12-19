@@ -136,7 +136,8 @@ Route::prefix('signup')->name('signup.')->middleware(\App\Http\Middleware\Google
     });
 
 // Spec 414: the platform admins' screen (404 for everyone else) and amendment 414-1's company profile (Owner and CEO).
-Route::middleware(['auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/companies')->name('platform.companies.')
+// Amendment 441-2: on the platform's own host only (PlatformHostOnly: 404 on likhaaitech.com, even for a platform admin).
+Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/companies')->name('platform.companies.')
     ->controller(\App\Http\Controllers\PlatformCompaniesController::class)->group(function () {
         Route::get('/', 'index')->name('index');
         Route::post('/new', 'store')->middleware('throttle:30,1')->name('store'); // amendment 414-2: New company
@@ -148,12 +149,14 @@ Route::middleware(['auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allow
         Route::post('/admins', 'addAdmin')->middleware('throttle:30,1')->name('admins.add');
         Route::post('/admins/{id}/remove', 'removeAdmin')->whereNumber('id')->middleware('throttle:30,1')->name('admins.remove');
     });
-// Spec 437: the default page content of each business type, the platform admins' (404 for everyone else). Site only.
-Route::middleware(['auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/page-defaults')->name('platform.page-defaults.')
-    ->controller(\App\Http\Controllers\PlatformPageDefaultsController::class)->group(function () {
+// Spec 441: the default flow of each business type, the platform admins' (404 for everyone else). Amendment 441-1: on
+// the platform's own host only (incepxion.pro; 404 on likhaaitech.com, even for a platform admin).
+Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/page-defaults')->name('platform.page-defaults.')
+    ->controller(\App\Http\Controllers\PlatformDefaultFlowController::class)->group(function () {
         Route::get('/', 'index')->name('index');
         Route::post('/', 'save')->middleware('throttle:60,1')->name('save');
         Route::post('/remove', 'remove')->middleware('throttle:60,1')->name('remove');
+        Route::post('/generic-booking-flow', 'genericBookingFlow')->middleware('throttle:10,1')->name('generic-booking-flow');
         Route::get('/history', 'history')->name('history');
     });
 Route::middleware(['auth', 'allowed_ip'])->group(function () {

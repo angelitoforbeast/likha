@@ -551,28 +551,20 @@ class PageSettingsScreen
         $values = $this->settings->all($page, ChatbotFields::PROVIDER);
         $secret = $this->secretKeys($page);
         $type = PageType::of($page);
-        // Spec 437: the defaults of the page's type in use today. `value` stays the page's own (a save writes only what
-        // the person typed); `source` says what the page uses (own, default or empty) and `default` is the default's
-        // text (the placeholder of an empty field, also once the person clears their own value).
-        $usable = PageDefaults::usable($type);
         $fields = [];
         foreach ($this->typedFields($type) as $f) {
             $isSecret = isset($secret[$f['key']]);
-            $own = $isSecret ? '' : (string) ($values[$f['key']] ?? '');
-            $d = $isSecret || $f['key'] === ShopDetails::KEY ? null : ($usable[$f['key']] ?? null);
-            $fields[] = $f + ['value' => $own, 'secret' => $isSecret]
-                + ($isSecret ? ['editable' => false] : [])
-                + ['source' => $isSecret ? PageDefaults::OWN : PageDefaults::source($f['key'], $own, $d ? [$f['key'] => $d] : []),
-                    'default' => $d['value'] ?? null, 'default_since' => $d['since'] ?? null];
+            $fields[] = $f + ['value' => $isSecret ? '' : (string) ($values[$f['key']] ?? ''), 'secret' => $isSecret]
+                + ($isSecret ? ['editable' => false] : []);
         }
-        $inUse = $values;
-        foreach ($usable as $k => $d) if (trim((string) ($inUse[$k] ?? '')) === '') $inUse[$k] = $d['value'];
-        foreach ($fields as &$f) if ($f['key'] === ShopDetails::KEY) { $f['value'] = ShopDetails::build($page, $inUse); $f['source'] = null; }
+        foreach ($fields as &$f) if ($f['key'] === ShopDetails::KEY) $f['value'] = ShopDetails::build($page, $values);
         unset($f);
 
         $flowId = (int) ($values['flow_id'] ?? 0);
         $flowNames = Schema::hasTable('chatbot_flows') ? \App\Models\ChatbotFlow::orderBy('name')->pluck('name', 'id') : collect();
         $flow = $flowId ? ($flowNames[$flowId] ?? null) : null;
+        // Spec 441: the flow the page runs: its own, the default of its type (since its date), or none.
+        $inUse = $this->safely(fn () => DefaultFlows::inUseFor($page, (string) ($values['flow_id'] ?? '')), ['source' => DefaultFlows::NONE, 'flow_id' => null, 'name' => null, 'type' => null, 'type_label' => null, 'since' => null]);
         $provider = ChatbotProvider::name($page);
         $pageId = trim((string) $this->settings->get($page, 'botcake', 'page_id'));
         $problems = $this->problems()[$this->settings->pageKey($page)] ?? [];
@@ -589,7 +581,8 @@ class PageSettingsScreen
                 'page' => $page, 'page_id' => $pageId ?: null, 'active' => ($values['active'] ?? '1') !== '0',
                 'provider' => $provider, 'replies_via' => $provider === ChatbotProvider::GATEWAY ? Gateways::label(Gateways::active($page)) : 'Botcake', 'bot_type' => self::botType($provider),
                 'flow' => $flow, 'flow_text' => $flow === null && trim((string) ($values['flow'] ?? '')) !== '' ? (string) $values['flow'] : null,
-                'status' => self::status($problems, $flow), 'team' => $this->teams()[Company::pageKey($page)] ?? null,
+                'flow_in_use' => $inUse,
+                'status' => self::status($problems, $flow ?? ($inUse['source'] === DefaultFlows::DEFAULT ? $inUse['name'] : null)), 'team' => $this->teams()[Company::pageKey($page)] ?? null,
                 'today' => (int) ($this->todayChats()[$pageId] ?? 0), 'edited' => $edits[$this->settings->pageKey($page)] ?? null,
                 'connected' => $this->safely(fn () => app(ChatbotConnections::class)->connected($page), []),
                 'ai' => $this->safely(fn () => app(ChatbotAiSettings::class)->row($page), null),
@@ -682,21 +675,6 @@ class PageSettingsScreen
         }
 
         return ['page' => $page, 'values' => $out];
-    }
-
-    /**
-     * Spec 437: the values the page uses (as values(): editable, not secret), its own or, for an empty field, the default
-     * of its type in use today; `own` is values()'s. Read by Generate. Copy values and From another page stay own values
-     * only (a default is never copied into a page).
-     * @return array{page: string, values: array<string, string>, own: array<string, string>}
-     */
-    public function valuesInUse(string $page): array
-    {
-        $own = $this->values($page)['values'];
-        $used = $own;
-        foreach (PageDefaults::forPage($page) as $k => $d) if (array_key_exists($k, $used) && trim($used[$k]) === '') $used[$k] = $d['value'];
-
-        return ['page' => $page, 'values' => $used, 'own' => $own];
     }
 
     /**

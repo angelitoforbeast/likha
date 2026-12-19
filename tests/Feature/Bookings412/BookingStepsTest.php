@@ -64,7 +64,7 @@ class BookingStepsTest extends BookingTestCase
 
     public function test_the_steps_are_flow_steps_with_every_input_and_output(): void
     {
-        $this->assertSame(['booking_open_times' => 'Booking: open times', 'booking_book' => 'Booking: book', 'booking_change' => 'Booking: change'], BookingSteps::TYPES);
+        $this->assertSame(['booking_open_times' => 'Booking: open times', 'booking_book' => 'Booking: book', 'booking_change' => 'Booking: change', 'booking_fields' => 'Booking: custom fields'], BookingSteps::TYPES);
         foreach (array_keys(BookingSteps::TYPES) as $type) {
             $this->assertContains($type, FlowGraph::TYPES);
             $this->assertSame(BookingSteps::PORTS[$type], FlowGraph::ports(['type' => $type, 'config' => []]));
@@ -219,8 +219,8 @@ class BookingStepsTest extends BookingTestCase
         $data = $this->actingAs($ceo)->getJson('/chatbot/flows/' . $flow->id . '/graph')->assertOk()->json();
         $steps = $data['booking_steps'];
         $this->assertTrue($steps['on']);
-        $this->assertSame(['booking_open_times', 'booking_book', 'booking_change'], array_keys($steps['types']));
-        $this->assertSame(['date', 'time', 'service', 'staff', 'customer_name', 'phone', 'notes'], array_column($steps['types']['booking_book']['inputs'], 'key'));
+        $this->assertSame(['booking_open_times', 'booking_book', 'booking_change', 'booking_fields'], array_keys($steps['types']));
+        $this->assertSame(['date', 'time', 'service', 'staff', 'customer_name', 'phone', 'notes', 'answers'], array_column($steps['types']['booking_book']['inputs'], 'key'));
         $this->assertSame(['id', 'date', 'date_label', 'time', 'service', 'staff', 'status', 'reason'], array_column($steps['types']['booking_change']['outputs'], 'key'));
         $this->assertSame(['changed', 'taken', 'not_found', 'failed'], array_column($steps['types']['booking_change']['ports'], 'port'));
         $this->assertContains('BOOKING TIMES', $data['variables'], 'the outputs are customer fields of the flow');
