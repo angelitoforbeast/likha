@@ -70,7 +70,8 @@ Integrations, or on Company profile) changed the whole company.
 - Full suite (likha-prun, 448 groups, 11751 tests) on `2514a288`: non-zero groups ChatbotDataSpeed S_207_9, CopyValues
   S_343_3 / S_343_4, ExampleTest, ItemTableFitScript, Read395Pin S_395_1 (all known), NightRun S_31_3 (known flaky,
   passes alone), OwnerPrivate MarketingSummaryPerf (skipped, listed as risky), and CompanyScanTest (the two new
-  methods; fixed by the scan-allow change above, Company folder rerun on the final commit). No new failure.
+  methods; fixed by the scan-allow change above in `18ae4b8d`: CompanyScanTest 6 OK and ScanAllow424Test OK alone on
+  it). No new failure.
 
 ## Story changes and decisions
 
