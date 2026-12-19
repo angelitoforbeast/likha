@@ -7,7 +7,7 @@ const vm = require('vm');
 
 const [, , name, ...scripts] = process.argv;
 // A window and document that only take listeners: the scripts add a few at load (menus close on click, Escape, scroll).
-const page = { setTimeout, clearTimeout, Promise, console, addEventListener() {}, removeEventListener() {}, document: { addEventListener() {}, removeEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } } };
+const page = { setTimeout, clearTimeout, Promise, console, addEventListener() {}, removeEventListener() {}, document: { addEventListener() {}, removeEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }, getElementById() { return null; } } };
 page.window = page;
 page.self = page;
 vm.createContext(page);

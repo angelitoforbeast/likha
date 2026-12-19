@@ -71,6 +71,7 @@
    */
   var SEQ = /^seq_(img_)?(\d+)$/;
   // An image link: http(s), one word, ending in .jpg/.jpeg/.png/.webp/.gif (a query or # after it is fine) or a botcake.pro/i/ link.
+  // Spec 433: also the rule of the editor's "Use a link" (Replace), so a typed link and a pasted one are judged alike.
   function isImageValue(v) {
     v = String(v == null ? '' : v).trim();
     return /^https?:\/\/\S+$/i.test(v) && (/\.(jpe?g|png|webp|gif)([?#]\S*)?$/i.test(v) || /^https?:\/\/(www\.)?botcake\.pro\/i\//i.test(v));
@@ -433,7 +434,7 @@
     if (!cut) return { text: String(text == null ? '' : text), startKey: startKey, cut: 0 };
     return { text: toTsv(parseTsv(text).map(function (r) { return r.slice(cut); })), startKey: startKey, cut: cut };
   }
-  root.ChatbotPaste = { parseTsv: parseTsv, toTsv: toTsv, plan: plan, autoStart: autoStart, autoRows: autoRows, isImageLink: isImageLink, isLinkOnly: isLinkOnly, linkWarning: linkWarning,
+  root.ChatbotPaste = { parseTsv: parseTsv, toTsv: toTsv, plan: plan, autoStart: autoStart, autoRows: autoRows, isImageLink: isImageLink, isImageValue: isImageValue, isLinkOnly: isLinkOnly, linkWarning: linkWarning,
     aiRow: aiRow, aiChanges: aiChanges, sheetKey: sheetKey, mapConflicts: mapConflicts, applyMapping: applyMapping, positionKeys: positionKeys, missingText: missingText, itemMismatch: itemMismatch,
     COPY_MARK: COPY_MARK, COPY_MAX: COPY_MAX, COPY_ONLY: COPY_ONLY, INVISIBLE: INVISIBLE, startsCopy: startsCopy, isCopy: isCopy, hasCopy: hasCopy, hasCopyCell: hasCopyCell, makeCopy: makeCopy, readCopy: readCopy,
     ownText: ownText, splitCopyForPaste: splitCopyForPaste, pastedFieldsNowLocked: pastedFieldsNowLocked };
