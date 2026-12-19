@@ -27,11 +27,44 @@ final class PageType
     }
 
     /**
-     * The type of each page, with one read. @param list<string> $pages @return array<string, string> page => type
+     * The type of each page, with one read per company of the pages asked (one for a list of one company's pages).
+     * Spec 438: each page is read in its own company (companyOf), whatever company the work runs as (a command, a job or a
+     * webhook runs as the server's company): its row there, else that company's business type.
+     * @param list<string> $pages @return array<string, string> page => type, in the order asked
      */
     public static function ofPages(array $pages, ?string $co = null): array
     {
         $settings = app(PageSettings::class);
+        $byCompany = [];
+        foreach ($pages as $page) $byCompany[self::companyOf($page, $co)][] = $page;
+        $types = [];
+        foreach ($byCompany as $pc => $list) {
+            $stored = self::stored($settings, (string) $pc);
+            $companyType = null;
+            foreach ($list as $page) {
+                $v = $stored[$settings->pageKey($page)] ?? null;
+                $types[$page] = isset(self::TYPES[$v ?? '']) ? $v : ($companyType ??= BusinessType::of((string) $pc));
+            }
+        }
+        $out = [];
+        foreach ($pages as $page) $out[$page] = $types[$page];
+
+        return $out;
+    }
+
+    /**
+     * Spec 438: the company a page's type is read in: the page's own company (its company row, Company::tagOf), not the
+     * company the work runs as. A page with no company row keeps the rule before: $co (the caller's company), else
+     * Company::ofPage (the server's company while it is the only active one), else the current company.
+     */
+    public static function companyOf(string $page, ?string $co = null): string
+    {
+        return Company::tagOf($page) ?? $co ?? Company::ofPage($page) ?? Company::current();
+    }
+
+    /** @return array<string, string> page key => stored type of company $co's pages (Company::scope: its rows only) */
+    private static function stored(PageSettings $settings, string $co): array
+    {
         $stored = [];
         try {
             $q = DB::table('page_settings')->where('provider', ChatbotFields::PROVIDER)->where('key', self::KEY)->where('active', true);
@@ -41,18 +74,8 @@ final class PageType
         } catch (Throwable) {
             // no settings table (a bare test database): every page takes its company's type
         }
-        $out = [];
-        $companyType = [];
-        foreach ($pages as $page) {
-            $v = $stored[$settings->pageKey($page)] ?? null;
-            if (!isset(self::TYPES[$v ?? ''])) {
-                $pc = $co ?? Company::ofPage($page) ?? Company::current();
-                $v = $companyType[$pc] ??= BusinessType::of($pc);
-            }
-            $out[$page] = $v;
-        }
 
-        return $out;
+        return $stored;
     }
 
     public static function appointments(string $page, ?string $co = null): bool
