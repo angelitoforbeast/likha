@@ -167,8 +167,11 @@ final class OrgChart
     {
         $boxes = $this->boxes;
         $boxes[$this->existing($id)]['title'] = self::title($title);
+        // Spec 439: a slot given a title has one of its own again.
+        $org = $this->org;
+        if ($org !== null) unset($org['boxes'][$id]['no_title']);
 
-        return (new self($boxes, $this->adds, null, $this->org, $this->layout))->checked();
+        return (new self($boxes, $this->adds, null, $org, $this->layout))->checked();
     }
 
     /** Moves a box (and everything under it) under another box, or under the company with null. */
@@ -881,6 +884,47 @@ final class OrgChart
     }
 
     /**
+     * Spec 439: a slot box with no title of its own (its card line shows the person's role). Kept as `no_title: true` in
+     * the slot's meta while the box keeps a stored title (its level's name), so a chart saved here still reads in a
+     * version before 439, which shows that stored title.
+     */
+    public function untitled(string $id): bool
+    {
+        return ($this->org['boxes'][$id]['no_title'] ?? false) === true && $this->slotOf($id) !== null;
+    }
+
+    /** Spec 439: the title a box shows (the page's and the API's chart): '' for a slot with none, else its title. */
+    public function shownTitle(string $id): ?string
+    {
+        $box = $this->boxes[$id] ?? null;
+
+        return $box === null ? null : ($this->untitled($id) ? '' : $box['title']);
+    }
+
+    /**
+     * Spec 439: the title of the slot box $slot of the Team box $card, of role $role (else NO_SLOT). A title is as any box
+     * title (1 to 80 characters, trimmed); empty after trimming means none.
+     */
+    public function setSlotTitle(string $card, string $role, string $slot, mixed $title): self
+    {
+        $this->existing($card);
+        if (!$this->isTeamCard($card)) throw new ChartRefused(self::NOT_A_CARD);
+        $at = $this->slotOf($slot);
+        if ($at === null || $at['team'] !== $card || $at['role'] !== $role) throw new ChartRefused(self::NO_SLOT);
+        if (!is_string($title) || \Illuminate\Support\Str::trim($title) !== '') return $this->rename($slot, $title);
+        if ($this->untitled($slot)) return $this;
+        $org = $this->org();
+        $org['boxes'][$slot]['no_title'] = true;
+        $boxes = $this->boxes;
+        $level = $org['boxes'][$slot]['level'];
+        $name = null;
+        foreach ($org['levels'] as $l) if ($l['id'] === $level) $name = $l['name'];
+        $boxes[$slot]['title'] = $name ?? 'Member';
+
+        return (new self($boxes, $this->adds, null, $org, $this->layout))->checked();
+    }
+
+    /**
      * The one-time conversion of an old-style team (a Team Leader box with a team, a second Team Leader box that joined
      * it, the boxes under them) into a Team box with the same team rules: the team's first box becomes the Team box (same
      * id, so the same team id, pages, commission, saved place and "last held" pages), its person moves into a new leader
@@ -1279,6 +1323,8 @@ final class OrgChart
             if ((array_key_exists('kind', $m) && $kind !== self::KIND_TEAM) || (array_key_exists('slot', $m) && $slot !== self::SLOT_LEADER && $slot !== self::SLOT_MEMBER)
                 || ($kind !== null && $slot !== null) || ($kind !== null && (!is_array($m['team']) || array_key_exists('with', $m['team'])))) throw $broken;
             if ($slot !== null && $m['team'] !== null) throw new ChartRefused(self::SLOT_HOLDS_NO_BOX);
+            // Spec 439: only a slot may say it has no title of its own.
+            if (array_key_exists('no_title', $m) && ($m['no_title'] !== true || $slot === null)) throw $broken;
             $level = $m['level'];
             if ($level !== null && (!is_string($level) || !isset($ids[$level]))) throw $broken;
             $team = $m['team'];
@@ -1329,7 +1375,8 @@ final class OrgChart
                 $team = ['name' => $teamName, 'pages' => $pages] + ($rules === null ? [] : ['commission' => $rules]);
             }
             if ($level === null && $team === null && $slot === null) continue;
-            $outBoxes[$id] = ['level' => $level, 'team' => $team] + ($kind === null ? [] : ['kind' => $kind]) + ($slot === null ? [] : ['slot' => $slot]);
+            $outBoxes[$id] = ['level' => $level, 'team' => $team] + ($kind === null ? [] : ['kind' => $kind]) + ($slot === null ? [] : ['slot' => $slot])
+                + (($m['no_title'] ?? null) === true ? ['no_title' => true] : []);
         }
         // Spec 417: a joined box names a box that holds a team itself (not one that joined another).
         foreach ($outBoxes as $m) {

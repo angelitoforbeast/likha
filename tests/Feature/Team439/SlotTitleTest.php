@@ -170,8 +170,9 @@ final class SlotTitleTest extends Team435TestCase
         // The slot must be this Team box's, of that role.
         $this->refused($this->titled($w['ceo'], $n['card'], 'leader', $n['mia'], 'X'), 422, 'chart_refused', OrgChart::NO_SLOT);
         $this->refused($this->titled($w['ceo'], $n['card'], 'member', $south, 'X'), 422, 'chart_refused', OrgChart::NO_SLOT);
-        $this->refused($this->titled($w['ceo'], $n['card'], 'member', str_repeat('a', 24), 'X'), 422, 'chart_refused', OrgChart::NO_SLOT);
-        $this->refused($this->titled($w['ceo'], $n['m2'], 'member', $n['mia'], 'X'), 422, 'chart_refused', OrgChart::NOT_A_CARD);
+        $this->refused($this->titled($w['ceo'], $n['card'], 'member', 'abcdefabcdef', 'X'), 422, 'chart_refused', OrgChart::NO_SLOT);
+        $this->refused($this->titled($w['ceo'], $n['card'], 'member', 'not an id', 'X'), 422, 'invalid', OrgChartStore::SLOT_SHAPE);
+        $this->refused($this->titled($w['ceo'], $w['m2'], 'member', $n['mia'], 'X'), 422, 'chart_refused', OrgChart::NOT_A_CARD);
         // The answer: {chart, org}, the slot box's title in chart.boxes, the org part as in 435.
         $j = $this->titled($w['ceo'], $n['card'], 'member', $n['mia'], 'Closer')->assertOk()->json();
         $this->assertSame(['id' => $n['mia'], 'title' => 'Closer', 'parent_id' => $n['card'], 'user_id' => $w['staff'][0]->id], collect($j['chart']['boxes'])->firstWhere('id', $n['mia']));
