@@ -149,7 +149,8 @@ class BookingDesk
         $a = match ($action) {
             'reschedule' => $this->withOptions($co, $page, $in, $a, fn () => $this->bookings->reschedule($co, $a, $in['date'] ?? null, $in['time'] ?? null, $in['staff'] ?? null, $userId, true, $v)),
             'edit' => $this->withOptions($co, $page, $in, $a, fn () => $this->bookings->edit($co, $a, $in, $userId, $v)),
-            'reminder' => $this->bookings->setReminder($a, $in['reminder_at'] ?? null, !empty($in['reminder_off']), $userId),
+            // Spec 447: reminder_preset (1d, 2d, 4h, 2h, 1h, custom with reminder_at); reminder_at alone = custom, as before.
+            'reminder' => $this->bookings->setReminder($a, $in['reminder_at'] ?? null, !empty($in['reminder_off']), $userId, $in['reminder_preset'] ?? null),
             'block_edit' => $this->bookings->editBlock($co, $a, $in, $userId, $v),
             'unblock' => $this->bookings->unblock($a, $userId, $v),
             default => $this->bookings->setStatus($a, $action, $in['reason'] ?? null, $userId, $v, $in['status'] ?? null),

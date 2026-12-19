@@ -23,22 +23,43 @@ class BookingSettings
         'horizon_days' => 30,
         'min_notice_min' => 120,
         'reminder_lead_min' => 1440,
-        'reminder_text' => 'Hi {name}! A reminder of your {service} with {staff} on {date} at {time} (Manila time). Reply here if you need to change it.',
+        // Spec 447: the Messenger texts are Taglish with po.
+        'reminder_text' => 'Hi! Paalala lang po: {name} – {service} kay {staff} sa {date} at {time} (Manila time).',
         'enabled' => true,
         'auto_confirm' => false,
         'breaks' => 'none',
         'closed_dates' => 'none',
         'chairs' => 0,
         'pending_hold_hours' => 24,
+    ] + self::REPLY_TEXTS;
+    /**
+     * Spec 447: the Messenger texts of the reminder's question and of the answers to the customer's reply (Taglish with
+     * po). {options} is the numbered list of open times offered for a reschedule (added at the end when a text leaves it out).
+     */
+    public const REPLY_TEXTS = [
+        'reminder_ask_text' => 'Makakapunta po ba kayo? I-tap po ang Confirm, o Reschedule kung gusto po ninyong ilipat ang oras. Puwede rin pong i-reply ang YES o RESCHEDULE.',
+        'reply_confirm_text' => 'Salamat po! Confirmed na po ang {service} ni {name} sa {date}, {time}. See you po!',
+        'reply_offer_text' => "Sige po. Ito po ang mga bakanteng oras kay {staff}:\n{options}\nI-tap po ang oras na gusto ninyo, o i-reply ang numero. Hawak pa rin po namin ang dati ninyong oras ({date}, {time}) hanggang makapili kayo.",
+        'reply_taken_text' => "Pasensya na po, nakuha na po ang oras na iyan. Ito po ang ibang bakanteng oras kay {staff}:\n{options}\nHawak pa rin po namin ang dati ninyong oras ({date}, {time}).",
+        'reply_none_text' => 'Pasensya na po, walang bakanteng oras si {staff} sa susunod na 21 araw. Hawak pa rin po namin ang inyong oras ({date}, {time}). May staff po kaming sasagot sa inyo dito.',
+        'reply_moved_text' => 'Nailipat na po! Ang {service} ni {name} ay sa {date}, {time} na po, kay {staff}. Salamat po!',
+        'reply_cancel_text' => 'Na-cancel na po ang {service} ni {name} sa {date}, {time}. Salamat po sa pagsabi!',
     ];
+    /** Spec 447: what Booking setup calls each of them. */
+    public const REPLY_LABELS = ['reminder_ask_text' => 'Question after the reminder', 'reply_confirm_text' => 'Answer to Confirm',
+        'reply_offer_text' => 'Answer to Reschedule (open times)', 'reply_taken_text' => 'Picked time just taken', 'reply_none_text' => 'No open time in 21 days',
+        'reply_moved_text' => 'Moved to the new time', 'reply_cancel_text' => 'Answer to Cancel'];
+    /** Spec 447: the reply texts can also use {options}. */
+    public const REPLY_PLACEHOLDERS = ['name', 'contact', 'service', 'staff', 'date', 'time', 'options'];
     public const MAX_BREAKS = 6;
     public const MAX_CLOSED = 200;
     public const MAX_CHAIRS = 100;
     public const MAX_HOLD_HOURS = 720;
     public const STEPS = [5, 10, 15, 20, 30, 45, 60];
-    public const LEADS = [60 => '1 hour before', 120 => '2 hours before', 180 => '3 hours before', 360 => '6 hours before', 720 => '12 hours before',
+    public const LEADS = [60 => '1 hour before', 120 => '2 hours before', 180 => '3 hours before', 240 => '4 hours before', 360 => '6 hours before', 720 => '12 hours before',
         1440 => '1 day before', 2880 => '2 days before'];
-    public const PLACEHOLDERS = ['name', 'service', 'staff', 'date', 'time'];
+    /** {name} = the patient; spec 447: {contact} = the chat person (the patient when no one else booked). */
+    public const PLACEHOLDERS = ['name', 'contact', 'service', 'staff', 'date', 'time'];
     public const MAX_TEXT = 600;
 
     public function __construct(private PageSettings $settings)
@@ -67,7 +88,7 @@ class BookingSettings
             'closed_dates' => self::datesOf((string) ($raw['closed_dates'] ?? '')),
             'chairs' => $int('chairs', 0, self::MAX_CHAIRS) ?: null,
             'pending_hold_hours' => $int('pending_hold_hours', 0, self::MAX_HOLD_HOURS),
-        ];
+        ] + array_map(fn ($k) => trim((string) ($raw[$k] ?? '')) !== '' ? (string) $raw[$k] : self::REPLY_TEXTS[$k], array_combine(array_keys(self::REPLY_TEXTS), array_keys(self::REPLY_TEXTS)));
     }
 
     /** Spec 444: the stored breaks ("12:00-13:00,15:00-15:15") as ranges; anything unreadable is left out. @return list<array{start: string, end: string}> */
@@ -139,13 +160,17 @@ class BookingSettings
         $num('horizon_days', 1, 365, 'Book ahead');
         $num('min_notice_min', 0, 10080, 'Minimum notice');
         $num('reminder_lead_min', 0, 10080, 'Reminder');
-        if (array_key_exists('reminder_text', $in)) {
-            $t = is_string($in['reminder_text']) ? trim($in['reminder_text']) : '';
-            if ($t === '' || mb_strlen($t) > self::MAX_TEXT || !mb_check_encoding($t, 'UTF-8')) $errors['reminder_text'] = 'Reminder text: 1 to ' . self::MAX_TEXT . ' characters.';
-            elseif (preg_match_all('/\{([a-z_]+)\}/', $t, $m) && array_diff($m[1], self::PLACEHOLDERS)) {
-                $errors['reminder_text'] = 'Reminder text can use only ' . implode(', ', array_map(fn ($p) => '{' . $p . '}', self::PLACEHOLDERS)) . '.';
+        // Spec 447: the reminder's question and the reply texts are checked the same way ({options} in the replies only).
+        $texts = ['reminder_text' => ['Reminder text', self::PLACEHOLDERS]];
+        foreach (self::REPLY_LABELS as $k => $label) $texts[$k] = [$label, $k === 'reminder_ask_text' ? self::PLACEHOLDERS : self::REPLY_PLACEHOLDERS];
+        foreach ($texts as $k => [$label, $allowed]) {
+            if (!array_key_exists($k, $in)) continue;
+            $t = is_string($in[$k]) ? trim($in[$k]) : '';
+            if ($t === '' || mb_strlen($t) > self::MAX_TEXT || !mb_check_encoding($t, 'UTF-8')) $errors[$k] = $label . ': 1 to ' . self::MAX_TEXT . ' characters.';
+            elseif (preg_match_all('/\{([a-z_]+)\}/', $t, $m) && array_diff($m[1], $allowed)) {
+                $errors[$k] = $label . ' can use only ' . implode(', ', array_map(fn ($p) => '{' . $p . '}', $allowed)) . '.';
             } else {
-                $rows['reminder_text'] = $t;
+                $rows[$k] = $t;
             }
         }
         foreach (['enabled', 'auto_confirm'] as $k) {
@@ -221,9 +246,9 @@ class BookingSettings
         return sprintf('%02d:%02d', (int) $m[1], (int) $m[2]);
     }
 
-    /** The reminder text with the booking's values put in (each once, as plain text). */
+    /** The reminder text with the booking's values put in (each once, as plain text). Spec 447: and the reply texts' {options}. */
     public static function fill(string $text, array $values): string
     {
-        return (string) preg_replace_callback('/\{(' . implode('|', self::PLACEHOLDERS) . ')\}/', fn ($m) => (string) ($values[$m[1]] ?? ''), $text);
+        return (string) preg_replace_callback('/\{(' . implode('|', self::REPLY_PLACEHOLDERS) . ')\}/', fn ($m) => (string) ($values[$m[1]] ?? ''), $text);
     }
 }

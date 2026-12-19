@@ -45,6 +45,17 @@ class Bookings
     public const BLOCK_TAKEN = 'That time has a booking or a block of this staff member. Move or cancel it first.';
     public const SYSTEM = 'System';
     public const MESSENGER = 'Messenger';
+    /**
+     * Spec 447: the reminder presets of a booking (appointment_fields key reminder_preset; no row = the page's reminder,
+     * Booking setup, 1 day before by default): minutes before the start, or custom (its time is reminder_at).
+     */
+    public const PRESETS = ['1d' => [1440, '1 day before'], '2d' => [2880, '2 days before'], '4h' => [240, '4 hours before'], '2h' => [120, '2 hours before'],
+        '1h' => [60, '1 hour before'], 'custom' => [null, 'Custom date and time']];
+    public const PAST = 'Time already passed';
+    public const CUSTOM_LATE = 'The custom time is not before the booking. Pick a new one.';
+    public const NO_CHAT = 'This booking has no Messenger chat to remind.';
+    public const BAD_PRESET = 'Reminder: 1 day, 2 days, 4 hours, 2 hours or 1 hour before, or a custom date and time.';
+    public const CANCELLED_IN_MESSENGER = 'Cancelled by customer in Messenger';
 
     public function __construct(private OpenTimes $times, private BookingSettings $settings, private PageSettings $pages)
     {
@@ -99,6 +110,28 @@ class Bookings
         Company::scopeHost($q, 'host_scope', $co);
 
         return $q->first();
+    }
+
+    /**
+     * Spec 447: every upcoming active booking of the customer on the page, by start (at most 20): "Booking: change" picks
+     * one only when there is one, or the one a reminder's payload names.
+     * @return list<Appointment>
+     */
+    public function upcomingOf(string $co, string $page, string $psid): array
+    {
+        if (!ctype_digit($psid)) return [];
+        $q = Appointment::query()->where('page_key', Company::pageKey($page))->where('psid', $psid)->whereIn('status', Appointment::ACTIVE)
+            ->where('starts_at', '>=', now()->format('Y-m-d H:i:s'))->orderBy('starts_at')->orderBy('id')->limit(20);
+
+        return Company::scopeHost($q, 'host_scope', $co)->get()->all();
+    }
+
+    /** Spec 447: the booking's reminder preset (a key of PRESETS), or null for the page's reminder. */
+    public function presetOf(int $id): ?string
+    {
+        $v = AppointmentField::query()->where('appointment_id', $id)->where('key', 'reminder_preset')->value('value');
+
+        return is_string($v) && isset(self::PRESETS[$v]) ? $v : null;
     }
 
     /** Spec 444: the booking's version: its last history row id (0 = none yet, a booking made before 444). */
@@ -189,6 +222,7 @@ class Bookings
             // Amendment 412-3 (b): a sent reminder was for the old time; the new time gets its own (never twice for one time).
             $this->schedule($row, $this->settings->of($page), $row->reminder_status === 'off' && $row->reminder_error === 'off by staff');
             $this->save($row);
+            $this->clearReply((int) $row->id); // spec 447: the reply was about the old time; the new time's reminder asks again
             $this->log($row, 'reschedule', self::diff($before, $this->snapshot($row)), $userId);
         });
 
@@ -230,8 +264,10 @@ class Bookings
         $fields = array_key_exists('fields', $in) || $serviceChanged ? $this->fields($service, (array) ($in['fields'] ?? $this->customFields($a->id))) : null;
         $phone = array_key_exists('phone', $in) ? self::text($in['phone'], self::MAX_PHONE) : (string) ($a->phone ?? '');
         $notes = array_key_exists('notes', $in) ? self::text($in['notes'], self::MAX_NOTES, true) : (string) ($a->notes ?? '');
+        // Spec 447: the reminder preset picked in Edit (Messenger bookings only); a custom time is checked against the start it keeps or gets.
+        $preset = self::given($in, 'reminder_preset') ? $this->presetIn($a, $in['reminder_preset'], $in['reminder_at'] ?? null, $start) : null;
 
-        DB::transaction(function () use ($co, $a, $page, $service, $staff, $name, $day, $start, $duration, $fields, $phone, $notes, $userId, $version) {
+        DB::transaction(function () use ($co, $a, $page, $service, $staff, $name, $day, $start, $duration, $fields, $phone, $notes, $userId, $version, $preset) {
             $this->lockPage($co, $page);
             $row = $this->lockRow($a, $version);
             if ($row->status === 'cancelled') throw BookingError::invalid('This booking is cancelled.');
@@ -246,13 +282,15 @@ class Bookings
                     'ends_at' => $start->addMinutes($duration)->format('Y-m-d H:i:s'), 'duration_min' => $duration, 'clash' => false]);
                 if ($row->active()) $this->schedule($row, $this->settings->of($page), $row->reminder_status === 'off' && $row->reminder_error === 'off by staff');
             }
+            $reminder = $preset !== null && $row->active() ? $this->applyPreset($row, $preset[0], $preset[1], $this->settings->of($page)) : null;
             $row->fill(['customer_name' => $name, 'phone' => $phone !== '' ? $phone : null, 'notes' => $notes !== '' ? $notes : null, 'updated_by' => $userId]);
             $this->save($row);
+            if ($moved) $this->clearReply((int) $row->id); // spec 447: the reply was about the old time
             if ($fields !== null) {
                 AppointmentField::query()->where('appointment_id', $row->id)->whereNotIn('key', [...Appointment::SYSTEM_FIELDS, ...array_keys($fields)])->delete();
                 foreach ($fields as $k => $v) AppointmentField::query()->updateOrCreate(['appointment_id' => $row->id, 'key' => $k], ['value' => $v]);
             }
-            $changes = self::diff($before, $this->snapshot($row));
+            $changes = self::diff($before, $this->snapshot($row)) + ($reminder ?? []);
             if ($changes !== []) $this->log($row, 'edit', $changes, $userId);
         });
 
@@ -298,14 +336,19 @@ class Bookings
                 $this->schedule($row, $this->settings->of((string) $row->page_name));
             }
             $row->save();
+            if ($to === 'cancelled') $this->clearReply((int) $row->id); // spec 447
             $this->log($row, $to === 'cancelled' ? 'cancel' : 'status', $changes, $userId);
         });
 
         return $a->fresh();
     }
 
-    /** Edit reminder: a new time (Manila "YYYY-MM-DD HH:MM", before the booking) or off. */
-    public function setReminder(Appointment $a, mixed $at, bool $off, ?int $userId = null): Appointment
+    /**
+     * Edit reminder: off, or (spec 447) a preset of PRESETS ($preset; custom takes $at), or a new time alone (Manila
+     * "YYYY-MM-DD HH:MM", before the booking: the custom preset, as before). A picked preset whose time has passed is
+     * saved as skipped ("Time already passed"); a custom time must be after now and before the booking.
+     */
+    public function setReminder(Appointment $a, mixed $at, bool $off, ?int $userId = null, mixed $preset = null): Appointment
     {
         if ($a->reminder_status === 'sent') throw BookingError::invalid('The reminder was already sent.');
         if ($off) {
@@ -315,19 +358,119 @@ class Bookings
             return $a->fresh();
         }
         if (!$a->active()) throw BookingError::invalid('Only a pending or confirmed booking has a reminder.');
-        if ($a->psid === null || $a->psid === '') throw BookingError::invalid('This booking has no Messenger customer to remind.');
+        $given = is_string($preset) && trim($preset) !== '' ? trim($preset) : 'custom';
+        [$key, $custom] = $this->presetIn($a, $given, $at, CarbonImmutable::parse($a->starts_at->format('Y-m-d H:i:s'), OpenTimes::TZ));
+        DB::transaction(function () use ($a, $key, $custom, $userId) {
+            $row = $this->lockRow($a, null);
+            if ($row->reminder_status === 'sent') throw BookingError::invalid('The reminder was already sent.');
+            $changes = $this->applyPreset($row, $key, $custom, $this->settings->of((string) $row->page_name));
+            $row->updated_by = $userId;
+            $row->save();
+            $this->log($row, 'reminder', $changes, $userId);
+        });
+
+        return $a->fresh();
+    }
+
+    /**
+     * Spec 447: a preset as given, checked: [key, the custom time or null]. Refused for a booking with no Messenger chat,
+     * an unknown preset, or a custom time missing, past, or not before $start.
+     * @return array{0: string, 1: ?CarbonImmutable}
+     */
+    private function presetIn(Appointment $a, mixed $preset, mixed $at, CarbonImmutable $start): array
+    {
+        if ($a->isBlock() || $a->psid === null || $a->psid === '') throw BookingError::invalid(self::NO_CHAT);
+        if (!is_string($preset) || !isset(self::PRESETS[$preset])) throw BookingError::invalid(self::BAD_PRESET);
+        if ($preset !== 'custom') return [$preset, null];
         $t = null;
         try {
-            $t = is_string($at) && trim($at) !== '' ? CarbonImmutable::parse($at, OpenTimes::TZ) : null;
+            $t = is_string($at) && trim($at) !== '' ? CarbonImmutable::parse(str_replace('T', ' ', trim($at)), OpenTimes::TZ) : null;
         } catch (\Throwable) {
         }
         if ($t === null) throw BookingError::invalid('Reminder: a date and time like 2026-12-09 09:00.');
-        if ($t->lte(now()) || $t->gte(CarbonImmutable::parse($a->starts_at->format('Y-m-d H:i:s'), OpenTimes::TZ))) {
-            throw BookingError::invalid('Reminder: a time after now and before the booking.');
-        }
-        $old = $a->reminder_at?->format('Y-m-d H:i');
-        $a->fill(['reminder_at' => $t->format('Y-m-d H:i:s'), 'reminder_status' => 'scheduled', 'reminder_error' => null, 'updated_by' => $userId])->save();
-        $this->log($a, 'reminder', ['reminder_at' => [$old, $t->format('Y-m-d H:i')]], $userId);
+        if ($t->lte(now()) || $t->gte($start)) throw BookingError::invalid('Reminder: a time after now and before the booking.');
+
+        return ['custom', $t];
+    }
+
+    /**
+     * Spec 447: keep the preset row and set the reminder of $row by it (the caller saves the row). A reminder staff
+     * turned off is on again. @return array<string, array{0: mixed, 1: mixed}> what changed, for the history
+     */
+    private function applyPreset(Appointment $row, string $key, ?CarbonImmutable $custom, array $cfg): array
+    {
+        $was = $this->presetOf((int) $row->id);
+        $oldAt = $row->reminder_at?->format('Y-m-d H:i');
+        $oldLabel = $row->reminder_status === 'off' ? 'Off' : ($was !== null ? self::PRESETS[$was][1] : 'Page default');
+        AppointmentField::query()->updateOrCreate(['appointment_id' => $row->id, 'key' => 'reminder_preset'], ['value' => $key]);
+        if ($custom !== null) $row->reminder_at = $custom->format('Y-m-d H:i:s');
+        $row->reminder_error = null;
+        $this->schedule($row, $cfg);
+        $newAt = $row->reminder_at?->format('Y-m-d H:i');
+
+        return array_filter(['reminder' => [$oldLabel, self::PRESETS[$key][1]], 'reminder_at' => [$oldAt, $newAt]], fn ($v) => $v[0] !== $v[1]);
+    }
+
+    /** Spec 447: the reply to the reminder and the times offered are about one booking time: gone once it moves or is cancelled. */
+    private function clearReply(int $id): void
+    {
+        AppointmentField::query()->where('appointment_id', $id)->whereIn('key', ['reply_status', 'reschedule_offers'])->delete();
+    }
+
+    /** Spec 447: the booking's reply to its reminder (a key of Appointment::REPLY_STATUSES), or null. */
+    public function replyOf(int $id): ?string
+    {
+        $v = AppointmentField::query()->where('appointment_id', $id)->where('key', 'reply_status')->value('value');
+
+        return is_string($v) && isset(Appointment::REPLY_STATUSES[$v]) ? $v : null;
+    }
+
+    /**
+     * Spec 447: the customer's reply to the reminder, from Messenger (history by "Messenger"). Never the visit status:
+     * reconfirmed keeps the slot held (a pending hold ends) and drops the times offered; $offers (reschedule_requested):
+     * the times now offered ["Y-m-d H:i"] and the chat that asked (a typed number must be the next message).
+     */
+    public function reply(Appointment $a, string $status, ?array $offers = null, ?int $chatId = null): Appointment
+    {
+        if (!isset(Appointment::REPLY_STATUSES[$status])) throw BookingError::invalid('Reply: awaiting_reply, reconfirmed or reschedule_requested.');
+        DB::transaction(function () use ($a, $status, $offers, $chatId) {
+            $row = $this->lockRow($a, null);
+            if (!$row->active() || $row->isBlock()) throw new BookingError('not_found', 'This booking is not active.');
+            $from = $this->replyOf((int) $row->id);
+            AppointmentField::query()->updateOrCreate(['appointment_id' => $row->id, 'key' => 'reply_status'], ['value' => $status]);
+            if ($status === 'reconfirmed') {
+                if ($row->hold_until !== null) $row->fill(['hold_until' => null])->save();
+                AppointmentField::query()->where('appointment_id', $row->id)->where('key', 'reschedule_offers')->delete();
+            }
+            if ($offers !== null) {
+                AppointmentField::query()->updateOrCreate(['appointment_id' => $row->id, 'key' => 'reschedule_offers'],
+                    ['value' => json_encode(['at' => now()->format('Y-m-d H:i:s'), 'chat' => $chatId, 'times' => array_values($offers)])]);
+            }
+            if ($from !== $status) $this->log($row, 'reply', ['reply_status' => [$from, $status]], null);
+        });
+
+        return $a->fresh();
+    }
+
+    /**
+     * Spec 447 story 7: the customer cancels in Messenger (the reminder's Cancel, or the flow's Booking: change): the time
+     * is free, cancel_reason is $reason or "Cancelled by customer in Messenger", the reminder is off with no time, the
+     * reply is dropped, and the history says Messenger.
+     */
+    public function cancelFromMessenger(Appointment $a, mixed $reason = null): Appointment
+    {
+        DB::transaction(function () use ($a, $reason) {
+            $row = $this->lockRow($a, null);
+            if ($row->isBlock()) throw BookingError::invalid('A blocked time has no status. Unblock it instead.');
+            if ($row->status === 'cancelled') throw BookingError::invalid('This booking is cancelled.');
+            if (!$row->active()) throw BookingError::invalid('Only a pending or confirmed booking can be cancelled in Messenger.');
+            $why = self::text($reason, self::MAX_REASON) ?: self::CANCELLED_IN_MESSENGER;
+            $from = (string) $row->status;
+            $row->fill(['status' => 'cancelled', 'slot_hold' => null, 'clash' => false, 'hold_until' => null, 'cancel_reason' => $why,
+                'reminder_status' => 'off', 'reminder_at' => null, 'reminder_error' => null, 'updated_by' => null])->save();
+            $this->clearReply((int) $row->id);
+            $this->log($row, 'cancel', ['status' => [$from, 'cancelled'], 'cancel_reason' => [null, $why]], null);
+        });
 
         return $a->fresh();
     }
@@ -636,6 +779,23 @@ class Bookings
         if (in_array($start->format('Y-m-d H:i'), $a->remindedStarts(), true)) {
             $a->reminder_status = 'sent';
             $a->reminder_error = null;
+
+            return;
+        }
+        // Spec 447: a preset picked for the booking: its time before the start (custom: the time kept), skipped when that
+        // time has already passed (never sent late, never at once); no preset = the page's reminder, as before.
+        $preset = $a->exists && $a->psid !== null && $a->psid !== '' ? $this->presetOf((int) $a->id) : null;
+        if ($preset !== null) {
+            if ($preset === 'custom') {
+                $at = $a->reminder_at ? CarbonImmutable::parse($a->reminder_at->format('Y-m-d H:i:s'), OpenTimes::TZ) : null;
+                $why = $at === null || !$at->lt($start) ? self::CUSTOM_LATE : ($at->lt(now()->startOfMinute()) ? self::PAST : null);
+            } else {
+                $at = $start->subMinutes((int) self::PRESETS[$preset][0]);
+                $why = $at->lt(now()->startOfMinute()) ? self::PAST : null;
+            }
+            $a->reminder_at = ($at ?? $start)->format('Y-m-d H:i:s');
+            $a->reminder_status = $why === null ? 'scheduled' : 'skipped';
+            $a->reminder_error = $why;
 
             return;
         }

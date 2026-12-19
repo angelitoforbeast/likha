@@ -60,7 +60,7 @@ class BookingSteps
         'booking_change' => [
             'changed' => 'The booking is changed; its day, time and status are in the outputs.',
             'taken' => 'Reschedule only: the new time is not open.',
-            'not_found' => 'The customer has no upcoming booking on this page, or no booking has that number.',
+            'not_found' => 'The customer has no upcoming booking on this page, or no booking has that number, or (more than one upcoming booking) which one is not guessed: the reason lists their numbers.',
             'failed' => 'An input is missing or wrong, the booking cannot be changed that way (e.g. it is cancelled), or bookings are off. The reason is in the "Why" output.',
         ],
         'booking_fields' => [
@@ -365,12 +365,20 @@ class BookingSteps
             // A booking number reaches the chat's own customer's bookings only (the Test tab, which saves nothing, any).
             if (!$run->test && (string) $a->psid !== $run->psid()) throw new BookingError('not_found', 'No booking of this customer has that number.');
         } else {
-            $a = $this->bookings->nextOf($co, $page, $run->psid());
+            // Spec 447: one contact can have two visits (for self and someone else): with more than one upcoming booking the
+            // step never guesses; it takes the one a tap of a reminder names, else not_found asking which booking.
+            $list = $this->bookings->upcomingOf($co, $page, $run->psid());
+            $named = BookingReplies::idOf($run->tap);
+            $a = $named !== null ? (collect($list)->firstWhere('id', $named)) : null;
+            if ($a === null && count($list) > 1) throw new BookingError('not_found', self::which($list));
+            $a ??= $list[0] ?? null;
             if ($a === null) throw new BookingError('not_found', 'This customer has no upcoming booking on this page.');
         }
         $action = $c['action'];
         $make = fn () => match ($action) {
             'reschedule' => $this->bookings->reschedule($co, $a, $in['date'], $in['time'], $in['staff'] !== '' ? $in['staff'] : null),
+            // Spec 447 story 7: a cancel in Messenger keeps its reason ("Cancelled by customer in Messenger" when none) and stops the reminder.
+            'cancel' => $this->bookings->cancelFromMessenger($a, $in['reason']),
             default => $this->bookings->setStatus($a, $action, $in['reason']),
         };
         $done = ['reschedule' => 'Moved', 'cancel' => 'Cancelled', 'confirm' => 'Confirmed'][$action];
@@ -385,6 +393,18 @@ class BookingSteps
 
             return ['changed', $done . ' #' . $values['id'] . ': ' . $values['date_label'] . ' at ' . $values['time'] . ' (' . $values['status'] . ')', $values];
         });
+    }
+
+    /** Spec 447: the not_found reason when the customer has more than one upcoming booking (their numbers, for "By booking number"). */
+    private static function which(array $list): string
+    {
+        $items = array_map(function (Appointment $a) {
+            $start = CarbonImmutable::parse($a->starts_at->format('Y-m-d H:i:s'), OpenTimes::TZ);
+
+            return '#' . $a->id . ' (' . $start->format('l, M j') . ' at ' . OpenTimes::label($start) . ')';
+        }, array_slice($list, 0, 5));
+
+        return 'This customer has ' . count($list) . ' upcoming bookings on this page; which booking? Use "By booking number" with one of: ' . implode(', ', $items) . '.';
     }
 
     /** Spec 441: an answer is kept up to this many characters, so the answers of every field fit one customer field. */

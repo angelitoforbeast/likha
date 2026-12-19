@@ -121,7 +121,7 @@ class BookingView
                 'service' => $block ? null : ['id' => (int) $a->service_id, 'name' => $s ? (string) $s->name : 'Service', 'color' => $s ? (string) $s->color : 'slate'],
                 'staff' => $st ? ['id' => (int) $st->id, 'name' => (string) $st->name, 'label' => $st->label()] : null,
                 'fields' => $cardFields->cardFields($page, $fields->map(fn ($f) => ['key' => (string) $f->key, 'label' => (string) ($labels[$f->key] ?? ucfirst(str_replace('_', ' ', $f->key))), 'value' => (string) $f->value])->values()->all()),
-                'reminder' => self::reminder($a, $cfg),
+                'reminder' => self::reminder($a, $cfg, $all->pluck('value', 'key')->all()),
                 'clash' => (bool) $a->clash && $a->active(),
                 'conversation_url' => $a->psid && $a->page_id ? '/chatbot/inbox?' . http_build_query(['page_id' => $a->page_id, 'psid' => $a->psid]) : null,
                 'actions' => self::actions($a),
@@ -141,10 +141,11 @@ class BookingView
     }
 
     public const ACTION_LABELS = ['create' => 'Created', 'status' => 'Status changed', 'edit' => 'Edited', 'reschedule' => 'Rescheduled', 'cancel' => 'Cancelled',
-        'reminder' => 'Reminder changed', 'block' => 'Time blocked', 'block_edit' => 'Block edited', 'unblock' => 'Unblocked', 'expire' => 'Not confirmed in time'];
+        'reminder' => 'Reminder changed', 'block' => 'Time blocked', 'block_edit' => 'Block edited', 'unblock' => 'Unblocked', 'expire' => 'Not confirmed in time',
+        'reply' => 'Messenger reply'];
     public const FIELD_LABELS = ['status' => 'Status', 'customer_name' => 'Patient', 'phone' => 'Phone', 'notes' => 'Notes', 'service' => 'Service', 'staff' => 'Staff',
         'starts_at' => 'Time', 'ends_at' => 'Ends', 'duration_min' => 'Duration (minutes)', 'cancel_reason' => 'Reason', 'source' => 'Source', 'reminder' => 'Reminder',
-        'reminder_at' => 'Reminder time'];
+        'reminder_at' => 'Reminder time', 'reply_status' => 'Reply'];
 
     /**
      * Spec 444: one history row as the card shows it: when (Manila), who, the action and each change from -> to (a new
@@ -159,6 +160,7 @@ class BookingView
                 if ($x === null || $x === '') return null;
                 if ($field === 'status') return Appointment::STATUSES[$x] ?? (string) $x;
                 if ($field === 'source') return Appointment::SOURCES[$x] ?? (string) $x;
+                if ($field === 'reply_status') return Appointment::REPLY_STATUSES[$x] ?? (string) $x;
                 if (in_array($field, ['starts_at', 'ends_at', 'reminder_at'], true) && is_string($x) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $x)) {
                     return CarbonImmutable::parse($x, self::TZ)->format('M j, Y · g:i A');
                 }
@@ -176,17 +178,37 @@ class BookingView
         ];
     }
 
-    public static function reminder(Appointment $a, array $cfg): array
+    /**
+     * The card's Messenger reminder. Spec 447: $fields (the booking's field rows, key => value) give the preset, the
+     * contact and the reply. The recipient is the chat contact (the patient when no one else booked); a booking with no
+     * chat (walk-in, phone, block) is "No Messenger chat". reason: why it failed or was skipped.
+     */
+    public static function reminder(Appointment $a, array $cfg, array $fields = []): array
     {
         $at = $a->reminder_at ? CarbonImmutable::parse($a->reminder_at->format('Y-m-d H:i:s'), self::TZ) : null;
         $lead = $cfg['reminder_lead_min'];
+        $chat = !$a->isBlock() && $a->psid !== null && $a->psid !== '';
+        $preset = isset($fields['reminder_preset'], Bookings::PRESETS[$fields['reminder_preset']]) ? (string) $fields['reminder_preset'] : 'default';
+        $pageLabel = $lead > 0 ? (BookingSettings::LEADS[$lead] ?? ($lead . ' minutes before')) : 'Off for the page';
+        $contact = trim((string) ($fields['contact_name'] ?? ''));
+        $recipient = $contact !== '' ? $contact : (string) $a->customer_name;
+        $reply = isset($fields['reply_status'], Appointment::REPLY_STATUSES[$fields['reply_status']]) ? (string) $fields['reply_status'] : null;
+        $status = (string) $a->reminder_status;
 
         return [
-            'status' => (string) $a->reminder_status, 'status_label' => Appointment::REMINDER[$a->reminder_status] ?? (string) $a->reminder_status,
+            'status' => $status, 'status_label' => $chat ? (Appointment::REMINDER[$status] ?? $status) : 'No Messenger chat',
             'at' => $at?->format('Y-m-d H:i'), 'at_label' => $at ? $at->format('M j, Y · g:i A') : null,
-            'lead_label' => (BookingSettings::LEADS[$lead] ?? ($lead . ' minutes before')) . ' · Manila time',
-            'to' => (string) $a->customer_name, 'sent_at' => $a->reminder_sent_at?->format('Y-m-d H:i'),
+            'lead_label' => ($preset !== 'default' ? Bookings::PRESETS[$preset][1] : $pageLabel) . ' · Manila time',
+            'to' => $recipient, 'sent_at' => $a->reminder_sent_at?->format('Y-m-d H:i'),
             'note' => $a->reminder_error !== null ? (string) $a->reminder_error : null,
+            // Spec 447: the per-booking reminder.
+            'messenger' => $chat, 'recipient' => $chat ? $recipient : null,
+            'preset' => $preset, 'preset_label' => $preset !== 'default' ? Bookings::PRESETS[$preset][1] : $pageLabel . ' (page default)',
+            'presets' => array_map(fn ($k, $v) => ['value' => $k, 'label' => $v[1]], array_keys(Bookings::PRESETS), Bookings::PRESETS),
+            'due_label' => $at ? $at->format('M j, Y · g:i A') . ' (Manila)' : null,
+            'reason' => in_array($status, ['failed', 'skipped'], true) && $a->reminder_error !== null ? (string) $a->reminder_error : null,
+            'reply_status' => $reply, 'reply_label' => $reply !== null ? Appointment::REPLY_STATUSES[$reply] : null,
+            'can_edit' => $chat && $a->active() && $status !== 'sent',
         ];
     }
 
