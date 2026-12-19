@@ -407,8 +407,13 @@
     });
     inp.click();
   }
+  // Spec 433: Replace asks first: upload a file (pickPicture, as before) or use a link the person already has.
   function replaceImage(key) {
-    pickPicture(key, function (url) { set(key, url); });
+    imageChoice((F(key) || {label: key}).label, function () { pickPicture(key, function (url) { set(key, url); }); }, function (url) {
+      set(key, url);
+      render();
+      U.toast('Image link set. Press Save to keep it.');
+    });
   }
   function fieldHistory(key) {
     var f = F(key) || {label: key};
@@ -873,7 +878,43 @@
   return function () { offs.forEach(function (f) { f(); }); U.closeMenus(); };
   }
 
-  window.CbPageEditor = {mount: mount};
+  // ---- Spec 433: Replace with a link ----
+  var LINK_ERROR = 'Use an image link that starts with http:// or https:// and ends in .jpg, .png, .webp or .gif.';
+  /** Why a typed link cannot be the image (null: it can). Paste's image rule (ChatbotPaste.isImageValue), not a new one. */
+  function imageLinkError(v) {
+    return window.ChatbotPaste.isImageValue(String(v == null ? '' : v).trim()) ? null : LINK_ERROR;
+  }
+  /** The Replace choice: "Upload a file", or "Use a link" (a box and Use, in a form so Enter submits it). */
+  function imageChoiceHtml(label) {
+    var U = window.CbUi;
+    return U.dialogHead(U.ic(U.D.img, 'w-5 h-5'), 'Replace: ' + label, 'Upload a file, or use a link to an image you already have.')
+      + '<div class="p-6 space-y-5">'
+      + '<button type="button" data-img-upload class="' + U.btn.ghost + ' w-full justify-center">' + U.ic(U.D.upload) + 'Upload a file</button>'
+      + '<form data-img-link-form novalidate class="space-y-2">'
+      + '<label for="cbp-img-link" class="block text-[13px] font-medium text-gray-700">Use a link</label>'
+      + '<div class="flex gap-2"><input id="cbp-img-link" data-img-link type="url" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="cbp-img-link-error" placeholder="https://…/picture.jpg" class="flex-1 min-w-0 h-10 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30">'
+      + '<button type="submit" class="' + U.btn.primary + '">Use</button></div>'
+      + '<p id="cbp-img-link-error" data-img-link-error role="alert" class="text-xs text-red-600" hidden></p>'
+      + '</form></div>';
+  }
+  /** Opens the choice (U.dialog: Esc and Close shut it). upload() runs after it closes; use(url) only for an image link. */
+  function imageChoice(label, upload, use) {
+    var d = window.CbUi.dialog(imageChoiceHtml(label), {width: 'max-w-[520px]'});
+    var box = d.box, input = box.querySelector('[data-img-link]'), note = box.querySelector('[data-img-link-error]');
+    box.querySelector('[data-img-upload]').addEventListener('click', function () { d.close(); upload(); });
+    box.querySelector('[data-img-link-form]').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = input.value.trim(), err = imageLinkError(v);
+      if (err) { note.textContent = err; note.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
+      d.close();
+      use(v);
+    });
+    // A new try clears the old message.
+    input.addEventListener('input', function () { note.hidden = true; input.removeAttribute('aria-invalid'); });
+    return d;
+  }
+
+  window.CbPageEditor = {mount: mount, imageLinkError: imageLinkError, imageChoiceHtml: imageChoiceHtml, imageChoice: imageChoice, LINK_ERROR: LINK_ERROR};
   var el = document.getElementById('cbp-editor');
   if (el && el.dataset.mount !== 'manual') mount(el);
 })();
