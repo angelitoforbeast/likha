@@ -280,7 +280,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
 
     /**
      * Ang parehong upsert ng upload para sa mga row na galing na sa ibang source (Meta Ads API), para pareho ang
-     * ad_campaign_creatives / ad_catalog. Ang mas mababang numero ay hindi tinatanggihan dito (spec 432: Meta ang source),
+     * ad_campaign_creatives / ad_catalog. Ang mas mababang numero ay hindi tinatanggihan dito (spec 434: Meta ang source),
      * kaya laging walang laman ang protected at refused. Ang rows ay normalized na (gaya ng
      * normalizeRow). @return array{inserted:int, updated:int, skipped:int, protected:array, refused:list<array>}
      */
@@ -672,7 +672,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
      * Columns na monotonically increasing — Meta cumulative metrics na NEVER
      * dapat bumababa sa same (day, ad_id) pair. Kung yung new value ay LOWER
      * kaysa existing → ang buong row ay tinatanggihan (tingnan ang PROTECTION sa upsertChunk). Upload lang: ang Meta
-     * API sync ay hindi tinatanggihan (spec 432, refusesLowerValues).
+     * API sync ay hindi tinatanggihan (spec 434, refusesLowerValues).
      *
      * Null (walang column o blangko) = walang data, hindi isinusulat; ang 0 ay numero (mas mababa kung may nakatabi).
      */
@@ -687,7 +687,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
     ];
 
     /**
-     * Spec 432: the lower-number refusal is for the staff upload, where a wrong file must not overwrite good numbers. Through
+     * Spec 434: the lower-number refusal is for the staff upload, where a wrong file must not overwrite good numbers. Through
      * the Meta API sync (importRows) Meta's numbers are the source: Meta recomputes reach and the other numbers of older
      * days and they can go down, so the sync saves the row with Meta's values and refuses nothing.
      */
@@ -852,7 +852,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                             unset($updateData[$field]); // 0 sa wala pang numero: walang saysay isulat
                         }
                     }
-                    // Spec 432: the Meta API sync is not refused (see refusesLowerValues); its row is written below, all columns.
+                    // Spec 434: the Meta API sync is not refused (see refusesLowerValues); its row is written below, all columns.
                     if ($lower && $this->refusesLowerValues()) {
                         foreach ($lower as $field => $_) {
                             $this->protectedByField[$field] = ($this->protectedByField[$field] ?? 0) + 1;

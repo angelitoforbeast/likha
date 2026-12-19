@@ -1,6 +1,6 @@
-# 432 result — The Meta API sync saves Meta's numbers even when they go down
+# 434 result — The Meta API sync saves Meta's numbers even when they go down
 
-Branch `fix/432-api-sync-lower-values` from 78ee320b.
+Branch `fix/434-api-sync-lower-values` from 78ee320b.
 
 ## The guard
 `app/Jobs/ProcessAdsManagerReportsUpload.php`, `upsertChunk()` (PROTECTION block): when a stored (day, ad_id) row exists
@@ -18,46 +18,46 @@ The same importer serves both writers. The class already had an explicit source 
 - `app/Jobs/ProcessAdsManagerReportsUpload.php:855-856`: the refusal now runs only `if ($lower && $this->refusesLowerValues())`. On the sync the row continues to the normal write: all columns get Meta's values (including a lower number, a 0 against a stored number, and the late results / purchases / messaging), counted as `updated` (or unchanged-but-counted per spec 280).
 - `tests/Feature/MetaAds/AdsDataRefusalTest.php`: tests below; class docblock updated.
 
-## Writers of the guarded path (story 432-4)
-| Writer | Entry | Side | Behaviour after 432 |
+## Writers of the guarded path (story 434-4)
+| Writer | Entry | Side | Behaviour after 434 |
 |---|---|---|---|
 | Ads report file upload (xlsx/csv), `app/Http/Controllers/AdsManagerReportController.php:141` dispatches `ProcessAdsManagerReportsUpload` → `handle()` → `upsertChunk` | `fromSync = false` | Upload | Refused as before |
 | Meta API sync, `Sync::runAccounts` (`app/Services/MetaAds/Sync.php:345,391`) → `importRows()` → `upsertChunk` | `fromSync = true` | API | Saved, never refused |
 
 The Meta sync covers every way it starts: `meta-ads:sync` (manual `--from/--to`), `meta-ads:sync --scheduled`
 (routes/console.php:365 and :494), and Sync now (`POST /ads_manager/meta/sync`); all call `Sync::run` → `runAccounts`.
-No other code in `app/` constructs or dispatches the importer or calls `importRows` (asserted by test 432-4).
+No other code in `app/` constructs or dispatches the importer or calls `importRows` (asserted by test 434-4).
 
-## Hourly job (story 432-3)
+## Hourly job (story 434-3)
 `App\Services\MetaAds\HourlySpend` (upload_logs type `meta_ads_hourly`) does **not** use the guarded path: it only
 reads `ads_manager_reports` (`HourlySpend.php:187`) and writes `cpp_snapshots` (`:165`, `:171-172`). Its behaviour is
 unchanged; nothing to change there.
 
-## Log counts (story 432-5)
+## Log counts (story 434-5)
 The sync's `upload_logs` row: a row that used to be refused (counted in neither inserted nor updated) is now counted in
 `updated`; `protected_details` is null; no `ads_manager_refused` row is written for it, so the report page shows no
 "rows refused (lower values)" line for the sync. `processed_rows` was already counting it.
 
 ## Tests
 `tests/Feature/MetaAds/AdsDataRefusalTest.php`
-- `test_S_432_1_a_sync_now_row_with_lower_impressions_is_saved_and_nothing_is_refused`. This replaces the old
+- `test_S_434_1_a_sync_now_row_with_lower_impressions_is_saved_and_nothing_is_refused`. This replaces the old
   `test_S_178_3_a_sync_row_with_lower_impressions_keeps_the_whole_row_and_the_run_shows_one_row_refused`, which asserted
   refusal on an API write. That is the behaviour this spec changes, so the test now asserts the opposite: row saved with
   Meta's spend, impressions and campaign name; log updated = 1; no refusal rows; no refused line on the report page.
-- `test_S_432_1_the_command_saves_lower_reach_and_spend_with_the_late_results_and_the_log_counts_it_updated`
-  (432-1 + 432-5): `meta-ads:sync --from --to` with Meta's spend 100 → 90 and reach 900 → 700, messaging 10 → 15,
+- `test_S_434_1_the_command_saves_lower_reach_and_spend_with_the_late_results_and_the_log_counts_it_updated`
+  (434-1 + 434-5): `meta-ads:sync --from --to` with Meta's spend 100 → 90 and reach 900 → 700, messaging 10 → 15,
   purchases 1 → 3, results 12 → 15: every column saved; log `done`, processed 1, inserted 0, updated 1, skipped 0,
   protected_details null; no refusals.
-- `test_S_432_2_an_upload_with_a_lower_reach_is_refused_as_before`: upload with reach 950 → 900: row kept, log
+- `test_S_434_2_an_upload_with_a_lower_reach_is_refused_as_before`: upload with reach 950 → 900: row kept, log
   protected `{reach: 1}`, refusal row source `upload`, page shows "1 row refused (lower values)" and "reach 950 → 900".
-- `test_S_432_3_the_hourly_job_does_not_write_through_the_guarded_path`: HourlySpend source has no importer, no
+- `test_S_434_3_the_hourly_job_does_not_write_through_the_guarded_path`: HourlySpend source has no importer, no
   importRows, no insert/update on ads_manager_reports; it writes cpp_snapshots.
-- `test_S_432_4_the_guarded_writer_has_only_the_upload_and_the_meta_sync_as_callers`: scans `app/` for callers.
+- `test_S_434_4_the_guarded_writer_has_only_the_upload_and_the_meta_sync_as_callers`: scans `app/` for callers.
 - The existing upload refusal tests (S_178_3 upload ×4, AdsUpdatedOnlyOnChangeTest spec280_S4, characterization) are unchanged and pass.
 
 ### Fail before / pass after
 With the base `ProcessAdsManagerReportsUpload.php` (78ee320b) and the new tests: `Tests: 10, Assertions: 34, Failures: 2`.
-The two 432-1 tests fail ("Failed asserting that two arrays are identical": the row kept the old values). 432-2/3/4
+The two 434-1 tests fail ("Failed asserting that two arrays are identical": the row kept the old values). 434-2/3/4
 pass before and after, because that behaviour is meant to stay the same.
 After: `OK (10 tests, 41 assertions)`.
 
@@ -76,8 +76,8 @@ Listed entries, all known on 78ee320b or not failures:
 No new failures vs 78ee320b.
 
 ## Story changes
-- 432-3 answered: the hourly job is not on the guarded path (it writes cpp_snapshots only), so it keeps its behaviour.
-- The old API-refusal test S_178_3 (sync) was turned into 432-1 (see above). No other story changed.
+- 434-3 answered: the hourly job is not on the guarded path (it writes cpp_snapshots only), so it keeps its behaviour.
+- The old API-refusal test S_178_3 (sync) was turned into 434-1 (see above). No other story changed.
 
 ## For the one-time re-read (out of scope, facts only)
 - `meta-ads:sync --from=YYYY-MM-DD --to=YYYY-MM-DD` exists (`app/Console/Commands/MetaAdsSync.php:21`, with `--company`

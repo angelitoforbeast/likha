@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Ang mas mababang numero (spend, impressions, reach, …) para sa nakatabing (day, ad_id) ay tinatanggihan para sa buong
- * row mula sa upload, at itinatala (sino, anong row, anong numero: nakatabi vs dumating). Spec 432: ang Meta API sync ay
+ * row mula sa upload, at itinatala (sino, anong row, anong numero: nakatabi vs dumating). Spec 434: ang Meta API sync ay
  * hindi tinatanggihan (Meta ang source), isinusulat ang buong row.
  */
 class AdsDataRefusalTest extends MetaAdsTestCase
@@ -109,10 +109,10 @@ class AdsDataRefusalTest extends MetaAdsTestCase
     }
 
     /**
-     * Spec 432 (was S_178_3 "a sync row with lower impressions keeps the whole row"): through the Meta API Meta's numbers
+     * Spec 434 (was S_178_3 "a sync row with lower impressions keeps the whole row"): through the Meta API Meta's numbers
      * are the source, so a lower number is saved with the rest of the row and nothing is refused.
      */
-    public function test_S_432_1_a_sync_now_row_with_lower_impressions_is_saved_and_nothing_is_refused(): void
+    public function test_S_434_1_a_sync_now_row_with_lower_impressions_is_saved_and_nothing_is_refused(): void
     {
         $this->stored();
         $ana = $this->syncSetup(['impressions' => '1200']);
@@ -128,7 +128,7 @@ class AdsDataRefusalTest extends MetaAdsTestCase
         $this->get('/ads_manager/report')->assertDontSee('refused (lower values)');
     }
 
-    /** Spec 432: one connection with account 111 and Meta answering ad a1 on DAY with these insight values. */
+    /** Spec 434: one connection with account 111 and Meta answering ad a1 on DAY with these insight values. */
     private function syncSetup(array $insight, float $spend = 130.00): \App\Models\User
     {
         Sync::setWriteMode(true);
@@ -153,11 +153,11 @@ class AdsDataRefusalTest extends MetaAdsTestCase
     }
 
     /**
-     * Spec 432-1 and 432-5: the manual meta-ads:sync --from/--to (the same path as the scheduled run) with Meta's reach and
+     * Spec 434-1 and 434-5: the manual meta-ads:sync --from/--to (the same path as the scheduled run) with Meta's reach and
      * spend gone down and its late messaging and purchases gone up saves every column; the run's log counts the row as
      * updated, with no protected or refused count.
      */
-    public function test_S_432_1_the_command_saves_lower_reach_and_spend_with_the_late_results_and_the_log_counts_it_updated(): void
+    public function test_S_434_1_the_command_saves_lower_reach_and_spend_with_the_late_results_and_the_log_counts_it_updated(): void
     {
         $this->stored(['purchases' => 1, 'messaging_conversations_started' => 10]);
         $this->syncSetup([
@@ -181,8 +181,8 @@ class AdsDataRefusalTest extends MetaAdsTestCase
         $this->assertSame(0, UploadLog::where('type', DataHealth::REFUSED_TYPE)->count());
     }
 
-    /** Spec 432-2: the file upload still refuses a lower reach, with the same log and the same line on the report page. */
-    public function test_S_432_2_an_upload_with_a_lower_reach_is_refused_as_before(): void
+    /** Spec 434-2: the file upload still refuses a lower reach, with the same log and the same line on the report page. */
+    public function test_S_434_2_an_upload_with_a_lower_reach_is_refused_as_before(): void
     {
         $this->stored(['reach' => 950]);
         $staff = $this->user('Marketing', 'staff@example.test');
@@ -197,8 +197,8 @@ class AdsDataRefusalTest extends MetaAdsTestCase
         $this->actingAs($this->user('CEO'))->get('/ads_manager/report')->assertSee('1 row refused (lower values)')->assertSee('reach 950 → 900');
     }
 
-    /** Spec 432-3: the hourly job (meta_ads_hourly) only reads ads_manager_reports; it writes cpp_snapshots, never through the importer. */
-    public function test_S_432_3_the_hourly_job_does_not_write_through_the_guarded_path(): void
+    /** Spec 434-3: the hourly job (meta_ads_hourly) only reads ads_manager_reports; it writes cpp_snapshots, never through the importer. */
+    public function test_S_434_3_the_hourly_job_does_not_write_through_the_guarded_path(): void
     {
         $src = file_get_contents(app_path('Services/MetaAds/HourlySpend.php'));
 
@@ -209,10 +209,10 @@ class AdsDataRefusalTest extends MetaAdsTestCase
     }
 
     /**
-     * Spec 432-4: the importer that holds the guard is used by two writers only: the file upload (dispatched by the report
+     * Spec 434-4: the importer that holds the guard is used by two writers only: the file upload (dispatched by the report
      * page, refuses lower values) and the Meta API sync (importRows, saves Meta's values).
      */
-    public function test_S_432_4_the_guarded_writer_has_only_the_upload_and_the_meta_sync_as_callers(): void
+    public function test_S_434_4_the_guarded_writer_has_only_the_upload_and_the_meta_sync_as_callers(): void
     {
         $users = $imports = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(app_path(), \FilesystemIterator::SKIP_DOTS)) as $f) {
