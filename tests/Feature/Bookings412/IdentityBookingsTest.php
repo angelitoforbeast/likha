@@ -131,7 +131,9 @@ class IdentityBookingsTest extends BookingTestCase
         // The Owner, like the CEO, changes the setup.
         $setup = $this->id('PUT', '/setup/settings', $owner, ['page' => 'Luna Dental', 'slot_step' => 30, 'reminder_text' => 'See you {date} at {time}.'])->assertOk()->json();
         $this->assertSame(30, $setup['settings']['slot_step']);
-        $this->assertSame('appointments', $setup['business_type']);
+        // Spec 436 (was: the company's business_type): the page's type; the company's type is not in the setup data.
+        $this->assertSame('appointments', $setup['page_type']);
+        $this->assertArrayNotHasKey('business_type', $setup);
         $this->id('PUT', '/setup/settings', $this->ceo, ['page' => 'Luna Dental', 'slot_step' => 7])->assertStatus(422)->assertJsonPath('error', 'invalid');
     }
 

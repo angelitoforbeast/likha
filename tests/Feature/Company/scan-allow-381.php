@@ -573,8 +573,8 @@ return [
     // Spec 412: 'business_type' is an answer field or a request field here; the value is read and written only by BusinessType
     // (CompanySetting::readKey / writeKey, per company).
     'app/Http/Controllers/BookingsController.php::businessType@setting' => 'NO-READ: the request field business_type, saved by BusinessType::set (CompanySetting::writeKey)',
-    'app/Services/Bookings/BookingDesk.php::saveSettings@setting' => 'NO-READ: the answer field business_type from BusinessType::of (CompanySetting::readKey)',
-    'app/Services/Bookings/BookingDesk.php::setupOf@setting' => 'NO-READ: the answer field business_type from BusinessType::of (CompanySetting::readKey)',
+    // Spec 436: setupOf no longer gives the business type (its entry removed); saveSettings only refuses or saves the field.
+    'app/Services/Bookings/BookingDesk.php::saveSettings@setting' => 'NO-READ: the request field business_type, refused unless a platform admin, saved by BusinessType::set (CompanySetting::writeKey)',
     'app/Services/PageSettingsGrid.php::build@setting' => 'NO-READ: the answer field business_type from BusinessType::appointments (CompanySetting::readKey)',
     'app/Http/Controllers/BookingsController.php::setup@appointments' => 'NO-READ: $appointments is the business type flag (BusinessType::appointments), not the table',
     'app/Services/Bookings/BookingFlow.php::graph@booking_staff' => 'NO-READ: booking_staff is the name of a chatbot customer field in the flow template, not the table',
@@ -596,6 +596,10 @@ return [
     'app/Http/Controllers/SiteIdentity/SiteIdentityController.php::signupCompany@setting' => 'NO-READ: the request field business_type of a sign-up request from the bot (no company yet)',
     'app/Services/CompanySignup/CompanySignup.php::companies@setting' => 'NO-READ: the answer field business_type from CompanyProfile::businessType(), per company',
     'app/Services/CompanySignup/CompanySignup.php::shape@setting' => 'NO-READ: the answer field business_type of a sign-up request row',
+    // Spec 436: the platform admins' business type change; the request field business_type of a company named in the path
+    // (checked against CompanySignup::companies()), saved by BusinessType::set (CompanySetting::writeKey, per company).
+    'app/Http/Controllers/PlatformCompaniesController.php::businessType@setting' => 'NO-READ: the form field business_type, saved for the named company by BusinessType::set (platform admins only)',
+    'app/Http/Controllers/SiteIdentity/SiteIdentityController.php::platformBusinessType@setting' => 'NO-READ: the body field business_type, saved for the named company by BusinessType::set (platform admins only)',
     'app/Http/Controllers/PlatformCompaniesController.php::store@setting' => 'NO-READ: the form field business_type of New company (amendment 414-2; no company yet)',
     'app/Services/CompanySignup/CompanySignup.php::createDirect@setting' => 'NO-READ: the typed business_type of New company, checked and passed to NewCompany::create (amendment 414-2)',
     'app/Services/CompanySignup/NewCompany.php::create@setting' => 'NO-READ: the business_type of the approved request, written for the new company by CompanyProfile (CompanySetting::writeKey)',

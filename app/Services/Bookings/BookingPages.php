@@ -93,6 +93,17 @@ class BookingPages
         return array_filter($all, fn ($name, $key) => isset($keys[$key]), ARRAY_FILTER_USE_BOTH);
     }
 
+    /** Spec 436: page key => name of every page of $co that $userId sees (any type; the team rule as forUser). */
+    public static function seenBy(int $userId, string $co): array
+    {
+        $all = self::ofCompany($co);
+        $visible = self::visibleTo($userId, $co);
+        if ($visible === null) return $all;
+        $keys = array_flip(array_map(fn ($n) => Company::pageKey($n), $visible));
+
+        return array_filter($all, fn ($name, $key) => isset($keys[$key]), ARRAY_FILTER_USE_BOTH);
+    }
+
     /** The team rule (spec 389): null = every page. */
     public static function visibleTo(int $userId, string $co): ?array
     {

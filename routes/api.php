@@ -124,6 +124,8 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::get('/platform/companies', 'platformCompanies')->name('platform.companies');
         Route::post('/platform/companies/{id}/approve', 'platformApprove')->whereNumber('id')->name('platform.companies.approve');
         Route::post('/platform/companies/{id}/reject', 'platformReject')->whereNumber('id')->name('platform.companies.reject');
+        // Spec 436: a platform admin changes a company's business type (the company key in the path).
+        Route::post('/platform/companies/{company}/business-type', 'platformBusinessType')->where('company', '[a-z0-9][a-z0-9_-]{0,63}')->name('platform.companies.business-type');
     });
 
 // Spec 394: the signed page writes for the bot (SiteWriteGuard: its own key FORBEAST_SITE_WRITES_KEY, nonce,

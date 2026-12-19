@@ -31,19 +31,25 @@
         </select>
       </div>
       <div>
-        <label for="business_type">Business type</label>
-        <select id="business_type" name="business_type">
-          @foreach ($types as $value => $label)
-            <option value="{{ $value }}" @selected(old('business_type', $businessType) === $value)>{{ $label }}</option>
-          @endforeach
-        </select>
+        {{-- Spec 436: only the platform admins change the business type. --}}
+        @if ($canChangeType)
+          <label for="business_type">Business type</label>
+          <select id="business_type" name="business_type">
+            @foreach ($types as $value => $label)
+              <option value="{{ $value }}" @selected(old('business_type', $businessType) === $value)>{{ $label }}</option>
+            @endforeach
+          </select>
+        @else
+          <label>Business type</label>
+          <div style="padding:7px 0;font-size:13px;color:#0f172a" data-business-type>{{ $types[$businessType] ?? 'Orders' }}</div>
+        @endif
       </div>
     </div>
     <div id="industry-other-box" @if ($ind !== 'other') hidden @endif>
       <label for="industry_other">Your industry</label>
       <input type="text" id="industry_other" name="industry_other" maxlength="60" value="{{ old('industry_other', $industryOther) }}">
     </div>
-    <div class="cp-note">Choosing an industry suggests the business type; you can still change it.</div>
+    <div class="cp-note">{{ \App\Support\BusinessType::ONLY_PLATFORM }}</div>
     <label for="profile">Short profile</label>
     <textarea id="profile" name="profile" rows="3" maxlength="500">{{ old('profile', $profile) }}</textarea>
     <button class="cp-btn" type="submit">Save</button>
@@ -51,10 +57,8 @@
 
   <script>
     (function () {
-      var industry = document.getElementById('industry'), type = document.getElementById('business_type'), other = document.getElementById('industry-other-box');
+      var industry = document.getElementById('industry'), other = document.getElementById('industry-other-box');
       industry.addEventListener('change', function () {
-        var opt = industry.options[industry.selectedIndex];
-        if (opt) type.value = opt.getAttribute('data-suggest') || 'orders';
         other.hidden = industry.value !== 'other';
       });
     })();

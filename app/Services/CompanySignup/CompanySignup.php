@@ -231,6 +231,14 @@ final class CompanySignup
         ];
     }
 
+    /** Spec 436: the company $slug of companies(), or null when this server has no such company. */
+    public static function company(string $slug): ?array
+    {
+        foreach (self::companies() as $c) if ($c['slug'] === $slug) return $c;
+
+        return null;
+    }
+
     /** @return list<array{slug: string, name: string, active: bool, business_type: string, industry: ?string, owner_user_id: ?int}> */
     public static function companies(): array
     {

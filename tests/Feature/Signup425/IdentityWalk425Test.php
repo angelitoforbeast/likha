@@ -82,7 +82,7 @@ class IdentityWalk425Test extends Signup425TestCase
     {
         $out = [];
         foreach ($seed as $co => $s) {
-            $p = str_replace(['{id}', '{box}', '{action}'], [(string) $s['staff']->id, $s['box'], 'list'], $path);
+            $p = str_replace(['{id}', '{box}', '{action}', '{company}'], [(string) $s['staff']->id, $s['box'], 'list', $co], $path);
             if ($path === 'signup/status') $p .= '?gmail=' . rawurlencode(self::NEW_GMAIL);
             if (str_starts_with($path, 'bookings') && $method === 'GET') $p .= '?date=2026-12-15&page=Shop' . ($co === 'likha' ? 'L' : 'I') . '425';
             $out[] = $p;

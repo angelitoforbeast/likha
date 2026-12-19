@@ -5,8 +5,10 @@ namespace App\Services\Bookings;
 use App\Models\Appointment;
 use App\Support\AccountRoles;
 use App\Support\BusinessType;
+use App\Support\Company;
 use App\Support\NavAccess;
 use App\Support\PageType;
+use App\Support\PlatformAdmins;
 
 /**
  * Spec 412: the person's booking actions, the one place for the rights, shared by the site's screens (/bookings,
@@ -17,11 +19,15 @@ use App\Support\PageType;
  * - view and use (calendar, day, open times, add, change a booking): the site's permission map for /bookings
  *   (NavAccess: the role's Bookings link; the CEO and the Owner always), and the page among the person's pages (the org
  *   chart's teams, BookingPages);
- * - setup writes (services, staff, hours, settings, business type, key, sources, flow): the CEO and the Owner only.
+ * - setup writes (services, staff, hours, settings, key, sources, flow): the CEO and the Owner only;
+ * - spec 436: the setup follows the page's type (PageType), not the company's business type, and the company's business
+ *   type is changed by the platform admins only.
  */
 class BookingDesk
 {
     public const URL = '/bookings';
+    /** Spec 436: the setup of an Orders page (or with no Appointments page). */
+    public const ORDERS_PAGE = 'This page takes orders. Set its Type to Appointments in Page settings to take bookings.';
 
     public function __construct(private Bookings $bookings, private BookingView $view, private BookingSetup $setup, private BookingSettings $settings)
     {
@@ -127,13 +133,58 @@ class BookingDesk
         return ['booking' => $this->view->cards($co, $page, [$a])[0], 'clashes' => $this->view->clashCount($co, $page)];
     }
 
+    /**
+     * Spec 436: the setup of an Appointments page, whatever the company's business type: its services, staff, hours and
+     * settings, `page_type` (appointments) and the person's Appointments pages. No company business type in it. An Orders
+     * page of the person's, or no Appointments page at all: not_found with the plain line (ORDERS_PAGE), `page_type`
+     * orders, `page` (that page, or null) and `pages` (the Appointments pages), so the bot shows what the site shows.
+     */
     public function setupOf(int $userId, ?string $role, string $co, array $q): array
     {
-        $this->guard($co, $role);
-        $page = $this->page($userId, $co, $q['page'] ?? null, true);
+        $open = true;
+        try {
+            $this->guard($co, $role);
+        } catch (BookingError $e) {
+            // No Appointments page in the company: always a refusal below (the plain line for the person's own page).
+            if ($e->errorCode !== 'not_found') throw $e;
+            $open = false;
+        }
+        $target = $this->setupTarget($userId, $co, $q['page'] ?? null);
+        // A named page that is not one of the person's, or a person who sees no page of the company: as before.
+        if ($target['asked'] && !$target['matched'] || $target['page'] === null && !$target['seen']) throw new BookingError('not_found', 'Pick one of your pages.');
+        if (!$open || $target['page_type'] !== BusinessType::APPOINTMENTS) throw self::ordersPage($target['page'], $target['pages']);
 
-        return $this->view->setupOf($co, $page) + ['business_type' => BusinessType::of($co), 'business_types' => BusinessType::TYPES, 'can_edit' => self::canSetup($role),
-            'pages' => $this->pages($userId, $co)];
+        return $this->view->setupOf($co, $target['page']) + ['page_type' => BusinessType::APPOINTMENTS, 'can_edit' => self::canSetup($role), 'pages' => $target['pages']];
+    }
+
+    /**
+     * Spec 436: the page the Setup opens and its type. $asked (any spelling): an Appointments page of the person's (that
+     * page); an Orders page of the person's (that page, type orders). Else, and with no page asked, the first Appointments
+     * page the person sees (spec 424), or no page (type orders). `asked`: a page was named; `matched`: it is one of the
+     * person's pages; `seen`: the person sees some page of the company (none: "No pages yet").
+     *
+     * @return array{page: ?string, page_type: string, pages: list<array{key: string, name: string}>, asked: bool, matched: bool, seen: bool}
+     */
+    public function setupTarget(int $userId, string $co, mixed $asked): array
+    {
+        $pages = PageType::companyHasAppointments($co) ? $this->pages($userId, $co) : [];
+        $key = Company::pageKey(is_string($asked) ? $asked : '');
+        $out = ['pages' => $pages, 'asked' => $key !== ''];
+        if ($key !== '') {
+            foreach ($pages as $p) if ($p['key'] === $key) return $out + ['page' => $p['name'], 'page_type' => BusinessType::APPOINTMENTS, 'matched' => true, 'seen' => true];
+            $own = BookingPages::seenBy($userId, $co)[$key] ?? null;
+            if ($own !== null) return $out + ['page' => $own, 'page_type' => PageType::of($own, $co), 'matched' => true, 'seen' => true];
+        }
+        $out['matched'] = false;
+        if ($pages !== []) return $out + ['page' => $pages[0]['name'], 'page_type' => BusinessType::APPOINTMENTS, 'seen' => true];
+
+        return $out + ['page' => null, 'page_type' => BusinessType::ORDERS, 'seen' => BookingPages::seenBy($userId, $co) !== []];
+    }
+
+    /** Spec 436: the refusal of the setup of an Orders page (or with no Appointments page), with the plain line. */
+    public static function ordersPage(?string $page, array $pages): BookingError
+    {
+        return new BookingError('not_found', self::ORDERS_PAGE, ['page' => $page, 'page_type' => BusinessType::ORDERS, 'pages' => $pages]);
     }
 
     public function saveServices(int $userId, ?string $role, string $co, array $in): array
@@ -165,25 +216,35 @@ class BookingDesk
         return ['hours' => $this->setup->hours($staff), 'clashes_marked' => $r['clashes'], 'clashes' => $this->view->clashCount($co, $page)];
     }
 
-    /** {page, slot_step, horizon_days, min_notice_min, reminder_lead_min, reminder_text, enabled, auto_confirm, business_type?} */
+    /**
+     * {page, slot_step, horizon_days, min_notice_min, reminder_lead_min, reminder_text, enabled, auto_confirm}. Spec 436: a
+     * `business_type` in it is refused (403, nothing saved) unless the person is a platform admin.
+     */
     public function saveSettings(int $userId, ?string $role, string $co, array $in): array
     {
         $this->guard($co, $role, true);
         $page = $this->page($userId, $co, $in['page'] ?? null);
+        if (array_key_exists('business_type', $in)) self::mayChangeBusinessType($userId);
         $errors = $this->settings->save($page, $in, $userId);
         if ($errors) throw new BookingError('invalid', (string) reset($errors), ['fields' => $errors]);
         if (array_key_exists('business_type', $in) && ($e = BusinessType::set($co, $in['business_type']))) throw BookingError::invalid($e);
 
-        return ['settings' => $this->settings->of($page), 'business_type' => BusinessType::of($co)];
+        return ['settings' => $this->settings->of($page), 'page_type' => BusinessType::APPOINTMENTS];
     }
 
-    /** The CEO/Owner sets the company's business type (works while the company is Orders, so it can be switched on). */
-    public function setBusinessType(?string $role, string $co, mixed $type): string
+    /** Spec 436: a platform admin sets the company's business type; everyone else is refused (403). */
+    public function setBusinessType(int $userId, string $co, mixed $type): string
     {
-        if (!self::canSetup($role)) throw new BookingError('forbidden', "You can't do this.");
+        self::mayChangeBusinessType($userId);
         if ($e = BusinessType::set($co, $type)) throw BookingError::invalid($e);
 
         return BusinessType::of($co);
+    }
+
+    /** Spec 436: only the platform admins change a company's business type (after sign-up). */
+    public static function mayChangeBusinessType(int $userId): void
+    {
+        if (!PlatformAdmins::is($userId)) throw new BookingError('forbidden', BusinessType::ONLY_PLATFORM);
     }
 
     public static function active(Appointment $a): bool
