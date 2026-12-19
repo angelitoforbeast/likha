@@ -36,7 +36,8 @@ class BookingView
             ->when($serviceId !== null, fn ($w) => $w->where('service_id', $serviceId))->orderBy('starts_at')->orderBy('id')->limit(5000);
         Company::scopeHost($q, 'host_scope', $co);
         $days = [];
-        foreach ($q->get(['id', 'service_id', 'starts_at', 'clash', 'status']) as $a) {
+        // Spec 445: a flagged record (no name, a bad date or time) is not on the calendar.
+        foreach (app(CalendarFields::class)->cardable($page, $q->get(['id', 'service_id', 'starts_at', 'clash', 'status', 'customer_name'])) as $a) {
             $d = $a->starts_at->format('Y-m-d');
             $days[$d] ??= ['date' => $d, 'count' => 0, 'chips' => [], 'more' => 0, 'clashes' => 0];
             $days[$d]['count']++;
@@ -73,7 +74,7 @@ class BookingView
             ->where(fn ($w) => $w->where('source', '!=', Appointment::BLOCK)->orWhere('status', 'blocked'))
             ->orderBy('starts_at')->orderBy('id')->limit(500);
         Company::scopeHost($q, 'host_scope', $co);
-        $list = $q->get();
+        $list = app(CalendarFields::class)->cardable($page, $q->get()); // Spec 445: no card for a flagged record
         $cards = $this->cards($co, $page, $list->all());
         $live = $list->filter(fn ($a) => $a->status !== 'cancelled' && !$a->isBlock());
         $messenger = $live->where('source', 'messenger')->count();
@@ -96,8 +97,9 @@ class BookingView
         $rows = AppointmentField::query()->whereIn('appointment_id', $ids)->orderBy('id')->get()->groupBy('appointment_id');
         $history = AppointmentHistory::query()->whereIn('appointment_id', $ids)->orderBy('id')->limit(5000)->get()->groupBy('appointment_id');
         $cfg = $this->settings->of($page);
+        $cardFields = app(CalendarFields::class); // Spec 445: the card shows the picked custom fields that have a value
 
-        return array_map(function (Appointment $a) use ($services, $staff, $rows, $history, $cfg) {
+        return array_map(function (Appointment $a) use ($services, $staff, $rows, $history, $cfg, $cardFields, $page) {
             $s = $services[$a->service_id] ?? null;
             $labels = collect((array) ($s?->fields ?? []))->pluck('label', 'key');
             $st = $a->staff_id ? ($staff[$a->staff_id] ?? null) : null;
@@ -118,7 +120,7 @@ class BookingView
                 'notes' => $a->notes !== null ? (string) $a->notes : null, 'cancel_reason' => $a->cancel_reason !== null ? (string) $a->cancel_reason : null,
                 'service' => $block ? null : ['id' => (int) $a->service_id, 'name' => $s ? (string) $s->name : 'Service', 'color' => $s ? (string) $s->color : 'slate'],
                 'staff' => $st ? ['id' => (int) $st->id, 'name' => (string) $st->name, 'label' => $st->label()] : null,
-                'fields' => $fields->map(fn ($f) => ['key' => (string) $f->key, 'label' => (string) ($labels[$f->key] ?? ucfirst(str_replace('_', ' ', $f->key))), 'value' => (string) $f->value])->values()->all(),
+                'fields' => $cardFields->cardFields($page, $fields->map(fn ($f) => ['key' => (string) $f->key, 'label' => (string) ($labels[$f->key] ?? ucfirst(str_replace('_', ' ', $f->key))), 'value' => (string) $f->value])->values()->all()),
                 'reminder' => self::reminder($a, $cfg),
                 'clash' => (bool) $a->clash && $a->active(),
                 'conversation_url' => $a->psid && $a->page_id ? '/chatbot/inbox?' . http_build_query(['page_id' => $a->page_id, 'psid' => $a->psid]) : null,

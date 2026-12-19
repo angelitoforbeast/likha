@@ -32,6 +32,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
           <select id="bk-service" aria-label="Service"><option value="">All services</option></select>
         </label>
+        @if ($page)<a class="bk-btn-ghost" id="bk-raw" href="{{ url('/bookings/raw') . '?page=' . rawurlencode($page) }}">Raw data</a>@endif{{-- Spec 445 --}}
         @if ($canSetup)
           <a class="bk-btn-ghost" id="bk-setup" href="{{ url('/bookings/setup') . ($page ? '?page=' . rawurlencode($page) : '') }}">Setup</a>
         @endif
@@ -547,5 +548,6 @@
     refresh();
   })();
   </script>
+  @include('bookings._open_booking'){{-- Spec 445: ?booking=ID highlights that card --}}
   @endif
 </x-layout>
