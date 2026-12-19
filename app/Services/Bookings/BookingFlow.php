@@ -64,9 +64,11 @@ class BookingFlow
         });
     }
 
-    /** The version note of a flow made by "Create booking flow", and of one refreshed from the template (spec 440). */
+    /** The version note of a flow made by "Create booking flow", and of one refreshed from the template (specs 440, 442). */
     public const CREATE_NOTE = 'Booking flow (spec 412)';
-    public const REFRESH_NOTE = 'Booking flow refreshed from the template (spec 440)';
+    public const REFRESH_NOTE = 'Booking flow refreshed from the template (spec 442)';
+    /** Spec 442: the notes of earlier refreshes, still the template's (a flow refreshed by 440 is unedited). */
+    public const EARLIER_REFRESH_NOTES = ['Booking flow refreshed from the template (spec 440)'];
     /** At most this many version rows are read to tell whether the owner edited the flow (the editor keeps 50). */
     private const READ_VERSIONS = 60;
 
@@ -142,7 +144,8 @@ class BookingFlow
         if (!Schema::hasTable('chatbot_flow_versions')) return sprintf($edited, 'its versions can\'t be read');
         $rows = DB::table('chatbot_flow_versions')->where('flow_id', $flow->id)->orderBy('id')->limit(self::READ_VERSIONS)->get(['note', 'graph']);
         if ($rows->isEmpty() || $rows->first()->note !== self::CREATE_NOTE) return sprintf($edited, 'its first version is not the one "Create booking flow" made');
-        if ($rows->contains(fn ($r) => !in_array($r->note, [self::CREATE_NOTE, self::REFRESH_NOTE], true))) return sprintf($edited, 'it was published from the flow editor');
+        $template = array_merge([self::CREATE_NOTE, self::REFRESH_NOTE], self::EARLIER_REFRESH_NOTES);
+        if ($rows->contains(fn ($r) => !in_array($r->note, $template, true))) return sprintf($edited, 'it was published from the flow editor');
         if ($flow->draft_graph !== null && $flow->draft_graph !== $flow->graph) return sprintf($edited, 'it has unpublished changes');
         if (json_decode((string) $rows->last()->graph, true) !== $flow->graph) return sprintf($edited, 'its live graph is not the one the template made');
 
@@ -192,7 +195,7 @@ class BookingFlow
             $edges[] = ['from' => $from, 'port' => $port, 'to' => $to];
         };
         // Spec 440: an AI step that reads a value gets no chat history (the reply is {{last_input}}, the lists are in its
-        // prompt), else it answers like the chatbot from the old conversation; the steps that write to the customer keep it.
+        // prompt), else it answers like the chatbot from the old conversation. Spec 442: the offer and the retry too.
         $ai = fn (string $system, string $saveTo, int $tokens = 60, int $history = 0) => ['model' => 'gpt-4o-mini', 'system' => $system, 'user' => '{{last_input}}',
             'history' => $history, 'max_tokens' => $tokens, 'save_to' => $saveTo, 'send' => false];
         $language = 'Answer in Taglish unless the customer writes in another language; then answer in their language.';
@@ -231,7 +234,11 @@ class BookingFlow
         foreach ($pending as [$from, $port]) $wire($from, $port, $find);
         $noTimes = $add('send', $say('Pasensya na po, walang bakanteng oras para sa {{booking_service}} sa {{booking_day}}. Pumili po ng ibang araw.'), -200);
         $wire($find, 'none', $noTimes);
-        $offer = $add('ai', $ai('You book appointments for this page. Tell the customer the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which time they want. Keep it short. ' . $language, 'booking_answer', 200, 10));
+        // Spec 442: the offer and the retry read no chat history either (an earlier failed attempt in the chat made the offer
+        // call an open time taken); they get the open times in the prompt and the customer's last message ({{last_input}}).
+        $allOpen = 'Every time in this list is open. Never say that a listed time is taken or already booked.';
+        $offer = $add('ai', $ai('You book appointments for this page. The open times for {{booking_service}} on {{booking_day}} are: {{booking_times}}. ' . $allOpen
+            . ' Tell the customer these open times and ask which time they want. Keep it short. ' . $language, 'booking_answer', 200));
         $wire($find, 'open', $offer);
         $offerSend = $add('send', $ask('{{booking_answer}}', 'booking_reply'));
         $wire($offer, 'success', $offerSend);
@@ -245,7 +252,9 @@ class BookingFlow
         $wire($booked, 'booked', $done);
         $again = $add('booking_open_times', $open(), 260);
         $wire($booked, 'taken', $again);
-        $retry = $add('ai', $ai('The time the customer picked could not be booked. Say so briefly, and offer these open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which one they want. ' . $language, 'booking_answer', 200, 10), 260);
+        // {{booking_time}} here is the booking step's result: the time it tried and could not book (BookingSteps, taken).
+        $retry = $add('ai', $ai('You book appointments for this page. The booking step could not book {{booking_time}}: that time was just taken. Say so briefly. Name only {{booking_time}} as taken. '
+            . 'Then offer the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. ' . $allOpen . ' Ask which one they want. Keep it short. ' . $language, 'booking_answer', 200), 260);
         $wire($again, 'open', $retry);
         $wire($again, 'none', $noTimes);
         $retrySend = $add('send', $ask('{{booking_answer}}', 'booking_reply'), 260);

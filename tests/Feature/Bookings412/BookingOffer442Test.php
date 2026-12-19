@@ -167,8 +167,9 @@ class BookingOffer442Test extends BookingTestCase
         // A flow made by "Create booking flow", then refreshed by 440 (offer and retry with history 10 then).
         $flow = Company::as('likha', fn () => app(BookingFlow::class)->create('likha', self::PAGE, null));
         $g = $flow->graph;
-        foreach ($g['nodes'] as &$n) if ($n['type'] === 'ai' && $n['config']['save_to'] === 'booking_answer') $n['config']['history'] = 10;
+        foreach ($g['nodes'] as &$n) if ($n['type'] === 'ai' && ChatbotVars::norm((string) $n['config']['save_to']) === 'booking answer') $n['config']['history'] = 10;
         unset($n);
+        $this->assertNotSame($flow->graph, $g, 'the 440 graph differs from the template');
         DB::table('chatbot_flows')->where('id', $flow->id)->update(['graph' => json_encode($g), 'draft_graph' => null]);
         DB::table('chatbot_flow_versions')->insert(['flow_id' => $flow->id, 'graph' => json_encode($g), 'note' => 'Booking flow refreshed from the template (spec 440)', 'published_by' => null, 'created_at' => now()]);
 

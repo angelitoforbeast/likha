@@ -254,6 +254,8 @@ class BookingSteps
                 default => 'failed',
             };
             [$note, $values] = [($run->test ? 'Test: ' : '') . $label . ' → ' . str_replace('_', ' ', $port) . ': ' . $e->getMessage(), ['reason' => $e->getMessage()]];
+            // Spec 442: a time just taken gives the time the step tried (clean, e.g. "9:00 AM"), for the retry message.
+            if ($port === 'taken' && ($day = OpenTimes::day($in['date'] ?? '')) && ($at = OpenTimes::time($day, $in['time'] ?? ''))) $values['time'] = OpenTimes::label($at);
         } catch (Throwable $e) {
             report($e);
             [$port, $note, $values] = ['failed', $label . ' failed: the bookings could not be read or saved. Try again.', ['reason' => 'The booking could not be saved. Try again.']];

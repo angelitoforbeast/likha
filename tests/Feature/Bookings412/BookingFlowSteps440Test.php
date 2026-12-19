@@ -75,10 +75,10 @@ class BookingFlowSteps440Test extends BookingTestCase
             $this->assertStringContainsString('Otherwise answer with: any', self::aiNode($graph, 'booking_staff')['config']['system']);
             $this->assertStringContainsString('answer with {{booking_first}}', self::aiNode($graph, 'booking_time')['config']['system']);
 
-            // The steps that write to the customer (the offer and the retry) keep the chat history.
+            // The steps that write to the customer (the offer and the retry): spec 442 gives them history 0 too.
             $writers = collect($graph['nodes'])->filter(fn ($n) => $n['type'] === 'ai' && ChatbotVars::norm((string) $n['config']['save_to']) === 'booking answer')->values();
             $this->assertCount(2, $writers);
-            foreach ($writers as $w) $this->assertSame(10, $w['config']['history']);
+            foreach ($writers as $w) $this->assertSame(0, $w['config']['history']);
         }
 
         // The retry pick: the retry message's reply goes to the same value-only time pick.
@@ -251,7 +251,7 @@ class BookingFlowSteps440Test extends BookingTestCase
         $this->assertContains('Pakibigay po ng mobile number ninyo para ma-contact namin kayo tungkol sa appointment.', self::texts($now->graph));
         $notes = $this->versions($flow);
         $this->assertCount(2, $notes);
-        $this->assertSame('Booking flow refreshed from the template (spec 440)', $notes[1]);
+        $this->assertSame(BookingFlow::REFRESH_NOTE, $notes[1], 'spec 442: the refresh note names 442');
         $this->assertSame($now->graph, json_decode((string) DB::table('chatbot_flow_versions')->where('flow_id', $flow->id)->orderByDesc('id')->value('graph'), true));
 
         // A second run: nothing to do (still a template flow, not edited).
