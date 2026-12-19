@@ -6,15 +6,18 @@ use App\Services\CompanySignup\CompanySignup;
 use App\Services\CompanySignup\SignupLogo;
 use App\Services\CompanySignup\SignupRefused;
 use App\Services\CompanySignup\SignupRequests;
+use App\Support\BusinessType;
 use App\Support\CompanyProfile;
 use App\Support\PlatformAdmins;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Spec 414: /platform/companies, for the platform admins only (404 for everyone else, before anything is read): the
  * pending company requests with Approve / Reject (reason), the companies of this server, and the platform admin list.
+ * Spec 436: the one screen where a company's business type is changed after sign-up.
  */
 class PlatformCompaniesController extends Controller
 {
@@ -84,6 +87,18 @@ class PlatformCompaniesController extends Controller
         }
 
         return redirect('/platform/companies')->with('success', 'Rejected: ' . $req['name'] . '.');
+    }
+
+    /** Spec 436: a platform admin changes the business type of a company of this server ({business_type}). */
+    public function businessType(Request $request, string $slug)
+    {
+        $admin = $this->admin();
+        $company = CompanySignup::company($slug);
+        if ($company === null) abort(404);
+        if ($e = BusinessType::set($slug, $request->input('business_type'))) return back()->withErrors(['business_type' => $e]);
+        Log::notice('COMPANY_BUSINESS_TYPE_CHANGED', ['company' => $slug, 'type' => BusinessType::of($slug), 'by' => $admin]);
+
+        return redirect('/platform/companies')->with('success', 'Business type of ' . $company['name'] . ': ' . BusinessType::label($slug) . '.');
     }
 
     public function logo(int $id)

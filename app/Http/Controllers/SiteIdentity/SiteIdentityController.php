@@ -16,6 +16,7 @@ use App\Services\SiteIdentity\People;
 use App\Services\SiteIdentity\SignInCheck;
 use App\Services\SiteIdentity\SiteMenu;
 use App\Support\AccountRoles;
+use App\Support\BusinessType;
 use App\Services\SiteIdentity\SignupCompanySigner;
 use App\Support\Company;
 use App\Support\PlatformAdmins;
@@ -26,6 +27,7 @@ use App\Support\OrgChart\OrgChartStore;
 use App\Support\OrgChart\TeamPages;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -472,6 +474,22 @@ class SiteIdentityController extends Controller
             }
 
             return ['request' => CompanySignup::shape($req)];
+        });
+    }
+
+    /**
+     * Spec 436 POST platform/companies/{company}/business-type {business_type}: a platform admin changes a company's
+     * business type (404 for anyone else, as every platform route): {company}.
+     */
+    public function platformBusinessType(Request $request, string $company): Response
+    {
+        return $this->run($request, function (array $body, Actor $actor) use ($company) {
+            self::platformAdmin($actor);
+            if (CompanySignup::company($company) === null) throw new IdentityError('not_found');
+            if ($e = BusinessType::set($company, $body['business_type'] ?? null)) throw new IdentityError('invalid', $e);
+            Log::notice('COMPANY_BUSINESS_TYPE_CHANGED', ['company' => $company, 'type' => BusinessType::of($company), 'by' => $actor->id]);
+
+            return ['company' => CompanySignup::company($company)];
         });
     }
 

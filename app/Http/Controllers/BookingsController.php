@@ -18,8 +18,9 @@ use Throwable;
 /**
  * Spec 412: /bookings (the Booking calendar) and /bookings/setup, and the JSON of their actions. The rights are
  * BookingDesk's (the same as the bot's identity API): an Appointments company only (404 otherwise), the permission map of
- * /bookings for viewing and using, the CEO and the Owner for the setup. The setup page itself opens for the CEO/Owner of
- * an Orders company too, so the business type can be switched there.
+ * /bookings for viewing and using, the CEO and the Owner for the setup. Spec 436: the setup page opens for the CEO/Owner
+ * of any company and follows the page's type (an Orders page reads one plain line); the company's business type is not
+ * on it (only the platform admins change it, on /platform/companies).
  */
 class BookingsController extends Controller
 {
@@ -51,15 +52,15 @@ class BookingsController extends Controller
     {
         [$uid, $role, $co] = $this->who();
         if (!BookingDesk::canSetup($role)) abort(404);
-        // Spec 424: the calendar and setup are for the company's Appointments pages (an Orders company with one counts).
-        $appointments = \App\Support\PageType::companyHasAppointments($co);
-        $pages = $appointments ? $this->desk->pages($uid, $co) : [];
-        $page = $this->initialPage($request, $pages);
+        // Spec 436: the setup follows the page's type (spec 424), never the company's business type: an Appointments page
+        // has its sections; an Orders page, or no Appointments page, the plain line. No company Business type box.
+        $target = $this->desk->setupTarget($uid, $co, $request->query('page'));
+        $appointments = $target['page_type'] === BusinessType::APPOINTMENTS;
 
         return view('bookings.setup', [
-            'pages' => $pages, 'company' => Company::name($co), 'page' => $page, 'businessType' => BusinessType::of($co), 'types' => BusinessType::TYPES,
-            'appointments' => $appointments,
-            'flow' => $appointments && $page !== null ? $this->flowOf($page) : null, 'repliesOn' => BotcakeOutbox::enabled(),
+            'pages' => $target['pages'], 'company' => Company::name($co), 'page' => $appointments ? $target['page'] : null,
+            'appointments' => $appointments, 'empty' => !$target['seen'], 'ordersLine' => BookingDesk::ORDERS_PAGE,
+            'flow' => $appointments ? $this->flowOf($target['page']) : null, 'repliesOn' => BotcakeOutbox::enabled(),
         ]);
     }
 
@@ -120,7 +121,8 @@ class BookingsController extends Controller
 
     public function businessType(Request $request): JsonResponse
     {
-        return $this->json(fn ($uid, $role, $co) => ['business_type' => $this->desk->setBusinessType($role, $co, $request->input('business_type'))]);
+        // Spec 436: the platform admins only (403 for everyone else); the setup screen has no box for it any more.
+        return $this->json(fn ($uid, $role, $co) => ['business_type' => $this->desk->setBusinessType($uid, $co, $request->input('business_type'))]);
     }
 
     public function flow(Request $request): JsonResponse

@@ -9,7 +9,7 @@ use App\Support\NavMenu;
 /**
  * Spec 412 screens: /bookings and /bookings/setup (who opens them, by business type and role), the Bookings menu link
  * (amendment 412-1: Appointments companies only, through the permission map), the Business type box on
- * /owner/integrations, and customer text kept as text.
+ * /owner/integrations (spec 436: shown only), and customer text kept as text.
  */
 class BookingScreensTest extends BookingTestCase
 {
@@ -54,14 +54,16 @@ class BookingScreensTest extends BookingTestCase
         $this->actingAs($staff)->putJson('/bookings/setup/settings', ['page' => 'Luna Dental', 'slot_step' => 30])->assertForbidden();
         $this->actingAs($staff)->postJson('/bookings/setup/business-type', ['business_type' => 'orders'])->assertForbidden();
 
-        // An Orders company: no calendar; the CEO still opens the setup to switch the business type.
+        // An Orders company: no calendar. Spec 436 (was: the CEO switched the business type here): the setup reads the
+        // plain line with no company Business type box ("No pages yet" here: Incepxion has no page in this test), and only
+        // the platform admins change the business type.
         $theirs = $this->person('incepxion', 'CEO');
         $this->actingAs($theirs)->get('/bookings')->assertNotFound();
         $this->actingAs($theirs)->getJson('/bookings/data/calendar')->assertNotFound();
-        $this->actingAs($theirs)->get('/bookings/setup')->assertOk()->assertSee('Business type')->assertDontSee('id="bks-create-flow"', false);
-        $this->actingAs($theirs)->postJson('/bookings/setup/business-type', ['business_type' => 'shop'])->assertStatus(422);
-        $this->actingAs($theirs)->postJson('/bookings/setup/business-type', ['business_type' => 'appointments'])->assertOk()->assertJsonPath('business_type', 'appointments');
-        $this->assertTrue(BusinessType::appointments('incepxion'));
+        $this->actingAs($theirs)->get('/bookings/setup')->assertOk()->assertSee('No pages yet')->assertDontSee('Business type')->assertDontSee('id="bks-create-flow"', false);
+        $this->actingAs($theirs)->postJson('/bookings/setup/business-type', ['business_type' => 'shop'])->assertForbidden();
+        $this->actingAs($theirs)->postJson('/bookings/setup/business-type', ['business_type' => 'appointments'])->assertForbidden()->assertJsonPath('message', BusinessType::ONLY_PLATFORM);
+        $this->assertFalse(BusinessType::appointments('incepxion'));
     }
 
     public function test_the_bookings_link_is_for_appointments_companies_through_the_permission_map(): void

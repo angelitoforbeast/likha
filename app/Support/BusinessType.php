@@ -19,6 +19,11 @@ final class BusinessType
     public const APPOINTMENTS = 'appointments';
     /** value => the label on screen */
     public const TYPES = [self::ORDERS => 'Orders', self::APPOINTMENTS => 'Appointments'];
+    /**
+     * Spec 436: after sign-up only the platform admins change a company's business type (it is the type of every page
+     * without its own); every other path refuses with this (403).
+     */
+    public const ONLY_PLATFORM = "Only the platform admins can change a company's business type.";
 
     public static function of(?string $co = null): string
     {

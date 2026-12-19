@@ -130,7 +130,8 @@ final class CompanyProfile
     {
         self::write(self::INDUSTRY, $co, $clean['industry'] ?? '');
         self::write(self::INDUSTRY_OTHER, $co, $clean['industry_other'] ?? '');
-        self::write(self::BUSINESS_TYPE, $co, $clean['business_type'] ?? self::ORDERS);
+        // Spec 436: written only when given (a sign-up, a platform admin); a profile save without it keeps the type.
+        if (array_key_exists('business_type', $clean)) self::write(self::BUSINESS_TYPE, $co, $clean['business_type'] ?? self::ORDERS);
         if (array_key_exists('profile', $clean)) self::write(self::PROFILE, $co, $clean['profile'] ?? '');
     }
 

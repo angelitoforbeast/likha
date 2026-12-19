@@ -132,7 +132,7 @@
     </section>
 
     <section class="p-card">
-      <div class="p-head"><div class="p-title">Companies</div><div class="p-sub">The companies of this site.</div></div>
+      <div class="p-head"><div class="p-title">Companies</div><div class="p-sub">The companies of this site. The business type is the type of every page without its own Type; only platform admins change it.</div></div>
       <div class="p-scroll"><table class="p-table">
         <thead><tr><th>Company</th><th>Key</th><th>State</th><th>Industry</th><th>Business type</th><th>Owner account</th></tr></thead>
         <tbody>
@@ -142,7 +142,15 @@
             <td data-label="Key">{{ $c['slug'] }}</td>
             <td data-label="State"><span class="p-pill {{ $c['active'] ? 'p-active' : 'p-inactive' }}">{{ $c['active'] ? 'Active' : 'Inactive' }}</span></td>
             <td data-label="Industry">{{ \App\Support\CompanyProfile::industryLabel($c['industry'], \App\Support\CompanyProfile::industryOther($c['slug'])) ?: 'Not set' }}</td>
-            <td data-label="Business type">{{ $types[$c['business_type']] ?? 'Orders' }}</td>
+            <td data-label="Business type">
+              {{-- Spec 436: the platform admins' business type control. --}}
+              <form method="POST" action="{{ url('/platform/companies/' . rawurlencode($c['slug']) . '/business-type') }}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" data-business-type-form="{{ $c['slug'] }}">@csrf
+                <select name="business_type" aria-label="Business type of {{ $c['name'] }}" style="border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;font-size:12px;background:#fff">
+                  @foreach ($types as $value => $label)<option value="{{ $value }}" @selected(($c['business_type'] ?? 'orders') === $value)>{{ $label }}</option>@endforeach
+                </select>
+                <button class="p-btn p-light" type="submit">Change</button>
+              </form>
+            </td>
             <td data-label="Owner account">{{ $c['owner_user_id'] ? '#' . $c['owner_user_id'] : 'None' }}</td>
           </tr>
         @endforeach

@@ -4,8 +4,9 @@
 
   @include('bookings._style')
 
-  {{-- Spec 412: /bookings/setup, for the CEO and the Owner. The business type (amendment 412-1) first; for an Appointments
-       company the page's services, staff, hours, booking settings and the Messenger booking flow. Names are put in as text. --}}
+  {{-- Spec 412: /bookings/setup, for the CEO and the Owner: the page's services, staff, hours, booking settings and the
+       Messenger booking flow. Names are put in as text. Spec 436: it follows the page's type (spec 424): an Orders page, or
+       no Appointments page, reads one plain line; the company's business type is not here (platform admins only). --}}
   <div class="bk" id="bks" data-page="{{ $page }}" data-appointments="{{ $appointments ? '1' : '0' }}">
     <div class="bk-top">
       <div>
@@ -13,10 +14,13 @@
         <div class="bk-sub">{{ $company }} · services, staff and hours per page. All times in Manila (GMT+8).</div>
       </div>
       <div class="bk-tools">
-        @if ($appointments && count($pages) > 1)
+        @if (count($pages) > 1 || !$appointments && count($pages) > 0)
           <label class="bk-pick">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13H4zm5-2h6v-6H9v6z" fill="currentColor"/></svg>
             <select id="bks-page" aria-label="Page">
+              @if (!$appointments)
+                <option value="" selected disabled>Appointments pages</option>
+              @endif
               @foreach ($pages as $p)
                 <option value="{{ $p['name'] }}" @selected($p['name'] === $page)>{{ $p['name'] }}</option>
               @endforeach
@@ -31,27 +35,11 @@
       </div>
     </div>
 
-    <section class="bk-card-box bk-sec" id="bks-type">
-      <div class="bk-sec-head">
-        <div>
-          <h3>Business type</h3>
-          <p>Orders: the site's order screens. Appointments: the Booking calendar, the booking steps of the chatbot flow editor and the "Create booking flow" button; every page of the company can take bookings. One setting for the whole company.</p>
-        </div>
-      </div>
-      <div class="bk-row-acts">
-        <label class="bk-pick"><select id="bks-type-select" aria-label="Business type">
-          @foreach ($types as $value => $label)
-            <option value="{{ $value }}" @selected($value === $businessType)>{{ $label }}</option>
-          @endforeach
-        </select></label>
-        <button type="button" class="bk-btn" id="bks-type-save">Save business type</button>
-        <span class="bk-hint" id="bks-type-msg"></span>
-      </div>
-    </section>
-
-    @if ($appointments && !$page)
+    @if (!$appointments && $empty)
       <div class="bk-card-box bk-empty"><div class="bk-empty-title">No pages yet</div><p>When the company has a Facebook page, set up its services here.</p></div>
-    @elseif ($appointments)
+    @elseif (!$appointments)
+      <div class="bk-card-box bk-empty" id="bks-orders"><p>{{ $ordersLine }}</p></div>
+    @else
       <section class="bk-card-box bk-sec" id="bks-services">
         <div class="bk-sec-head"><div><h3>Services</h3><p>What customers book, how long it takes and its color on the calendar. Custom fields are the questions a booking of the service asks (the flow asks them; a required one must be answered).</p></div></div>
         <table class="bk-table"><thead><tr><th>Name</th><th style="width:110px">Minutes</th><th style="width:110px">Price</th><th style="width:120px">Color</th><th style="width:70px">On</th><th style="width:120px"></th></tr></thead><tbody id="bks-svc-rows"></tbody></table>
@@ -109,14 +97,8 @@
     }
     function toast(text) { const t = $('bks-toast'); t.textContent = text; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3200); }
 
-    $('bks-type-save').onclick = async () => {
-      const msg = $('bks-type-msg');
-      try {
-        await api('POST', '/bookings/setup/business-type', { business_type: $('bks-type-select').value });
-        msg.textContent = 'Saved.';
-        setTimeout(() => location.reload(), 400);
-      } catch (e) { msg.textContent = e.message; }
-    };
+    const pick = $('bks-page');
+    if (pick) pick.onchange = () => { if (pick.value) location.href = '/bookings/setup?page=' + encodeURIComponent(pick.value); };
     if (root.dataset.appointments !== '1' || !root.dataset.page) return;
 
     const st = { page: root.dataset.page, data: null, services: [], staff: [], hoursFor: null, hours: null };
@@ -321,8 +303,6 @@
       try { const r = await api('POST', '/bookings/setup/flow', { page: st.page }); flowMsg('Created "' + r.flow.name + '" and set it as this page’s flow.'); await load(); } catch (e) { flowMsg(e.message); }
     };
 
-    const pick = $('bks-page');
-    if (pick) pick.onchange = () => { location.href = '/bookings/setup?page=' + encodeURIComponent(pick.value); };
     load().catch((e) => toast(e.message));
   })();
   </script>

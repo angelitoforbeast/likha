@@ -59,16 +59,21 @@ class IndustryTest extends Signup414TestCase
         $page = $this->get(self::INCEPXION . '/company/profile');
         $page->assertOk()->assertSee('Company profile')->assertSee('Industry')->assertSee('Business type')->assertSee('Likha');
 
+        // Spec 436 (was: the Owner also changed the Business type here): another business type is refused and nothing
+        // is saved; without one the Industry and the profile are saved and the type stays (no suggestion applied).
         $this->post(self::INCEPXION . '/company/profile', ['industry' => 'medical_clinic', 'business_type' => 'appointments', 'profile' => 'Clinic.'])
+            ->assertForbidden();
+        $this->assertNull(CompanyProfile::industry('likha'));
+        $this->post(self::INCEPXION . '/company/profile', ['industry' => 'medical_clinic', 'profile' => 'Clinic.'])
             ->assertRedirect('/company/profile');
         $this->assertSame('medical_clinic', CompanyProfile::industry('likha'));
-        $this->assertSame('appointments', CompanyProfile::businessType('likha'));
+        $this->assertSame('orders', CompanyProfile::businessType('likha'));
         $this->assertSame('Clinic.', CompanyProfile::profile('likha'));
         // Kept per company: Incepxion's are untouched.
         $this->assertNull(CompanyProfile::industry('incepxion'));
         $this->assertSame('orders', CompanyProfile::businessType('incepxion'));
 
-        $this->post(self::INCEPXION . '/company/profile', ['industry' => 'other', 'industry_other' => 'Vet', 'business_type' => 'appointments'])
+        $this->post(self::INCEPXION . '/company/profile', ['industry' => 'other', 'industry_other' => 'Vet'])
             ->assertRedirect('/company/profile');
         $this->assertSame(['other', 'Vet'], [CompanyProfile::industry('likha'), CompanyProfile::industryOther('likha')]);
         $this->post(self::INCEPXION . '/company/profile', ['industry' => '', 'business_type' => 'orders'])->assertRedirect('/company/profile');

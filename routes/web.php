@@ -143,6 +143,8 @@ Route::middleware(['auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allow
         Route::post('/{id}/approve', 'approve')->whereNumber('id')->middleware('throttle:60,1')->name('approve');
         Route::post('/{id}/reject', 'reject')->whereNumber('id')->middleware('throttle:60,1')->name('reject');
         Route::get('/{id}/logo', 'logo')->whereNumber('id')->name('logo');
+        // Spec 436: the platform admins change a company's business type (nobody else can).
+        Route::post('/{slug}/business-type', 'businessType')->where('slug', '[a-z0-9][a-z0-9_-]{0,63}')->middleware('throttle:30,1')->name('business-type');
         Route::post('/admins', 'addAdmin')->middleware('throttle:30,1')->name('admins.add');
         Route::post('/admins/{id}/remove', 'removeAdmin')->whereNumber('id')->middleware('throttle:30,1')->name('admins.remove');
     });
