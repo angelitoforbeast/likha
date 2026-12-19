@@ -3,6 +3,7 @@
   <x-slot name="heading">Bookings</x-slot>
 
   @include('bookings._style')
+@include('bookings._reminder_style'){{-- Spec 447 --}}
 
   {{-- Spec 412: the Booking calendar. The month and the selected day come from /bookings/data/*; customer names, phones,
        notes and custom field values are put on the page as text only (textContent), never as HTML. --}}
@@ -242,6 +243,7 @@
       top.append(t, badges);
       c.append(top, el('h4', 'bk-name', b.notes || 'Blocked time'));
       if (b.staff) c.append(iconLine('person', b.staff.label));
+      c.append(reminderBox(b)); // spec 447: No Messenger chat
       const acts = el('div', 'bk-acts');
       if (b.can_edit) {
         const e = el('button', 'bk-act', 'Edit block'); e.type = 'button'; e.onclick = () => blockTime(b); acts.append(e);
@@ -278,19 +280,7 @@
         b.fields.forEach((x) => { const r = el('div', 'bk-field'); r.append(el('span', null, x.label), el('b', null, x.value)); f.append(r); });
         c.append(f);
       }
-      if (b.psid) {
-        const r = b.reminder;
-        const rem = el('div', 'bk-rem bk-rem-' + r.status);
-        rem.append(el('div', 'bk-rem-src', 'Messenger'));
-        const head = el('div', 'bk-rem-head'); head.append(el('b', null, 'Appointment reminder'), el('span', 'bk-rem-st', r.status_label)); rem.append(head);
-        if (r.at_label) rem.append(iconLine('clock', r.at_label));
-        rem.append(el('div', 'bk-rem-lead', r.lead_label), el('div', 'bk-rem-to', 'To ' + r.to));
-        if (r.note) rem.append(el('div', 'bk-rem-note', r.note));
-        if (b.actions.includes('reminder')) { const a = el('button', 'bk-link', 'Edit reminder'); a.type = 'button'; a.onclick = () => editReminder(b); rem.append(a); }
-        c.append(rem);
-      } else if (b.status !== 'cancelled') {
-        c.append(el('div', 'bk-rem-none', 'No Messenger reminder (added by staff)'));
-      }
+      if (b.psid || b.status !== 'cancelled') c.append(reminderBox(b)); // spec 447: _reminder
       const foot = el('div', 'bk-foot');
       if (b.conversation_url) {
         const a = el('a', 'bk-conv', 'View conversation'); a.href = b.conversation_url; foot.append(a);
@@ -420,6 +410,7 @@
         body.append(lbl('Phone', inp('tel', 'phone', '', { maxlength: 40 })));
         const notes = el('textarea'); notes.name = 'notes'; notes.rows = 2; notes.maxLength = 1000; body.append(lbl('Notes', notes));
         fieldsBox = el('div', 'bk-cf'); body.append(fieldsBox);
+        body.append(el('p', 'bk-hint', 'No Messenger chat: a walk-in or phone booking gets no Messenger reminder.')); // spec 447
         svc.addEventListener('change', () => { dur.value = String(services.find((s) => String(s.id) === svc.value)?.duration_min || 30); fieldsOf(fieldsBox, services.find((s) => String(s.id) === svc.value)); picker.load(); });
         [staff, date, dur].forEach((x) => x.addEventListener('change', picker.load));
         fieldsOf(fieldsBox, services[0]); picker.load();
@@ -457,6 +448,7 @@
         body.append(lbl('Phone', inp('tel', 'phone', b.phone || '', { maxlength: 40 })));
         const notes = el('textarea'); notes.name = 'notes'; notes.rows = 2; notes.maxLength = 1000; notes.value = b.notes || ''; body.append(lbl('Notes', notes));
         fieldsBox = el('div', 'bk-cf'); body.append(fieldsBox);
+        if (b.reminder && b.reminder.can_edit) body.append(reminderPick(b)); // spec 447
         svc.addEventListener('change', () => { fieldsOf(fieldsBox, services.find((s) => String(s.id) === svc.value), values); picker.load(); });
         [staff, date, dur].forEach((x) => x.addEventListener('change', picker.load));
         fieldsOf(fieldsBox, services.find((s) => s.id === b.service.id), values); picker.load();
@@ -466,6 +458,7 @@
         const body = { action: 'edit', version: b.version, customer_name: fd.get('customer_name'), date: fd.get('date'), time: fd.get('time'),
           duration_min: Number(fd.get('duration_min')), phone: fd.get('phone'), notes: fd.get('notes'), fields: fieldValues(fd) };
         if (!messenger) { body.service = svc.value; body.staff = staff.value || null; }
+        if (b.reminder && b.reminder.can_edit) Object.assign(body, reminderInput(fd, b) || {}); // spec 447
         await api('PATCH', '/bookings/appointments/' + b.id, body).catch(withOptions(picker, fd.get('date')));
         st.date = fd.get('date'); st.month = st.date.slice(0, 7);
         return 'Booking saved.';
@@ -520,18 +513,7 @@
       });
     }
 
-    function editReminder(b) {
-      const r = b.reminder;
-      dialog('Edit reminder', (body) => {
-        body.append(el('p', 'bk-hint', 'Sent once in Messenger to ' + r.to + ', before the ' + b.time + ' booking. Manila time.'));
-        body.append(lbl('Send at', inp('datetime-local', 'at', r.at ? r.at.replace(' ', 'T') : '')));
-      }, 'Save reminder', async (f) => {
-        const at = String(new FormData(f).get('at') || '');
-        if (!at) throw new Error('Pick a date and time.');
-        await api('PATCH', '/bookings/appointments/' + b.id, { action: 'reminder', reminder_at: at.replace('T', ' ') });
-        return 'Reminder saved.';
-      }, { label: 'Turn off', run: async () => { await api('PATCH', '/bookings/appointments/' + b.id, { action: 'reminder', reminder_off: true }); return 'Reminder turned off.'; } });
-    }
+@include('bookings._reminder')
 
     // ---- controls ----
     $('bk-prev').onclick = () => { const [y, m] = st.month.split('-').map(Number); const d = new Date(Date.UTC(y, m - 2, 1)); st.month = d.toISOString().slice(0, 7); loadCal().catch((e) => toast(e.message)); };

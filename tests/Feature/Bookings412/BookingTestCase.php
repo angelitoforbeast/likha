@@ -33,6 +33,9 @@ abstract class BookingTestCase extends Org389TestCase
     public array $sent = [];
     /** The fake Messenger's answer: sent, or failed with this error. */
     public ?string $failWith = null;
+    /** Spec 447: the quick replies and the messaging type of each send (same index as $sent). */
+    public array $quick = [];
+    public array $types = [];
     protected BookingService $cleaning;
     protected BookingService $filling;
     protected BookingStaff $reyes;
@@ -66,6 +69,16 @@ abstract class BookingTestCase extends Org389TestCase
                 $this->test->sent[] = ['page' => $pageName, 'page_id' => $pageId, 'psid' => $psid, 'text' => $text];
 
                 return $this->test->failWith === null ? ['status' => 'sent', 'error' => null] : ['status' => 'failed', 'error' => $this->test->failWith];
+            }
+
+            // Spec 447: a message with quick replies and its messaging type; the quick replies and the type are kept apart
+            // (quick[i], types[i] belong to sent[i]).
+            public function message(string $pageName, string $pageId, string $psid, string $text, array $quick = [], string $type = \App\Services\Chatbot\MessagingProvider::UPDATE): array
+            {
+                $this->test->quick[count($this->test->sent)] = $quick;
+                $this->test->types[count($this->test->sent)] = $type;
+
+                return $this->send($pageName, $pageId, $psid, $text);
             }
         });
         config(['services.chatbot.replies_enabled' => true]);

@@ -64,6 +64,9 @@ class ChatbotRunner
                 // Ang attachment lang na hindi sinagot (ChatAttachments) at ang pagbukas ng ad (ChatbotInbound::AD_OPEN):
                 // nilalampasan, hindi kailanman pinapatakbo.
                 if (!empty($c->payload['_ignored']) || !empty($c->payload[ChatbotInbound::AD_OPEN])) continue;
+                // Spec 447: a reply to a booking reminder (its tap, or a yes / reschedule / cancel typed right after it) is
+                // answered by the reminder reply handler, not the flow. Not while a person answers the chat, not a chat too old.
+                if ($this->bookingReply($c, $co, $fields, $staleBefore)) continue;
                 $flow = $this->page->flow((string) $c->page_name, $group);
                 if (!$flow || !is_array($flow->graph)) continue;
                 // Tao ang sumasagot sa customer na ito (/chatbot/inbox): tapos na ang chat, walang takbo.
@@ -99,6 +102,19 @@ class ChatbotRunner
             return 'done';
         } finally {
             $lock->release();
+        }
+    }
+
+    /** Spec 447: the chat was a reminder reply, answered by BookingReplies (a failure there lets the flow run it, as before). */
+    private function bookingReply(BotcakeChat $c, string $co, CustomerFields $fields, \DateTimeInterface $staleBefore): bool
+    {
+        if ($fields->get(CustomerFields::BOT_PAUSED) === '1' || ($c->received_at && $c->received_at->lt($staleBefore))) return false;
+        try {
+            return app(\App\Services\Bookings\BookingReplies::class)->handle($c, $co);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return false;
         }
     }
 

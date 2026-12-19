@@ -28,9 +28,18 @@ class Appointment extends Model
     /** Spec 444: the sources the desk's Add booking takes (Messenger only comes from the chat). */
     public const DESK_SOURCES = ['walk_in', 'phone'];
     public const BLOCK = 'block';
-    public const REMINDER = ['scheduled' => 'Scheduled', 'sending' => 'Sending', 'sent' => 'Sent', 'failed' => 'Failed', 'off' => 'Off'];
-    /** Spec 444: field rows the system writes (never a service's custom field, never shown as one). */
-    public const SYSTEM_FIELDS = ['contact_name', 'request_key'];
+    /** Spec 447: skipped = not sent, with the reason in reminder_error (e.g. "Time already passed"). */
+    public const REMINDER = ['scheduled' => 'Scheduled', 'sending' => 'Sending', 'sent' => 'Sent', 'failed' => 'Failed', 'skipped' => 'Skipped', 'off' => 'Off'];
+    /**
+     * Spec 444: field rows the system writes (never a service's custom field, never shown as one). Spec 447: the
+     * reminder preset, the customer's reply to the reminder and the times last offered for a reschedule.
+     */
+    public const SYSTEM_FIELDS = ['contact_name', 'request_key', 'reminder_preset', 'reply_status', 'reschedule_offers'];
+    /**
+     * Spec 447: the customer's reply to the reminder (appointment_fields key reply_status; no row = none yet). Never the
+     * visit status. The contract with spec 446 (Needs attention): these three values, no other.
+     */
+    public const REPLY_STATUSES = ['awaiting_reply' => 'Awaiting reply', 'reconfirmed' => 'Reconfirmed', 'reschedule_requested' => 'Reschedule requested'];
 
     protected $table = 'appointments';
 

@@ -3,9 +3,11 @@
 namespace App\Services\Bookings;
 
 use App\Models\Appointment;
+use App\Models\AppointmentField;
 use App\Models\BookingService;
 use App\Models\BookingStaff;
 use App\Services\Chatbot\BotcakeOutbox;
+use App\Services\Chatbot\MessagingProvider;
 use App\Support\BusinessType;
 use App\Support\Company;
 use Carbon\CarbonImmutable;
@@ -19,6 +21,10 @@ use Illuminate\Support\Facades\Log;
  * failed with the reason. A claim that never finished (a worker died mid-send) becomes failed after STUCK_MINUTES and is
  * not sent again. While the chatbot's sends are switched off nothing is claimed. A booking whose time already passed is
  * failed, not sent.
+ *
+ * Spec 447: a booking whose time already passed is skipped ("Time already passed"), not failed. The message is the
+ * reminder text and the question asking the customer to confirm, with the quick replies Confirm / Reschedule / Cancel
+ * (their payloads carry the booking ID, BookingReplies); once sent, the booking's reply_status is awaiting_reply.
  */
 class Reminders
 {
@@ -58,6 +64,11 @@ class Reminders
             $r = $this->one($a);
             if ($r['status'] === 'sent') {
                 $this->sent($a);
+            } elseif ($r['status'] === 'skipped') { // spec 447: the booking time passed before the send: not sent, the reason kept
+                Appointment::query()->whereKey($a->id)->where('reminder_status', 'sending')
+                    ->update(['reminder_status' => 'skipped', 'reminder_error' => (string) $r['error'], 'updated_at' => now()]);
+
+                continue;
             } else {
                 Appointment::query()->whereKey($a->id)->where('reminder_status', 'sending')
                     ->update(['reminder_status' => 'failed', 'reminder_error' => mb_substr((string) $r['error'], 0, 250), 'updated_at' => now()]);
@@ -82,29 +93,50 @@ class Reminders
             $starts = $a->remindedStarts();
             if (!in_array($sent->startKey(), $starts, true)) $starts[] = $sent->startKey();
             $row = ['reminded_starts' => json_encode(array_slice($starts, -20)), 'updated_at' => now()];
-            if ($a->startKey() === $sent->startKey() && in_array($a->reminder_status, ['sending', 'scheduled'], true)) {
+            $marked = $a->startKey() === $sent->startKey() && in_array($a->reminder_status, ['sending', 'scheduled'], true);
+            if ($marked) {
                 $row += ['reminder_status' => 'sent', 'reminder_sent_at' => now(), 'reminder_error' => null];
             }
             Appointment::query()->whereKey($a->id)->update($row);
+            // Spec 447: the reminder asked the customer to confirm: their reply is awaited (not the visit status).
+            if ($marked) AppointmentField::query()->updateOrCreate(['appointment_id' => $a->id, 'key' => 'reply_status'], ['value' => 'awaiting_reply']);
         });
+    }
+
+    /** Spec 447: the values of a booking for its Messenger texts (the reminder, its question and the reply handler's answers). */
+    public static function values(Appointment $a): array
+    {
+        $start = CarbonImmutable::parse($a->starts_at->format('Y-m-d H:i:s'), OpenTimes::TZ);
+        $service = $a->service_id ? BookingService::find($a->service_id) : null;
+        $staff = $a->staff_id ? BookingStaff::find($a->staff_id) : null;
+        $contact = (string) (AppointmentField::query()->where('appointment_id', $a->id)->where('key', 'contact_name')->value('value') ?? '');
+
+        return ['name' => (string) $a->customer_name, 'contact' => $contact !== '' ? $contact : (string) $a->customer_name,
+            'service' => $service ? (string) $service->name : 'appointment', 'staff' => $staff ? $staff->label() : 'staff',
+            'date' => $start->format('l, M j'), 'time' => OpenTimes::label($start)];
+    }
+
+    /** Spec 447: the reminder's quick replies; each payload carries the booking ID (BookingReplies checks it is the chat's own). */
+    public static function quickReplies(int $id): array
+    {
+        return [['title' => 'Confirm', 'payload' => BookingReplies::payload($id, 'yes')], ['title' => 'Reschedule', 'payload' => BookingReplies::payload($id, 'resched')],
+            ['title' => 'Cancel', 'payload' => BookingReplies::payload($id, 'cancel')]];
     }
 
     /** @return array{status: string, error: ?string} */
     private function one(Appointment $a): array
     {
         $start = CarbonImmutable::parse($a->starts_at->format('Y-m-d H:i:s'), OpenTimes::TZ);
-        if ($start->lte(now())) return ['status' => 'failed', 'error' => 'The booking time passed before the reminder was sent.'];
+        if ($start->lte(now())) return ['status' => 'skipped', 'error' => Bookings::PAST];
         if (!ctype_digit((string) $a->psid)) return ['status' => 'failed', 'error' => 'No Messenger customer.'];
         $pageId = (string) ($a->page_id ?? '');
         if (!ctype_digit($pageId)) return ['status' => 'failed', 'error' => 'The page has no Facebook page id.'];
-        $service = BookingService::find($a->service_id);
-        $staff = $a->staff_id ? BookingStaff::find($a->staff_id) : null;
-        $text = BookingSettings::fill($this->settings->of((string) $a->page_name)['reminder_text'], [
-            'name' => (string) $a->customer_name, 'service' => $service ? (string) $service->name : 'appointment', 'staff' => $staff ? $staff->label() : 'us',
-            'date' => $start->format('l, M j'), 'time' => OpenTimes::label($start),
-        ]);
+        $cfg = $this->settings->of((string) $a->page_name);
+        $values = self::values($a);
+        // Spec 447: the reminder, then the question asking the customer to confirm (Taglish, po), with Confirm / Reschedule / Cancel.
+        $text = trim(BookingSettings::fill($cfg['reminder_text'], $values)) . "\n\n" . trim(BookingSettings::fill($cfg['reminder_ask_text'], $values));
         try {
-            $r = $this->messenger->send((string) $a->page_name, $pageId, (string) $a->psid, $text);
+            $r = $this->messenger->message((string) $a->page_name, $pageId, (string) $a->psid, $text, self::quickReplies((int) $a->id), MessagingProvider::UPDATE);
         } catch (\Throwable $e) {
             return ['status' => 'failed', 'error' => 'The send failed (' . class_basename($e) . ').'];
         }
