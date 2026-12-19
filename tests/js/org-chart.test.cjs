@@ -837,3 +837,34 @@ test('435-10 the team\'s own Team Leader adds people not on the chart as members
     assert.deepEqual(may('leader', 'l1', 1, true), {pick: true, remove: true, choices: L.slotChoices(chart435, 'l1', people435), hint: null});
     assert.equal(L.LEADER_AVAILABLE_ONLY, 'A Team Leader can only add people who are not on the chart yet.');
 });
+// ---- Spec 439: the title of a Team box slot (the second line under the name) ----
+test('439-1/3 a filled slot\'s Title: who may change it, and its one write', () => {
+    const named = (role, slotBox, me, organize) => L.slotTitle(org435, chart435, 't', role, slotBox, me, organize);
+    assert.equal(L.MAX_TITLE, 80);
+    assert.equal(L.LEADER_TITLES_MEMBERS, 'A Team Leader can only change the titles of members.');
+    // The rights of a team change: any filled slot.
+    assert.deepEqual(named('leader', 'l1', 1, true), {show: true, edit: true, value: 'L1', hint: null});
+    assert.deepEqual(named('member', 's1', 1, true), {show: true, edit: true, value: 'S1', hint: null});
+    // Only a filled slot has a Title: an empty slot, and a vacant slot box, none.
+    assert.equal(named('member', null, 1, true).show, false);
+    assert.equal(named('member', 's2', 1, true).show, false);
+    // The team's own Team Leader: its member slots, not a leader slot (their own neither).
+    assert.deepEqual(named('member', 's1', 11, false), {show: true, edit: true, value: 'S1', hint: null});
+    assert.deepEqual(named('leader', 'l1', 11, false), {show: true, edit: false, value: 'L1', hint: L.LEADER_TITLES_MEMBERS});
+    // Anyone else: read only.
+    assert.deepEqual(named('member', 's1', 21, false), {show: true, edit: false, value: 'S1', hint: L.TEAM_RIGHTS}, 'a member');
+    const other = [...chart435, b('t2', 'm'), b('l2', 't2', 51)];
+    const org2 = {...org435, boxes: {...org435.boxes, t2: {level: 'team-leader', team: {name: 'South', pages: []}, kind: 'team'}, l2: {level: 'team-leader', team: null, slot: 'leader', team_box: 't2'}}};
+    assert.deepEqual(L.slotTitle(org2, other, 't', 'member', 's1', 51, false), {show: true, edit: false, value: 'S1', hint: L.TEAM_RIGHTS}, 'another team\'s leader');
+    // The write: PATCH the Team box with {slot: {role, box_id, title}}, trimmed; "" for none.
+    assert.deepEqual(L.slotTitleBody('member', 's1', '  Closer  '), {slot: {role: 'member', box_id: 's1', title: 'Closer'}});
+    assert.deepEqual(L.slotTitleBody('leader', 'l1', '   '), {slot: {role: 'leader', box_id: 'l1', title: ''}});
+});
+test('439-2 a slot with no title shows the person\'s role, never a blank line', () => {
+    const none = chart435.map((box) => (box.id === 's1' ? {...box, title: ''} : box));
+    assert.equal(L.slotTitle(org435, none, 't', 'member', 's1', 1, true).value, '', 'the field is empty');
+    assert.equal(L.cardView(org435, none, 't', people435, {21: 'Marketing Staff 1'}).members[0].sub, 'Marketing Staff 1');
+    assert.equal(L.cardView(org435, none, 't', people435, {}).members[0].sub, null, 'no role either: no second line');
+    const titled = chart435.map((box) => (box.id === 's1' ? {...box, title: 'Closer'} : box));
+    assert.equal(L.cardView(org435, titled, 't', people435, {21: 'Marketing Staff 1'}).members[0].sub, 'Closer', 'a title wins over the role');
+});
