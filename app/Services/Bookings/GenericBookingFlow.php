@@ -11,8 +11,10 @@ use Throwable;
 
 /**
  * Spec 441: the generic booking flow, the Appointments default that works on ANY Appointments page. Built like the
- * booking template (BookingFlow::graph, with the rules of spec 440: the AI steps that read a value get no chat history
- * and answer with the value only; the customer texts are Taglish), but page-independent: no page's names are in it.
+ * booking template (BookingFlow::graph, with the rules of spec 440: the AI steps that read a value answer with the value
+ * only; the customer texts are Taglish), but page-independent: no page's names are in it. Amendment 441-3: EVERY AI step
+ * has no chat history, the offer and the retry too; they say every listed time is open, and only the booking step's
+ * "taken" exit says a time was just taken.
  *
  * - Its AI steps read the running page's services and staff from the page's Bookings setup at run time, through the run
  *   variables {{page_services}} and {{page_staff}} (FlowRun::vars, pageVars here; read only when a flow names them).
@@ -27,6 +29,8 @@ class GenericBookingFlow
 {
     public const NAME = 'Booking – default';
     public const NOTE = 'Generic booking flow (spec 441)';
+    /** Amendment 441-3: what the offer and the retry say of the listed times (only the booking step decides a time is taken). */
+    public const OPEN_RULE = 'Every time in this list is open. Never say a listed time is taken or not available.';
     /** The customer fields the flow clears when a booking starts (so an earlier booking's answers are not reused). */
     public const RESET_FIELDS = ['booking_answers', 'booking_field', 'booking_field_answer', 'booking_error'];
 
@@ -104,7 +108,8 @@ class GenericBookingFlow
         $wire = function (string $from, string $port, string $to) use (&$edges) {
             $edges[] = ['from' => $from, 'port' => $port, 'to' => $to];
         };
-        // As spec 440's template: a step that reads a value gets no chat history; the steps that write to the customer keep it.
+        // Every AI step gets no chat history (spec 440 for the value steps; amendment 441-3 for the offer and the retry: old chat
+        // made them call a listed time taken). The lists and the reply are in the prompt.
         $ai = fn (string $system, string $saveTo, int $tokens = 60, int $history = 0) => ['model' => 'gpt-4o-mini', 'system' => $system, 'user' => '{{last_input}}',
             'history' => $history, 'max_tokens' => $tokens, 'save_to' => $saveTo, 'send' => false];
         $language = 'Answer in Taglish unless the customer writes in another language; then answer in their language.';
@@ -133,7 +138,7 @@ class GenericBookingFlow
         $wire($fields, 'done', $find);
         $noTimes = $add('send', $say('Pasensya na po, walang bakanteng oras para sa {{booking_service}} sa {{booking_day}}. Pumili po ng ibang araw.'), -200);
         $wire($find, 'none', $noTimes);
-        $offer = $add('ai', $ai('You book appointments for this page. Tell the customer the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which time they want. Keep it short. ' . $language, 'booking_answer', 200, 10));
+        $offer = $add('ai', $ai('You book appointments for this page. Tell the customer the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. ' . self::OPEN_RULE . ' Ask which time they want. Keep it short. ' . $language, 'booking_answer', 200));
         $wire($find, 'open', $offer);
         $offerSend = $add('send', $ask('{{booking_answer}}', 'booking_reply'));
         $wire($offer, 'success', $offerSend);
@@ -145,7 +150,7 @@ class GenericBookingFlow
         $wire($booked, 'booked', $done);
         $again = $add('booking_open_times', $open(), 260);
         $wire($booked, 'taken', $again);
-        $retry = $add('ai', $ai('The time the customer picked could not be booked. Say so briefly, and offer these open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. Ask which one they want. ' . $language, 'booking_answer', 200, 10), 260);
+        $retry = $add('ai', $ai('The booking step answered that the time the customer picked was just taken. Say so briefly, and offer these open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. ' . self::OPEN_RULE . ' Ask which one they want. ' . $language, 'booking_answer', 200), 260);
         $wire($again, 'open', $retry);
         $wire($again, 'none', $noTimes);
         $retrySend = $add('send', $ask('{{booking_answer}}', 'booking_reply'), 260);

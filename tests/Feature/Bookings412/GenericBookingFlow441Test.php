@@ -104,11 +104,15 @@ class GenericBookingFlow441Test extends BookingTestCase
         foreach (['Cleaning', 'Filling', 'Massage', 'Sofia', 'Mara', 'Preferred branch', 'Pressure'] as $name) $this->assertStringNotContainsString($name, $json);
         $this->assertStringContainsString('{{page_services}}', $json);
         $this->assertStringContainsString('{{page_staff}}', $json);
-        // The rules of spec 440: the value steps have no history and answer with the value only; the texts are Taglish.
-        foreach (collect($flow->graph['nodes'])->where('type', 'ai') as $n) {
+        // The rules of spec 440: the value steps answer with the value only; the texts are Taglish. Amendment 441-3: every
+        // AI step has no chat history, the offer and the retry too, and they say every listed time is open.
+        $ais = collect($flow->graph['nodes'])->where('type', 'ai');
+        $this->assertCount(6, $ais);
+        foreach ($ais as $n) {
+            $this->assertSame(0, $n['config']['history'], (string) $n['config']['save_to']);
             $writes = ChatbotVars::norm((string) $n['config']['save_to']) === 'booking answer';
-            $this->assertSame($writes ? 10 : 0, $n['config']['history'], (string) $n['config']['save_to']);
             if (!$writes) $this->assertStringEndsWith('nothing else.', $n['config']['system']);
+            else $this->assertStringContainsString('Every time in this list is open. Never say a listed time is taken or not available.', $n['config']['system']);
         }
         $texts = collect($flow->graph['nodes'])->where('type', 'send')->map(fn ($n) => (string) $n['config']['items'][0]['value'])->all();
         $this->assertContains('Pakibigay po ng mobile number ninyo para ma-contact namin kayo tungkol sa appointment.', $texts);
@@ -168,6 +172,36 @@ class GenericBookingFlow441Test extends BookingTestCase
         $this->assertSame(['Pakisagot po: Preferred branch'], $this->say($flow, self::PAGE, '5001', 7001, '0917 000 0000'));
     }
 
+    public function test_amendment_441_3_the_offer_reads_no_old_chat_and_only_the_booking_step_says_taken(): void
+    {
+        $flow = $this->flow();
+        // An old chat of the customer that says a time was taken: the offer must not read it.
+        \Illuminate\Support\Facades\DB::table('botcake_chats')->insert(['page_id' => '5001', 'page_name' => self::PAGE, 'psid' => '7005', 'name' => 'Isabel Mendoza',
+            'message' => 'Kahapon sabi ninyo taken na ang 9:00 AM', 'payload' => '[]', 'received_at' => now()->subDay()]);
+        $this->answers = ['booking date' => '2026-12-16', 'booking service' => 'Cleaning', 'booking staff' => 'Sofia Reyes',
+            'booking answer' => 'Open po: 9:00 AM, 9:15 AM. Anong oras po?', 'booking time' => '9:00 AM'];
+        $this->say($flow, self::PAGE, '5001', 7005, 'Cleaning po kay Dr. Sofia sa Dec 16');
+        $this->assertSame([$this->answers['booking answer']], $this->say($flow, self::PAGE, '5001', 7005, '0917 555 0000'));
+        $offer = $this->asked[self::PAGE]['booking answer'];
+        $this->assertSame(['system', 'user'], array_column($offer, 'role'), 'the offer is sent no chat history');
+        $this->assertStringNotContainsString('Kahapon', json_encode($offer));
+        $this->assertStringContainsString('Every time in this list is open.', $offer[0]['content']);
+        $this->assertStringContainsString('9:00 AM', $offer[0]['content'], 'the listed times are in the prompt');
+
+        // Another customer takes 9:00 AM with Dr. Sofia before this one picks it: only now the booking step says taken,
+        // and the retry offers the times still open.
+        $this->book(['date' => '2026-12-16', 'time' => '9:00 AM', 'staff' => 'Sofia Reyes', 'psid' => '7099']);
+        $this->answers['booking answer'] = 'Na-book na po ng iba ang 9:00 AM. Open pa po: 9:45 AM. Ok po ba?';
+        $this->assertSame([$this->answers['booking answer']], $this->say($flow, self::PAGE, '5001', 7005, '9 po'));
+        $retry = $this->asked[self::PAGE]['booking answer'];
+        $this->assertSame(['system', 'user'], array_column($retry, 'role'), 'the retry is sent no chat history');
+        $this->assertStringContainsString('The booking step answered that the time the customer picked was just taken.', $retry[0]['content']);
+        $this->assertStringContainsString('Every time in this list is open.', $retry[0]['content']);
+        $this->assertStringNotContainsString('9:00 AM,', $retry[0]['content'], 'the taken time is not in the new list');
+        $this->assertSame(0, Appointment::where('psid', '7005')->count());
+        $this->answers['booking time'] = '9:45 AM';
+        $this->assertStringStartsWith('Booked na po kayo: Cleaning sa Wednesday, Dec 16, 9:45 AM', $this->say($flow, self::PAGE, '5001', 7005, '9:45 po')[0]);
+    }
     public function test_441_8_a_service_or_staff_member_of_another_page_is_refused(): void
     {
         $flow = $this->flow();
