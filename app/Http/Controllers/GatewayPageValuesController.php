@@ -130,7 +130,11 @@ class GatewayPageValuesController extends Controller
         [$page, $refused] = $this->guard($request, $metaPageId, '');
         if ($refused) return $refused;
 
-        return response()->json($this->flowBody($metaPageId, $page, $this->flowFields->pageFlow($page)));
+        // Spec 441: the flow the page runs (its own, else the default of its type) and which one it is.
+        $use = \App\Services\Chatbot\DefaultFlows::inUseFor($page);
+
+        return response()->json($this->flowBody($metaPageId, $page, $this->flowFields->pageFlow($page)) + ['source' => $use['source'],
+            'default' => $use['source'] === \App\Services\Chatbot\DefaultFlows::DEFAULT ? ['type' => $use['type'], 'type_label' => $use['type_label'], 'since' => $use['since']] : null]);
     }
 
     /**

@@ -33,13 +33,16 @@ use Throwable;
  */
 class BookingSteps
 {
-    public const TYPES = ['booking_open_times' => 'Booking: open times', 'booking_book' => 'Booking: book', 'booking_change' => 'Booking: change'];
+    /** Spec 441: "Booking: custom fields" asks the chosen service's custom fields one by one (the generic booking flow). */
+    public const TYPES = ['booking_open_times' => 'Booking: open times', 'booking_book' => 'Booking: book', 'booking_change' => 'Booking: change',
+        'booking_fields' => 'Booking: custom fields'];
 
     /** The exits of each step (FlowGraph::ports), the first is the good one. */
     public const PORTS = [
         'booking_open_times' => ['open', 'none', 'failed'],
         'booking_book' => ['booked', 'taken', 'failed'],
         'booking_change' => ['changed', 'taken', 'not_found', 'failed'],
+        'booking_fields' => ['ask', 'done', 'failed'],
     ];
 
     /** What each exit means, for the editor. */
@@ -60,6 +63,11 @@ class BookingSteps
             'not_found' => 'The customer has no upcoming booking on this page, or no booking has that number.',
             'failed' => 'An input is missing or wrong, the booking cannot be changed that way (e.g. it is cancelled), or bookings are off. The reason is in the "Why" output.',
         ],
+        'booking_fields' => [
+            'ask' => 'The service has a custom field not answered yet: its question is in the outputs. Send it, wait for the reply, and come back to this step.',
+            'done' => 'Every custom field of the service is answered (or it has none). The answers are in the "Answers" output, for Booking: book.',
+            'failed' => 'The service is not a service of this page (or bookings are off for the page). The reason is in the "Why" output.',
+        ],
     ];
 
     /** What each step does, for the editor. */
@@ -67,6 +75,7 @@ class BookingSteps
         'booking_open_times' => 'Reads the open times of one day from this site\'s bookings: the staff members\' hours for that date, minus their bookings, the minimum notice and the booking window. The page is the page the chat is on.',
         'booking_book' => 'Books a time for this customer (the chat\'s Messenger customer) on the page the chat is on, at one of the open times. The reminder is set as Bookings setup says (sent at once when the time is nearer than the reminder lead).',
         'booking_change' => 'Changes one of this customer\'s bookings on the page the chat is on: moves it to another open time, cancels it (the time is free again) or confirms it.',
+        'booking_fields' => 'Asks the custom fields of the chosen service, as Bookings setup of the page the chat is on lists them, one at a time: it keeps the reply to the field asked last, then gives the next field not answered yet (ask) or says all are answered (done). Wire ask to a Send message that sends {{booking_field_question}}, waits and saves the reply into {{booking_field_answer}}, and wire its reply back to this step.',
     ];
 
     /**
@@ -87,6 +96,8 @@ class BookingSteps
             'customer_name' => ['Customer name', '{{full_name}}', 'The name on the booking.', true],
             'phone' => ['Phone', '{{customer_phone}}', 'Optional.', false],
             'notes' => ['Notes', '', 'Optional; shown on the booking card.', false],
+            // Spec 441: the answers "Booking: custom fields" collected (a JSON of key => answer); each fills its field.
+            'answers' => ['Custom field answers', '', 'Optional: the "Answers" output of Booking: custom fields (e.g. {{booking_answers}}); each answer fills the custom field of its key. A custom field row below wins over it.', false],
         ],
         'booking_change' => [
             'booking_id' => ['Booking number', '{{booking_id}}', 'Only with "Which booking: by booking number" (e.g. the "Booking number" output of Booking: book).', false],
@@ -95,6 +106,12 @@ class BookingSteps
             'staff' => ['Staff member', '', 'Reschedule only, optional: empty keeps the staff member when free, "any" = anyone free.', false],
             'reason' => ['Reason', '', 'Cancel only, optional: kept on the booking.', false],
         ],
+        'booking_fields' => [
+            'service' => ['Service', '{{booking_service}}', 'The service as named in Bookings setup (or its number): its custom fields are asked.', true],
+            'answers' => ['Answers so far', '{{booking_answers}}', 'The "Answers" output of this step (kept between the questions). Clear it at the start of a booking.', false],
+            'field' => ['Field asked last', '{{booking_field}}', 'The "Field asked" output of this step: the reply is kept as that field\'s answer.', false],
+            'answer' => ['Reply', '{{booking_field_answer}}', 'The customer\'s reply to the question asked last.', false],
+        ],
     ];
 
     /** The inputs every step takes from the chat itself (shown, not edited). */
@@ -102,6 +119,7 @@ class BookingSteps
         'booking_open_times' => ['Page' => 'the page the chat is on'],
         'booking_book' => ['Page' => 'the page the chat is on', 'Customer' => 'the chat\'s Messenger customer (for the reminder and the inbox link)'],
         'booking_change' => ['Page' => 'the page the chat is on', 'Customer' => 'the chat\'s Messenger customer (only their own bookings)'],
+        'booking_fields' => ['Page' => 'the page the chat is on (its own services and their custom fields)'],
     ];
 
     /** The choices of Booking: change. */
@@ -140,7 +158,17 @@ class BookingSteps
             'status' => ['Status: pending, confirmed or cancelled', 'booking_status'],
             'reason' => ['Why it was not changed (empty otherwise)', 'booking_error'],
         ],
+        'booking_fields' => [
+            'field' => ['Field asked (its key; empty when done)', 'booking_field'],
+            'label' => ['Field asked (its label)', 'booking_field_label'],
+            'question' => ['The question to send, e.g. "Pakisagot po: Branch"', 'booking_field_question'],
+            'answers' => ['Answers (key => answer, for Booking: book)', 'booking_answers'],
+            'reason' => ['Why it failed (empty otherwise)', 'booking_error'],
+        ],
     ];
+
+    /** Spec 441: replies to an optional custom field that mean "none" (its answer is left empty). */
+    public const SKIP_WORDS = ['wala', 'wala po', 'none', 'n/a', 'skip', 'no', 'hindi', 'pass'];
 
     public const MAX_FIELDS = 20;
 
@@ -246,6 +274,7 @@ class BookingSteps
                 'booking_open_times' => $this->openTimes($run, $co, $in),
                 'booking_book' => $this->book($run, $nodeId, $co, $in, $c, $vars),
                 'booking_change' => $this->change($run, $nodeId, $co, $in, $c),
+                'booking_fields' => $this->customFields($run, $co, $in),
             });
         } catch (BookingError $e) {
             $port = match (true) {
@@ -305,6 +334,8 @@ class BookingSteps
         foreach ($c['fields'] as $f) {
             if ($f['key'] !== '') $fields[$f['key']] = trim(mb_substr(ChatbotVars::interpolate($f['value'], $vars), 0, FlowGraph::MAX_TEXT));
         }
+        // Spec 441: the answers of Booking: custom fields fill the fields no row above names.
+        foreach (self::answers($in['answers'] ?? '') as $k => $v) $fields[$k] ??= $v;
         $args = ['date' => $in['date'], 'time' => $in['time'], 'service' => $in['service'], 'staff' => $in['staff'], 'customer_name' => $in['customer_name'],
             'phone' => $in['phone'], 'notes' => $in['notes'], 'psid' => $run->psid(), 'fields' => $fields];
         $make = fn () => $this->bookings->book($co, $page, $args, 'messenger');
@@ -352,6 +383,57 @@ class BookingSteps
 
             return ['changed', $done . ' #' . $values['id'] . ': ' . $values['date_label'] . ' at ' . $values['time'] . ' (' . $values['status'] . ')', $values];
         });
+    }
+
+    /** Spec 441: an answer is kept up to this many characters, so the answers of every field fit one customer field. */
+    public const MAX_ANSWER = 140;
+
+    /**
+     * Spec 441, "Booking: custom fields": keeps the reply to the field asked last (when it is a field of the service), then
+     * gives the next custom field of the service not answered yet (ask), or done. Reads the page's own services only, so a
+     * service of another page is refused (failed). Writes no booking; only the outputs.
+     * @return array{0: string, 1: string, 2: array<string, string>}
+     */
+    private function customFields(FlowRun $run, string $co, array $in): array
+    {
+        $page = $this->page($co, $run);
+        $service = $this->bookings->service($co, $page, $in['service']);
+        $fields = [];
+        foreach ((array) ($service->fields ?? []) as $f) {
+            $key = (string) ($f['key'] ?? '');
+            if ($key !== '') $fields[$key] = ['label' => (string) ($f['label'] ?? $key), 'required' => !empty($f['required'])];
+        }
+        // Only the service's own keys are kept (an answer of an earlier booking's other service is dropped).
+        $answers = array_intersect_key(self::answers($in['answers']), $fields);
+        $asked = trim($in['field']);
+        $reply = trim($in['answer']);
+        if (isset($fields[$asked]) && $reply !== '') {
+            $skip = !$fields[$asked]['required'] && in_array(mb_strtolower(rtrim($reply, '.! ')), self::SKIP_WORDS, true);
+            $answers[$asked] = $skip ? '' : mb_substr($reply, 0, self::MAX_ANSWER);
+        }
+        $json = $answers ? json_encode($answers, JSON_UNESCAPED_UNICODE) : '';
+        foreach ($fields as $key => $f) {
+            if (array_key_exists($key, $answers)) continue;
+            $question = 'Pakisagot po: ' . $f['label'] . ($f['required'] ? '' : ' (puwedeng "wala" kung wala po)');
+
+            return ['ask', ($run->test ? 'Test: ' : '') . 'Asks "' . $f['label'] . '" for ' . $service->name,
+                ['field' => $key, 'label' => $f['label'], 'question' => $question, 'answers' => $json, 'reason' => '']];
+        }
+
+        return ['done', ($run->test ? 'Test: ' : '') . count($answers) . ' custom field' . (count($answers) === 1 ? '' : 's') . ' answered for ' . $service->name,
+            ['field' => '', 'label' => '', 'question' => '', 'answers' => $json, 'reason' => '']];
+    }
+
+    /** Spec 441: the answers JSON of Booking: custom fields (key => text); anything else is no answer. @return array<string, string> */
+    public static function answers(mixed $json): array
+    {
+        $data = is_string($json) && trim($json) !== '' ? json_decode(trim($json), true) : null;
+        $out = [];
+        foreach (is_array($data) ? $data : [] as $k => $v) {
+            if (is_string($k) && preg_match('/^[a-z][a-z0-9_]{0,39}$/', $k) && is_scalar($v)) $out[$k] = mb_substr(trim((string) $v), 0, self::MAX_ANSWER);
+        }
+
+        return $out;
     }
 
     /** The Test tab: the write inside a transaction that is always rolled back (nothing is saved, no reminder is sent). */

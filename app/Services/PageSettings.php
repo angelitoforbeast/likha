@@ -355,8 +355,8 @@ class PageSettings
 
         // Ang mga ad group ay sa Ad groups ng page sa /chatbot/pages lang (Chatbot\AdGroups: pangalan, ad na iisa ang group).
         if (!$system && $provider === Chatbot\AdGroups::PROVIDER) return ['provider' => 'Ad groups are set in the page\'s Ad groups on /chatbot/pages.'];
-        // Spec 437: the default page content is the platform admins' (Chatbot\PageDefaults), never a page setting.
-        if ($provider === Chatbot\PageDefaults::PROVIDER) return ['provider' => 'Default page content is set by the platform admins.'];
+        // Spec 441 (was 437): the default flows are the platform admins' (Chatbot\DefaultFlows), never a page setting.
+        if ($provider === Chatbot\DefaultFlows::PROVIDER) return ['provider' => 'Default flows are set by the platform admins.'];
         if (!$system && self::keyLike($provider, $key)) return ['key' => 'Keys are set on the server, not here.'];
         if (!$system && self::isSystemKey($full)) {
             return ['value' => $full . ' is written by the system (Test token / sync), not here.'];

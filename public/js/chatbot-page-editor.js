@@ -25,11 +25,6 @@
   var F = function (key) { return st.data.fields.find(function (f) { return f.key === key && shown(f); }); };
   var tabLabel = function (t) { return (st.data && st.data.groups && st.data.groups[t[0]]) || t[1]; };
   var val = function (key) { return Object.prototype.hasOwnProperty.call(st.draft, key) ? st.draft[key] : (st.saved[key] || ''); };
-  // Spec 437: the default of the page's type for a field (its text, '' when none) and what the field uses now.
-  var def = function (key) { var f = F(key); return (f && f.default) || ''; };
-  var uses = function (key) { return contentSource(F(key), val(key)); };
-  var ph = function (key, fallback) { var d = def(key); return d ? ' placeholder="' + esc(d) + '"' : (fallback ? ' placeholder="' + esc(fallback) + '"' : ''); };
-  var useChip = function (key) { var u = uses(key); return u.source === 'default' ? '<span data-uses-default="' + key + '" class="rounded-md bg-sky-50 px-1.5 py-px text-[11px] font-medium text-sky-700 ring-1 ring-inset ring-sky-200">' + esc(u.text) + '</span>' : ''; };
   var changedKeys = function () { return Object.keys(st.draft).filter(function (k) { return st.draft[k] !== (st.saved[k] || ''); }); };
   var dirtyCount = function () {
     var pg = st.data.page;
@@ -100,8 +95,7 @@
   }
   function used(tab) {
     var s = SEQ[tab], n = 0;
-    // Spec 437: a step the page leaves empty but a default fills is in use too (shown with the default as placeholder).
-    for (var i = 1; i <= s.max; i++) if ((val(s.img + i) || val(s.txt + i) || def(s.img + i) || def(s.txt + i)).trim()) n = i;
+    for (var i = 1; i <= s.max; i++) if ((val(s.img + i) || val(s.txt + i)).trim()) n = i;
     return n;
   }
 
@@ -194,10 +188,10 @@
     if (!f) return '';
     var v = val(key), e = edited(key);
     return '<div class="rounded-2xl border ' + (e ? 'border-amber-300 ring-4 ring-amber-100/60' : 'border-gray-200') + ' bg-white shadow-sm shadow-gray-900/[.03] p-4 lg:p-5">'
-      + '<div class="flex items-start gap-2"><div class="min-w-0"><div class="flex items-center gap-2"><h3 class="text-[15px] font-semibold text-gray-900">' + esc(f.label) + '</h3>' + (e ? '<span class="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span>' : '') + useChip(key) + '</div>'
+      + '<div class="flex items-start gap-2"><div class="min-w-0"><div class="flex items-center gap-2"><h3 class="text-[15px] font-semibold text-gray-900">' + esc(f.label) + '</h3>' + (e ? '<span class="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span>' : '') + '</div>'
       + (f.hint ? '<p class="mt-0.5 text-[12.5px] text-gray-500">' + esc(f.hint) + '</p>' : '') + '</div>'
       + '<div class="ml-auto flex items-center gap-0.5 -mr-1 -mt-0.5">' + tool('data-field-history="' + key + '"', D.hist, 'History') + regen(key) + '</div></div>'
-      + '<textarea data-key="' + key + '" data-fit="3" rows="3" ' + (f.editable ? '' : 'readonly') + ph(key) + ' aria-label="' + esc(f.label) + '" class="mt-3 w-full rounded-xl border px-3.5 py-3 text-[14px] leading-[1.6] text-gray-800 resize-none overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500/30 ' + (e ? 'bg-white border-amber-300' : 'border-gray-200 bg-gray-50/50') + '">' + esc(v) + '</textarea>'
+      + '<textarea data-key="' + key + '" data-fit="3" rows="3" ' + (f.editable ? '' : 'readonly') + ' aria-label="' + esc(f.label) + '" class="mt-3 w-full rounded-xl border px-3.5 py-3 text-[14px] leading-[1.6] text-gray-800 resize-none overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500/30 ' + (e ? 'bg-white border-amber-300' : 'border-gray-200 bg-gray-50/50') + '">' + esc(v) + '</textarea>'
       + lockedNote(f)
       + '<div class="mt-2 flex items-center gap-2 text-xs text-gray-400">' + (e ? '<span class="font-medium text-amber-700">Changed from the saved version · <button type="button" data-undo="' + key + '" class="underline">Undo</button></span>' : '<span>Use {name} for the customer\'s first name</span>')
       + '<span data-count="' + key + '" class="ml-auto tabular-nums ' + ([...v].length > f.max ? 'text-red-600 font-medium' : '') + '">' + [...v].length.toLocaleString() + ' / ' + f.max.toLocaleString() + '</span></div></div>';
@@ -208,17 +202,17 @@
     if (!f) return '';
     var e = edited(key);
     return '<div class="' + (e ? 'relative -mx-3 px-3 py-2 rounded-lg bg-amber-50/60 ring-1 ring-amber-200' : '') + '">'
-      + '<div class="flex items-center gap-2 mb-1.5"><label for="f-' + key + '" class="text-[13px] font-medium text-gray-700">' + esc(f.label) + '</label>' + (e ? '<span class="rounded bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span> <button type="button" data-undo="' + key + '" class="text-xs text-amber-800 underline">Undo</button>' : '') + useChip(key)
+      + '<div class="flex items-center gap-2 mb-1.5"><label for="f-' + key + '" class="text-[13px] font-medium text-gray-700">' + esc(f.label) + '</label>' + (e ? '<span class="rounded bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span> <button type="button" data-undo="' + key + '" class="text-xs text-amber-800 underline">Undo</button>' : '')
       + '<button type="button" data-field-history="' + key + '" class="ml-auto text-xs text-gray-400 hover:text-gray-700 flex items-center gap-1">' + ic(D.hist, 'w-3.5 h-3.5') + 'History</button></div>'
       + (inner || input(key)) + lockedNote(f) + (f.hint && !(opts && opts.noHint) ? '<p class="mt-1.5 text-xs text-gray-500">' + esc(f.hint) + '</p>' : '') + '</div>';
   }
   function input(key) {
     var f = F(key);
-    return '<input id="f-' + key + '" data-key="' + key + '" value="' + esc(val(key)) + '" ' + (f.editable ? '' : 'readonly') + ph(key) + ' class="w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 read-only:bg-gray-50 read-only:text-gray-500">';
+    return '<input id="f-' + key + '" data-key="' + key + '" value="' + esc(val(key)) + '" ' + (f.editable ? '' : 'readonly') + ' class="w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 read-only:bg-gray-50 read-only:text-gray-500">';
   }
   function area(key, rows) {
     var f = F(key);
-    return '<textarea id="f-' + key + '" data-key="' + key + '" data-fit="' + (rows || 3) + '" rows="' + (rows || 3) + '" ' + (f.editable ? '' : 'readonly') + ph(key) + ' class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm leading-relaxed resize-none overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500/30">' + esc(val(key)) + '</textarea>';
+    return '<textarea id="f-' + key + '" data-key="' + key + '" data-fit="' + (rows || 3) + '" rows="' + (rows || 3) + '" ' + (f.editable ? '' : 'readonly') + ' class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm leading-relaxed resize-none overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500/30">' + esc(val(key)) + '</textarea>';
   }
 
   function product() {
@@ -266,11 +260,11 @@
     }).join('') + (photos.length < 5 ? '<button type="button" data-photo-add class="w-20 h-20 lg:w-24 lg:h-24 rounded-lg border-2 border-dashed border-gray-300 grid place-items-center text-gray-400 text-xs text-center hover:border-gray-400 hover:text-gray-600"><span class="flex flex-col items-center gap-1">' + ic(D.upload, 'w-5 h-5') + 'Upload</span></button>' : '');
   }
   function pictureCard() {
-    var own = val('picture'), dpic = !own && U.isImageUrl(def('picture')) ? def('picture') : '', pic = own || dpic;
+    var pic = val('picture');
     return '<div class="rounded-xl border ' + (edited('picture') ? 'border-amber-300 ring-4 ring-amber-100/60' : 'border-gray-200') + ' bg-white p-4 lg:p-5">'
-      + '<div class="flex items-center gap-2 mb-3"><h3 class="text-[13px] font-medium text-gray-700">Picture (main image)</h3>' + (edited('picture') ? '<button type="button" data-undo="picture" class="ml-2 text-xs text-amber-800 underline">Undo</button>' : '') + useChip('picture')
+      + '<div class="flex items-center mb-3"><h3 class="text-[13px] font-medium text-gray-700">Picture (main image)</h3>' + (edited('picture') ? '<button type="button" data-undo="picture" class="ml-2 text-xs text-amber-800 underline">Undo</button>' : '')
       + '<button type="button" data-field-history="picture" class="ml-auto text-xs text-gray-400 hover:text-gray-700 flex items-center gap-1">' + ic(D.hist, 'w-3.5 h-3.5') + 'History</button></div>'
-      + (U.isImageUrl(pic) ? '<button type="button" data-enlarge="' + esc(pic) + '" class="block w-full"><img src="' + esc(pic) + '" alt="Main image" class="w-full aspect-square rounded-xl object-cover ring-1 ring-black/10' + (dpic ? ' opacity-60' : '') + '"></button>'
+      + (U.isImageUrl(pic) ? '<button type="button" data-enlarge="' + esc(pic) + '" class="block w-full"><img src="' + esc(pic) + '" alt="Main image" class="w-full aspect-square rounded-xl object-cover ring-1 ring-black/10"></button>'
         : '<div class="w-full aspect-square rounded-xl border-2 border-dashed border-gray-200 grid place-items-center text-sm text-gray-400">' + (pic ? 'Not an image link' : 'No picture yet') + '</div>')
       + '<div class="mt-4 flex gap-2"><button type="button" data-replace="picture" class="' + U.btn.ghost + ' flex-1 justify-center">' + ic(D.upload) + 'Replace</button>' + (cfg.generate === '1' ? '<button type="button" data-regen="picture" class="' + U.btn.ghost + ' flex-1 justify-center">' + ic(D.refresh) + 'Regenerate</button>' : '') + '</div>'
       + '<p class="mt-3 text-xs text-gray-500">' + esc(F('picture') ? F('picture').hint : '') + '</p></div>';
@@ -291,7 +285,8 @@
         + Object.keys(types).map(function (k) { return '<option value="' + esc(k) + '"' + (k === pt ? ' selected' : '') + '>' + esc(types[k]) + '</option>'; }).join('') + '</select>'
         + '<p class="mt-1.5 text-xs text-gray-500">' + (pt === 'appointments' ? 'Takes bookings: Services and After booking tabs, booking form, the Bookings calendar.' : 'Takes orders: Product and After order tabs, order form.') + ' Applied with Save.</p>')
       + card('Flow', '<select data-flow class="w-full h-10 rounded-lg border ' + (st.flow !== null && st.flow !== (pg.flow || '') ? 'border-amber-400 bg-amber-50' : 'border-gray-300 bg-white') + ' px-3 text-sm">' + flows + '</select>'
-        + (pg.flow_text ? '<p class="mt-1.5 text-xs text-gray-500">Sheet value: ' + esc(pg.flow_text) + '</p>' : '') + '<p class="mt-1.5 text-xs text-gray-500">On with a flow: the bot answers. Without a flow: chats are only received.</p>')
+        + flowInUseLine(pg.flow_in_use)
+        + (pg.flow_text ? '<p class="mt-1.5 text-xs text-gray-500">Sheet value: ' + esc(pg.flow_text) + '</p>' : '') + '<p class="mt-1.5 text-xs text-gray-500">On with a flow: the bot answers. Without a flow of its own: the default flow of its type, when the platform set one; else chats are only received.</p>')
       + card('Replies via', pg.can_set_up && provs ? '<select data-via class="w-full h-10 rounded-lg border ' + (st.via !== null && st.via !== pg.provider ? 'border-amber-400 bg-amber-50' : 'border-gray-300 bg-white') + ' px-3 text-sm">' + provs + '</select><p class="mt-1.5 text-xs text-gray-500">Now: ' + esc(pg.replies_via) + '. Applied with Save.</p>'
         : '<p class="text-sm text-gray-700">' + esc(pg.replies_via) + '</p>')
       + card('Connections', '<p class="text-sm text-gray-700">' + (conn.length ? esc(conn.join(', ')) : 'None connected') + '</p>'
@@ -301,28 +296,7 @@
       + card('Ad groups', '<p class="text-sm text-gray-700">' + (pg.reply_mode === 'ad' ? 'Ad-based: customers from an ad in a group get that group\'s values.' : 'Page-based: every customer gets this page\'s values.') + '</p>'
         + (cfg.tableUrl ? '<a href="' + esc(cfg.tableUrl + '?adgroups=' + encodeURIComponent(pg.page)) + '" data-leave class="mt-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 hover:underline">' + ic(D.tag) + 'Manage ad groups</a>' : ''))
       + (others.length ? card('Other fields', '<div class="space-y-4">' + others.map(function (f) { return field(f.key, f.kind === 'image' ? input(f.key) : (f.kind === 'long' ? area(f.key, 3) : null)); }).join('') + '</div>') : '')
-      + '</div>' + contentCard();
-  }
-
-  // Spec 437: what each field of the page uses: its own value, the default of its type (since its date) or nothing.
-  function contentCard() {
-    var badge = {own: 'bg-emerald-50 text-emerald-700 ring-emerald-200', 'default': 'bg-sky-50 text-sky-700 ring-sky-200', empty: 'bg-gray-50 text-gray-500 ring-gray-200'};
-    var n = {own: 0, 'default': 0, empty: 0};
-    var groups = Object.keys(st.data.groups || {}).map(function (g) {
-      var list = fieldsOf(g).filter(function (f) { return f.key !== 'shop_details'; });
-      if (!list.length) return '';
-      return '<div class="py-2"><h4 class="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">' + esc(tabLabel([g, g])) + '</h4>'
-        + list.map(function (f) {
-          var u = contentSource(f, val(f.key));
-          n[u.source]++;
-          return '<div data-content-row="' + esc(f.key) + '" data-source="' + u.source + '" class="flex items-center gap-3 px-1 py-1.5 border-b border-gray-100 last:border-0"><span class="min-w-0 truncate text-[13px] text-gray-700">' + esc(f.label) + '</span>'
-            + '<span class="ml-auto shrink-0 rounded-md px-1.5 py-px text-[11px] font-medium ring-1 ring-inset ' + badge[u.source] + '">' + esc(u.text) + '</span></div>';
-        }).join('') + '</div>';
-    }).join('');
-    return '<div class="mt-4 lg:mt-5 rounded-xl border border-gray-200 bg-white p-4 lg:p-5" data-content-in-use><div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-2"><h3 class="text-[13px] font-semibold text-gray-900">Content in use</h3>'
-      + '<span class="text-xs text-gray-500">' + n.own + ' page\'s own · ' + n['default'] + ' default · ' + n.empty + ' empty</span></div>'
-      + '<p class="mb-2 text-xs text-gray-500">A field this page leaves empty uses the default of its type, when the platform set one. Type a value to make it the page\'s own.</p>'
-      + '<div class="grid grid-cols-1 lg:grid-cols-2 gap-x-8">' + groups + '</div></div>';
+      + '</div>';
   }
 
   function ai() {
@@ -353,12 +327,9 @@
   function stepRow(tab, i, when) {
     var s = SEQ[tab], ik = s.img + i, tk = s.txt + i, img = val(ik), txt = val(tk), e = edited(ik) || edited(tk);
     var fi = F(tk), max = fi ? fi.max : 2000;
-    // Spec 437: an empty image the default fills shows the default's picture, greyed, with its badge.
-    var dimg = !img && U.isImageUrl(def(ik)) ? def(ik) : '', pic = img || dimg;
-    var image = U.isImageUrl(pic)
+    var image = U.isImageUrl(img)
       ? '<div class="group/img relative w-full aspect-square lg:w-[220px] lg:h-[220px] shrink-0 rounded-2xl overflow-hidden ring-1 ring-black/5 shadow-sm">'
-        + '<button type="button" data-enlarge="' + esc(pic) + '" class="block w-full h-full cursor-zoom-in" aria-label="Enlarge the image of step ' + i + '"><img src="' + esc(pic) + '" alt="" loading="lazy" class="w-full h-full object-cover' + (dimg ? ' opacity-60' : '') + '"></button>'
-        + (dimg ? '<span class="pointer-events-none absolute top-2 left-2">' + useChip(ik) + '</span>' : '')
+        + '<button type="button" data-enlarge="' + esc(img) + '" class="block w-full h-full cursor-zoom-in" aria-label="Enlarge the image of step ' + i + '"><img src="' + esc(img) + '" alt="" loading="lazy" class="w-full h-full object-cover"></button>'
         + '<span class="pointer-events-none absolute top-2 right-2 w-8 h-8 grid place-items-center rounded-lg bg-white/90 text-gray-600 shadow-sm">' + ic(D.expand, 'w-4 h-4') + '</span>'
         + '<div class="absolute inset-x-0 bottom-0 flex justify-center gap-2 p-3 opacity-0 group-hover/img:opacity-100 focus-within:opacity-100 bg-gradient-to-t from-gray-900/70 to-transparent">'
         + '<button type="button" data-replace="' + ik + '" class="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-white text-sm font-semibold text-gray-900 shadow">' + ic(D.img) + 'Replace</button>'
@@ -377,11 +348,11 @@
       + '<div class="flex lg:hidden items-center gap-1 mb-2.5"><span class="text-[14px] font-semibold text-gray-900">Step ' + i + '</span>' + tools + '</div>'
       + image
       + '<div class="flex-1 min-w-0 flex flex-col mt-3 lg:mt-0">'
-      + '<div class="hidden lg:flex items-center gap-2 mb-3"><span class="text-[15px] font-semibold text-gray-900">Step ' + i + '</span>' + useChip(tk)
+      + '<div class="hidden lg:flex items-center gap-2 mb-3"><span class="text-[15px] font-semibold text-gray-900">Step ' + i + '</span>'
       + (when ? '<span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[12px] text-gray-600">' + ic(D.clock, 'w-3 h-3') + esc(when) + (tab === 'followups' && when !== 'Right away' ? ' of no reply' : '') + '</span>' : '')
       + (e ? '<span class="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span>' : '') + tools + '</div>'
       + '<div class="flex items-end gap-2.5">' + U.avatar(st.data.page.page, 'w-7 h-7 lg:w-8 lg:h-8 text-[9px] lg:text-[10px] rounded-full')
-      + '<textarea data-key="' + tk + '" data-fit="3" rows="3" aria-label="Step ' + i + ' message" class="flex-1 min-h-[96px] lg:min-h-[132px] px-4 lg:px-5 py-3 lg:py-4 text-[15px] lg:text-[15.5px] rounded-[22px] rounded-bl-md leading-[1.6] text-gray-900 resize-none overflow-hidden border-0 bg-[#f0f2f5] focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500 focus:shadow-[0_0_0_6px_rgba(59,130,246,.12)]"' + ph(tk, 'Message of step ' + i) + '>' + esc(txt) + '</textarea></div>'
+      + '<textarea data-key="' + tk + '" data-fit="3" rows="3" aria-label="Step ' + i + ' message" class="flex-1 min-h-[96px] lg:min-h-[132px] px-4 lg:px-5 py-3 lg:py-4 text-[15px] lg:text-[15.5px] rounded-[22px] rounded-bl-md leading-[1.6] text-gray-900 resize-none overflow-hidden border-0 bg-[#f0f2f5] focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500 focus:shadow-[0_0_0_6px_rgba(59,130,246,.12)]" placeholder="Message of step ' + i + '">' + esc(txt) + '</textarea></div>'
       + '<div class="mt-2 pl-9 lg:pl-[42px] flex items-center text-xs text-gray-400"><span>' + (tab === 'followups' ? 'Use {name} for the customer\'s first name · sent right after the image' : 'Use {name} for the customer\'s first name') + '</span>'
       + '<span data-count="' + tk + '" class="ml-auto tabular-nums ' + ([...txt].length > max ? 'text-red-600 font-medium' : '') + '">' + [...txt].length.toLocaleString() + ' / ' + max.toLocaleString() + '</span></div>'
       + '</div></div></div>';
@@ -945,16 +916,21 @@
   }
 
   /**
-   * Spec 437: what a field uses with $value in the editor (the draft or the saved value): the page's own value, the
-   * default of the page's type (field.default, field.default_since from the site) or nothing. {source, text}.
+   * Spec 441: what the page runs (page.flow_in_use from the site): "Own flow: <name>", "Default flow (<type>): <name> ·
+   * since <date>" or "No flow".
    */
-  function contentSource(f, value) {
-    if (f && (f.secret || String(value || '').trim() !== '')) return {source: 'own', text: 'Page\'s own'};
-    if (f && f['default']) return {source: 'default', text: 'Default · since ' + (f.default_since || '')};
-    return {source: 'empty', text: 'Empty'};
+  function flowInUseText(u) {
+    if (u && u.source === 'own') return 'Own flow: ' + (u.name || 'a deleted flow');
+    if (u && u.source === 'default') return 'Default flow (' + (u.type_label || u.type || '') + '): ' + (u.name || '') + ' · since ' + (u.since || '');
+    return 'No flow';
+  }
+  function flowInUseLine(u) {
+    var s = (u && u.source) || 'none';
+    var tone = s === 'own' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : (s === 'default' ? 'bg-sky-50 text-sky-800 ring-sky-200' : 'bg-gray-50 text-gray-600 ring-gray-200');
+    return '<p data-flow-in-use="' + esc(s) + '" class="mt-2 inline-flex rounded-md px-2 py-1 text-[12.5px] font-medium ring-1 ring-inset ' + tone + '">' + esc(flowInUseText(u)) + '</p>';
   }
 
-  window.CbPageEditor = {mount: mount, imageLinkError: imageLinkError, imageChoiceHtml: imageChoiceHtml, imageChoice: imageChoice, LINK_ERROR: LINK_ERROR, contentSource: contentSource};
+  window.CbPageEditor = {mount: mount, imageLinkError: imageLinkError, imageChoiceHtml: imageChoiceHtml, imageChoice: imageChoice, LINK_ERROR: LINK_ERROR, flowInUseText: flowInUseText};
   var el = document.getElementById('cbp-editor');
   if (el && el.dataset.mount !== 'manual') mount(el);
 })();

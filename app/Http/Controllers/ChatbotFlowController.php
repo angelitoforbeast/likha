@@ -29,7 +29,7 @@ use InvalidArgumentException;
 class ChatbotFlowController extends Controller
 {
     /** Ang mga variable ng takbo (para sa listahan sa mga form ng node). */
-    public const RUN_VARS = ['last_input', 'full_name', 'first_name', 'psid', 'page_id', 'page_name', 'current_date', 'last_interaction', 'replies_via', 'ad_id'];
+    public const RUN_VARS = ['last_input', 'full_name', 'first_name', 'psid', 'page_id', 'page_name', 'current_date', 'last_interaction', 'replies_via', 'ad_id', 'page_services', 'page_staff'];
 
     /** Ang tooltip ng bawat variable ng takbo ("Built in: …"). */
     private const RUN_VAR_INFO = [
@@ -38,6 +38,9 @@ class ChatbotFlowController extends Controller
         'current_date' => 'today\'s date in Manila (YYYY-MM-DD)', 'last_interaction' => 'when the customer\'s last chat came in',
         'replies_via' => 'which bot carries this chat: Botcake, Forbeast, or the page\'s gateway address (e.g. Incepxion)',
         'ad_id' => 'Ad ID (the ad that brought the customer)',
+        // Spec 441: the page's own booking setup, for a flow shared by many Appointments pages (the generic booking flow).
+        'page_services' => 'the names of this page\'s active booking services (Bookings setup), e.g. "Haircut, Hair color"',
+        'page_staff' => 'this page\'s active booking staff (Bookings setup), e.g. "Dr. Ana Cruz, Ben"',
     ];
 
     /** Ang mga order_* variable (OrderVars): ang huling order row ng customer sa page, binabasa tuwing kailangan. */
@@ -127,6 +130,11 @@ class ChatbotFlowController extends Controller
     {
         $this->checkAccess();
         $flow = ChatbotFlow::findOrFail($id);
+        // Spec 441 (441-10): a default flow of a business type (in use or scheduled) stays, or pages without a flow would
+        // stop replying; the platform admins pick another default first.
+        if ($named = \App\Services\Chatbot\DefaultFlows::namedBy((int) $flow->id)) {
+            return response()->json(['error' => 'This flow is the default flow of ' . implode(' and ', $named) . '. A platform admin picks another default flow on Platform → Default flow first.'], 422);
+        }
         // Spec 381 L1: a flow in use by any company stays; the error names the viewer's pages only.
         $pages = $this->pagesUsing($flow->id);
         $foreign = count(app(\App\Services\Chatbot\ChatbotPage::class)->allCompaniesUsingFlow($flow->id)) > count($pages);

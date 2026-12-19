@@ -124,6 +124,8 @@
         <button type="button" class="cb-btn cb-btn-sm hidden" data-add="booking_open_times" data-booking-add title="Reads the open times of a day for a service from this site's bookings: open, none or failed.">Booking: open times</button>
         <button type="button" class="cb-btn cb-btn-sm hidden" data-add="booking_book" data-booking-add title="Books a time for this customer: booked, taken or failed.">Booking: book</button>
         <button type="button" class="cb-btn cb-btn-sm hidden" data-add="booking_change" data-booking-add title="Reschedules, cancels or confirms this customer's booking: changed, taken, not found or failed.">Booking: change</button>
+        {{-- Spec 441: asks the chosen service's custom fields one at a time (the generic booking flow). --}}
+        <button type="button" class="cb-btn cb-btn-sm hidden" data-add="booking_fields" data-booking-add title="Asks the custom fields of the chosen service one at a time: ask, done or failed.">Booking: custom fields</button>
         {{-- Walang button para sa lumang Encode order (encode_order): tumatakbo at nae-edit pa sa mga naka-save na flow, pero hindi na idinadagdag. --}}
         <button type="button" class="cb-btn cb-btn-sm" data-add="sequence">Sequence</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="end">End</button>
@@ -214,9 +216,9 @@
     const W = 220, NS = 'http://www.w3.org/2000/svg';
     const OPEN = String.fromCharCode(123, 123), CLOSE = String.fromCharCode(125, 125); // hindi isinusulat nang buo: may sariling echo ang Blade
     const LABEL = {start: 'Start', condition: 'Condition', condition_set: 'Condition + Set field', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', get_row: 'Get row', insert_row: 'Insert row', update_row: 'Update row', upsert_row: 'Upsert', sequence: 'Sequence', end: 'End',
-        booking_open_times: 'Booking: open times', booking_book: 'Booking: book', booking_change: 'Booking: change'};
+        booking_open_times: 'Booking: open times', booking_book: 'Booking: book', booking_change: 'Booking: change', booking_fields: 'Booking: custom fields'};
     const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', set: 'field set', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)', found: 'found', not_found: 'not found',
-        open: 'open times', none: 'no open times', booked: 'booked', taken: 'time taken', changed: 'changed'};
+        open: 'open times', none: 'no open times', booked: 'booked', taken: 'time taken', changed: 'changed', ask: 'ask a field', done: 'all answered'};
     let graph = {nodes: [], edges: []}, variables = [], variableGroups = [], rules = {}, sequences = [], webhooks = [], tableSources = [];
     // Amendment 412-3: the booking steps as the server describes them (BookingSteps::forEditor): inputs, outputs, exits.
     let bookingSteps = {on: false, types: {}, find: {}, actions: {}, fields: []};
@@ -254,6 +256,7 @@
             case 'booking_open_times': return ['open', 'none', 'failed'];
             case 'booking_book': return ['booked', 'taken', 'failed'];
             case 'booking_change': return ['changed', 'taken', 'not_found', 'failed'];
+            case 'booking_fields': return ['ask', 'done', 'failed'];
             default: return [];
         }
     }
@@ -289,7 +292,7 @@
                 return c.destination ? (d ? 'Posts the order to ' + d.name + ' (' + d.format + ')' : 'Posts to a deleted destination') : 'Pick a destination';
             }
             case 'get_row': case 'insert_row': case 'update_row': case 'upsert_row': return tableSummary(n.type, c);
-            case 'booking_open_times': case 'booking_book': case 'booking_change': return bookingSummary(n.type, c);
+            case 'booking_open_times': case 'booking_book': case 'booking_change': case 'booking_fields': return bookingSummary(n.type, c);
             case 'condition': return (c.rows || []).length ? '' : 'Add rows to check';
             case 'condition_set': return ChatbotButtons.rowSummary(c.rows);
             default: return '';

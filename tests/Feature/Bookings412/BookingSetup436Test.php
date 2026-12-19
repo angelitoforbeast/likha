@@ -183,7 +183,7 @@ class BookingSetup436Test extends BookingTestCase
         $this->assertStringNotContainsString('id="business-type"', $integrations);
         $this->assertStringNotContainsString('/bookings/setup/business-type', $integrations);
         // The platform paths stay closed to them.
-        $this->actingAs($this->ceo)->post('/platform/companies/likha/business-type', ['business_type' => 'appointments'])->assertNotFound();
+        $this->actingAs($this->ceo)->post('https://incepxion.pro/platform/companies/likha/business-type', ['business_type' => 'appointments'])->assertNotFound();
         $this->assertError($this->id('POST', 'platform/companies/likha/business-type', $this->ceo, ['business_type' => 'appointments']), 404, 'not_found');
         $this->assertSame('orders', BusinessType::of('likha'));
     }
@@ -199,15 +199,15 @@ class BookingSetup436Test extends BookingTestCase
     public function test_436_5_a_platform_admin_changes_it_on_the_platform_screen_and_through_the_identity_api(): void
     {
         $admin = $this->platformAdmin();
-        $page = $this->actingAs($admin)->get('/platform/companies')->assertOk()->getContent();
-        $this->assertStringContainsString('action="' . url('/platform/companies/likha/business-type') . '"', $page);
+        $page = $this->actingAs($admin)->get('https://incepxion.pro/platform/companies')->assertOk()->getContent(); // amendment 441-2: the platform host only
+        $this->assertStringContainsString('/platform/companies/likha/business-type"', $page);
         $this->assertStringContainsString('aria-label="Business type of', $page);
 
-        $this->actingAs($admin)->post('/platform/companies/likha/business-type', ['business_type' => 'appointments'])->assertRedirect('/platform/companies');
+        $this->actingAs($admin)->post('https://incepxion.pro/platform/companies/likha/business-type', ['business_type' => 'appointments'])->assertRedirect('/platform/companies');
         $this->assertSame('appointments', BusinessType::of('likha'));
         $this->assertSame('orders', BusinessType::of('incepxion'), 'only that company');
-        $this->actingAs($admin)->post('/platform/companies/likha/business-type', ['business_type' => 'shop'])->assertSessionHasErrors('business_type');
-        $this->actingAs($admin)->post('/platform/companies/nowhere/business-type', ['business_type' => 'orders'])->assertNotFound();
+        $this->actingAs($admin)->post('https://incepxion.pro/platform/companies/likha/business-type', ['business_type' => 'shop'])->assertSessionHasErrors('business_type');
+        $this->actingAs($admin)->post('https://incepxion.pro/platform/companies/nowhere/business-type', ['business_type' => 'orders'])->assertNotFound();
         $this->assertSame('appointments', BusinessType::of('likha'));
 
         $j = $this->id('POST', 'platform/companies/likha/business-type', $admin, ['business_type' => 'orders'])->assertOk()->json();

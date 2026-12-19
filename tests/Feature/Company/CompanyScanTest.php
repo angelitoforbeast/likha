@@ -23,6 +23,7 @@ class CompanyScanTest extends TestCase
         'app/Services/Chatbot/Gateways.php',                   // our events webhook URL
         'app/Services/BotcakeChatBlock.php',                   // our chat API URL
         'app/Http/Controllers/ChatblastChatController.php',    // our chat API URL
+        'app/Support/PlatformHost.php',                        // amendments 441-1/441-2: is this request on the platform's own host (Company::url of the server's company)
     ];
 
     private static function root(): string
