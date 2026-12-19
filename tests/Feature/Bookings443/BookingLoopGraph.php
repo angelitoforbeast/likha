@@ -100,17 +100,24 @@ final class BookingLoopGraph
             . 'If it names none, answer with the saved staff member when it is in the list: {{booking_staff}}. Otherwise answer with: any. '
             . 'Answer with the name only (or any), nothing else.', 'booking_staff', 0, 30));
         $wire('n7', 'success', 'n8');
-        $node('n9', 'ai', 1820, 0, $ai('The open times found last: {{booking_times}}. Your last message to the customer: [{{booking_answer}}]. '
-            . 'If the customer\'s last message gives a time, or picks or says yes to a time in your last message, answer with that time like 9:00 AM (exactly as written in the open times when it is there). '
+        // Fix 2026-12-20 (3): the time step reads the times offered last (booking_offer), never the last reply; it copied an
+        // old "Wala pong bakanteng oras..." reply into booking_time. A value that is no time (no am, pm, ":" or NONE) is cleared.
+        $node('n9', 'ai', 1820, 0, $ai('The open times found last: {{booking_times}}. The times offered to the customer last: [{{booking_offer}}]. '
+            . 'If the customer\'s last message gives a time, or picks or says yes to a time offered to them, answer with that time like 9:00 AM (exactly as written in the open times when it is there). '
             . 'If it gives no time, answer with the saved time: {{booking_time}}. If there is no saved time either, answer NONE. '
             . 'Answer with the time only, like 9:00 AM, nothing else.', 'booking_time', 0, 20));
         $wire('n8', 'success', 'n9');
+        $node('n31', 'condition', 1820, 260, ['rows' => [['variable' => 'booking_time', 'rule' => 'contains_any', 'value' => 'am, pm, :, NONE']]]);
+        $wire('n9', 'success', 'n31');
+        $node('n32', 'set', 2080, 260, ['ops' => [$clear('booking_time')]]);
+        $wire('n31', 'no', 'n32');
         $node('n10', 'condition', 2080, 0, ['rows' => [
             ['variable' => 'booking_intent', 'rule' => 'contains', 'value' => 'BOOK_NA'],
             ['variable' => 'booking_intent', 'rule' => 'contains', 'value' => 'TINGNAN_ORAS'],
             ['variable' => 'booking_intent', 'rule' => 'contains', 'value' => 'PALIT_ORAS'],
         ]]);
-        $wire('n9', 'success', 'n10');
+        $wire('n31', 'row_1', 'n10');
+        $wire('n32', 'next', 'n10');
 
         // 4. The actions.
         // BOOK_NA: the service's custom fields (asked one per turn), then the booking.
@@ -135,37 +142,40 @@ final class BookingLoopGraph
         // ASK_FIELD keeps booking_field: the next message is the answer to that question.
         $node('n17', 'set', 3120, -720, ['ops' => [$set('booking_result', 'ASK_FIELD: {{booking_field_question}}')]]);
         $wire('n11', 'ask', 'n17');
-        $node('n18', 'set', 3120, -540, $result('BOOKED: booking #{{booking_id}}, {{booking_service}} on {{booking_day}} at {{booking_time}} (Manila time) with {{booking_staff_name}}, status {{booking_status}}.', ['booking_time', 'booking_answers']));
+        // The times offered (OPEN, TAKEN with times) are kept in booking_offer for the time step; cleared like the time.
+        $offer = fn (array $r) => ['ops' => array_merge($r['ops'], [$set('booking_offer', '{{booking_times}}')])];
+        $node('n18', 'set', 3120, -540, $result('BOOKED: booking #{{booking_id}}, {{booking_service}} on {{booking_day}} at {{booking_time}} (Manila time) with {{booking_staff_name}}, status {{booking_status}}.', ['booking_time', 'booking_offer', 'booking_answers']));
         $wire('n12', 'booked', 'n18');
-        $node('n19', 'set', 3120, -360, $result('TAKEN: {{booking_time}} is no longer open. The open times for {{booking_service}} on {{booking_day}} now: {{booking_times}}.'));
+        $node('n19', 'set', 3120, -360, $offer($result('TAKEN: {{booking_time}} is no longer open. The open times for {{booking_service}} on {{booking_day}} now: {{booking_times}}.')));
         $wire('n14', 'open', 'n19');
         $node('n20', 'set', 3120, -180, $result('TAKEN: {{booking_time}} is no longer open, and no other time is open for {{booking_service}} on {{booking_day}}.'));
         $wire('n14', 'none', 'n20');
-        $node('n21', 'set', 3120, 0, $result('OPEN: the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}.'));
+        $node('n21', 'set', 3120, 0, $offer($result('OPEN: the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}.')));
         $wire('n13', 'open', 'n21');
         $node('n22', 'set', 3120, 180, $result('NONE: no open time for {{booking_service}} on {{booking_day}}.'));
         $wire('n13', 'none', 'n22');
-        $node('n23', 'set', 3120, 360, $result('RESCHEDULED: booking #{{booking_id}} is now on {{booking_day}} at {{booking_time}} (Manila time), status {{booking_status}}.', ['booking_time']));
+        $node('n23', 'set', 3120, 360, $result('RESCHEDULED: booking #{{booking_id}} is now on {{booking_day}} at {{booking_time}} (Manila time), status {{booking_status}}.', ['booking_time', 'booking_offer']));
         $wire('n16', 'changed', 'n23');
         $node('n24', 'set', 3120, 540, $result('RESCHEDULE_TAKEN: {{booking_time}} on {{booking_date}} is not open, so the booking was not moved.'));
         $wire('n16', 'taken', 'n24');
-        $node('n25', 'set', 3120, 720, $result('CANCELLED: booking #{{booking_id}} on {{booking_day}} at {{booking_time}} is cancelled.', ['booking_time']));
+        $node('n25', 'set', 3120, 720, $result('CANCELLED: booking #{{booking_id}} on {{booking_day}} at {{booking_time}} is cancelled.', ['booking_time', 'booking_offer']));
         $wire('n15', 'changed', 'n25');
         $node('n26', 'set', 3120, 900, $result('NOT_FOUND: {{booking_error}}'));
         foreach (['n15', 'n16'] as $from) $wire($from, 'not_found', 'n26');
         $node('n27', 'set', 3120, 1080, $result('FAILED: {{booking_error}}'));
         foreach ([['n11', 'failed'], ['n12', 'failed'], ['n13', 'failed'], ['n14', 'failed'], ['n15', 'failed'], ['n15', 'taken'], ['n16', 'failed']] as [$from, $port]) $wire($from, $port, 'n27');
 
-        // 5. AI 2 "Booking reply": the reply, sent. No chat history (spec 442): it speaks from this turn's result only.
+        // 5. AI 2 "Booking reply": the reply, sent. No chat history (spec 442) and, since fix 2026-12-20 (3), not its own last
+        // reply either (it repeated an old one word for word): it speaks from this turn's result only. It still saves the reply.
         $node('n28', 'ai', 3400, 0, $ai(implode("\n", [
             'You are the booking assistant of this page on Messenger. Today is {{current_date}} (Manila).',
             'Services: {{page_services}}. Staff: {{page_staff}}.',
             'Saved booking details: service [{{booking_service}}], date [{{booking_date}}], time [{{booking_time}}].',
-            'Your last message to the customer: [{{booking_answer}}]',
             'What the booking system did this turn: [{{booking_result}}] (empty means nothing was checked or booked this turn).',
             'Write your reply to the customer\'s last message:',
             '- Answer in Taglish unless the customer writes in another language; then answer in their language. Always be polite: use po and opo, and niyo, kayo and inyo (like "gusto niyo po", "para sa inyo po"); never use mo, ka, iyo or iyong. Keep it short: one to three sentences.',
-            '- Do not start with "Pasensya na" or "Pasensya na, pero". Do not greet again when your last message is not empty, unless the customer greets.',
+            '- Do not start with "Pasensya na" or "Pasensya na, pero". Greet only when the customer greets.',
+            '- Never copy an earlier message; write a new reply from this turn\'s result.',
             '- Always name the day exactly as it is written in the result (like "Monday, Dec 21"); never name another day or date.',
             '- Offer only the times written in the result above; never make up a time, a date, a price or a service. ' . GenericBookingFlow::OPEN_RULE . ' Only a result that starts with TAKEN says a time was taken; then name only that time as taken.',
             '- Say there is no open time only when the result starts with NONE (or a TAKEN result says no other time is open).',
