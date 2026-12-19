@@ -39,7 +39,7 @@ class ReminderTest extends BookingTestCase
         $this->remind();
         $this->assertCount(1, $this->sent);
         $this->assertSame(['page' => 'Luna Dental', 'page_id' => '5001', 'psid' => '7001',
-            'text' => 'Hi Isabel Mendoza! See you for Cleaning with Dr. Sofia Reyes on Thursday, Dec 17 at 2:00 PM.' . "\n\n" . BookingSettings::DEFAULTS['reminder_ask_text']], $this->sent[0]); // spec 447: the question to confirm follows
+            'text' => 'Hi Isabel Mendoza! See you for Cleaning with Dr. Sofia Reyes on Thursday, Dec 17 at 2:00 PM.' . "\n\n" . BookingSettings::ASK_NO_BUTTONS], $this->sent[0]); // spec 447: the question to confirm follows (spec 449: Botcake has no buttons)
         $a->refresh();
         $this->assertSame('sent', $a->reminder_status);
         $this->assertNotNull($a->reminder_sent_at);

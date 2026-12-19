@@ -124,7 +124,7 @@ class PageType424Test extends BookingTestCase
         // A late booking (sooner than the reminder lead): its reminder goes at the next run (412-3).
         $late = $this->book(['date' => '2026-12-15', 'time' => '3:00 PM'] + $in, 'messenger', 'incepxion', 'Glow Spa');
         $this->assertSame(0, \Illuminate\Support\Facades\Artisan::call('bookings:remind'));
-        $this->assertSame([['page' => 'Glow Spa', 'page_id' => '6002', 'psid' => '8001', 'text' => 'Hi Ana! Facial at 3:00 PM.' . "\n\n" . \App\Services\Bookings\BookingSettings::DEFAULTS['reminder_ask_text']]], $this->sent); // spec 447: the question to confirm follows
+        $this->assertSame([['page' => 'Glow Spa', 'page_id' => '6002', 'psid' => '8001', 'text' => 'Hi Ana! Facial at 3:00 PM.' . "\n\n" . \App\Services\Bookings\BookingSettings::ASK_NO_BUTTONS]], $this->sent); // spec 447: the question to confirm follows (spec 449: Botcake has no buttons)
         $this->assertSame('sent', $late->fresh()->reminder_status);
 
         // A booking of a page switched back to Orders still gets its reminder while it is booked; a cancelled one none.

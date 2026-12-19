@@ -32,9 +32,10 @@ class Appointment extends Model
     public const REMINDER = ['scheduled' => 'Scheduled', 'sending' => 'Sending', 'sent' => 'Sent', 'failed' => 'Failed', 'skipped' => 'Skipped', 'off' => 'Off'];
     /**
      * Spec 444: field rows the system writes (never a service's custom field, never shown as one). Spec 447: the
-     * reminder preset, the customer's reply to the reminder and the times last offered for a reschedule.
+     * reminder preset, the customer's reply to the reminder and the times last offered for a reschedule. Spec 449: the
+     * cancel question asked after a typed cancel ({at, chat}).
      */
-    public const SYSTEM_FIELDS = ['contact_name', 'request_key', 'reminder_preset', 'reply_status', 'reschedule_offers'];
+    public const SYSTEM_FIELDS = ['contact_name', 'request_key', 'reminder_preset', 'reply_status', 'reschedule_offers', 'cancel_ask'];
     /**
      * Spec 447: the customer's reply to the reminder (appointment_fields key reply_status; no row = none yet). Never the
      * visit status. The contract with spec 446 (Needs attention): these three values, no other.

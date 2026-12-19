@@ -385,5 +385,7 @@ return [
     'app/Services/Bookings/Reminders.php::values@BookingService' => 'SAFE-ROW: the name of the service of a booking read with Company::scopeHost (or claimed by the reminder run), for its Messenger text only',
     'app/Services/Bookings/Reminders.php::values@BookingStaff' => 'SAFE-ROW: the label of the staff member of a booking read with Company::scopeHost (or claimed by the reminder run), for its Messenger text only',
     'app/Services/Bookings/OpenTimes.php::busy@Appointment' => 'NO-READ: Appointment::BLOCK (a source value); the busy rows are read with Company::scopeHost on the same query',
-    'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page or a booking, amendment 424-1); exists() checks, no row is read or shown',
+    // Spec 449: the reminder reply handler takes typed text only while the reminder is the last message sent to the chat.
+    'app/Services/Bookings/BookingReplies.php::quiet@chatbot_replies' => 'SAFE-ROW: exists() on the replies of the same page id and psid as the chat being handled (the runner read it for its company), from the reminder to that chat; nothing is read or shown',
+    'app/Services/Bookings/BookingReplies.php::quiet@ChatbotReply' => 'NO-READ: ChatbotReply::hasLife() (whether the life columns exist) only',    'app/Support/PageType.php::anyAppointmentsPage' => 'shared: the server switch for the Bookings link, like BusinessType::anyAppointments (whether any company has an Appointments page or a booking, amendment 424-1); exists() checks, no row is read or shown',
 ];

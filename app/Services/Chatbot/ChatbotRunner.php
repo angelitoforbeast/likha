@@ -66,6 +66,7 @@ class ChatbotRunner
                 if (!empty($c->payload['_ignored']) || !empty($c->payload[ChatbotInbound::AD_OPEN])) continue;
                 // Spec 447: a reply to a booking reminder (its tap, or a yes / reschedule / cancel typed right after it) is
                 // answered by the reminder reply handler, not the flow. Not while a person answers the chat, not a chat too old.
+                // Spec 449: typed text only while the reminder is the last message sent to the chat, within 48 h (else the flow).
                 if ($this->bookingReply($c, $co, $fields, $staleBefore)) continue;
                 $flow = $this->page->flow((string) $c->page_name, $group);
                 if (!$flow || !is_array($flow->graph)) continue;

@@ -377,7 +377,7 @@ class BookingSteps
         $action = $c['action'];
         $make = fn () => match ($action) {
             'reschedule' => $this->bookings->reschedule($co, $a, $in['date'], $in['time'], $in['staff'] !== '' ? $in['staff'] : null),
-            // Spec 447 story 7: a cancel in Messenger keeps its reason ("Cancelled by customer in Messenger" when none) and stops the reminder.
+            // Spec 447 story 7: a cancel in Messenger saves "Cancelled by customer in Messenger" (spec 449: the step's reason after " – ") and stops the reminder.
             'cancel' => $this->bookings->cancelFromMessenger($a, $in['reason']),
             default => $this->bookings->setStatus($a, $action, $in['reason']),
         };

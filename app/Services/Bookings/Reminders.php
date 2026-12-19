@@ -7,6 +7,7 @@ use App\Models\AppointmentField;
 use App\Models\BookingService;
 use App\Models\BookingStaff;
 use App\Services\Chatbot\BotcakeOutbox;
+use App\Services\Chatbot\Gateways;
 use App\Services\Chatbot\MessagingProvider;
 use App\Support\BusinessType;
 use App\Support\Company;
@@ -134,7 +135,10 @@ class Reminders
         $cfg = $this->settings->of((string) $a->page_name);
         $values = self::values($a);
         // Spec 447: the reminder, then the question asking the customer to confirm (Taglish, po), with Confirm / Reschedule / Cancel.
-        $text = trim(BookingSettings::fill($cfg['reminder_text'], $values)) . "\n\n" . trim(BookingSettings::fill($cfg['reminder_ask_text'], $values));
+        // Spec 449: a route that sends no buttons (Botcake) gets the default question naming the replies to type instead.
+        $ask = $cfg['reminder_ask_text'];
+        if ($ask === BookingSettings::REPLY_TEXTS['reminder_ask_text'] && !Gateways::buttonsOn(Gateways::sendRoute((string) $a->page_name))) $ask = BookingSettings::ASK_NO_BUTTONS;
+        $text = trim(BookingSettings::fill($cfg['reminder_text'], $values)) . "\n\n" . trim(BookingSettings::fill($ask, $values));
         try {
             $r = $this->messenger->message((string) $a->page_name, $pageId, (string) $a->psid, $text, self::quickReplies((int) $a->id), MessagingProvider::UPDATE);
         } catch (\Throwable $e) {

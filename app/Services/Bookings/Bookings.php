@@ -411,10 +411,13 @@ class Bookings
         return array_filter(['reminder' => [$oldLabel, self::PRESETS[$key][1]], 'reminder_at' => [$oldAt, $newAt]], fn ($v) => $v[0] !== $v[1]);
     }
 
-    /** Spec 447: the reply to the reminder and the times offered are about one booking time: gone once it moves or is cancelled. */
+    /**
+     * Spec 447: the reply to the reminder and the times offered are about one booking time: gone once it moves or is
+     * cancelled. Spec 449: so is the cancel question asked (cancel_ask).
+     */
     private function clearReply(int $id): void
     {
-        AppointmentField::query()->where('appointment_id', $id)->whereIn('key', ['reply_status', 'reschedule_offers'])->delete();
+        AppointmentField::query()->where('appointment_id', $id)->whereIn('key', ['reply_status', 'reschedule_offers', 'cancel_ask'])->delete();
     }
 
     /** Spec 447: the booking's reply to its reminder (a key of Appointment::REPLY_STATUSES), or null. */
@@ -440,7 +443,7 @@ class Bookings
             AppointmentField::query()->updateOrCreate(['appointment_id' => $row->id, 'key' => 'reply_status'], ['value' => $status]);
             if ($status === 'reconfirmed') {
                 if ($row->hold_until !== null) $row->fill(['hold_until' => null])->save();
-                AppointmentField::query()->where('appointment_id', $row->id)->where('key', 'reschedule_offers')->delete();
+                AppointmentField::query()->where('appointment_id', $row->id)->whereIn('key', ['reschedule_offers', 'cancel_ask'])->delete();
             }
             if ($offers !== null) {
                 AppointmentField::query()->updateOrCreate(['appointment_id' => $row->id, 'key' => 'reschedule_offers'],
@@ -454,8 +457,8 @@ class Bookings
 
     /**
      * Spec 447 story 7: the customer cancels in Messenger (the reminder's Cancel, or the flow's Booking: change): the time
-     * is free, cancel_reason is $reason or "Cancelled by customer in Messenger", the reminder is off with no time, the
-     * reply is dropped, and the history says Messenger.
+     * is free, cancel_reason is "Cancelled by customer in Messenger" (spec 449: always; a reason given by the flow follows
+     * after " – "), the reminder is off with no time, the reply is dropped, and the history says Messenger.
      */
     public function cancelFromMessenger(Appointment $a, mixed $reason = null): Appointment
     {
@@ -464,7 +467,9 @@ class Bookings
             if ($row->isBlock()) throw BookingError::invalid('A blocked time has no status. Unblock it instead.');
             if ($row->status === 'cancelled') throw BookingError::invalid('This booking is cancelled.');
             if (!$row->active()) throw BookingError::invalid('Only a pending or confirmed booking can be cancelled in Messenger.');
-            $why = self::text($reason, self::MAX_REASON) ?: self::CANCELLED_IN_MESSENGER;
+            $given = self::text($reason, self::MAX_REASON);
+            $why = $given === '' || str_starts_with($given, self::CANCELLED_IN_MESSENGER) ? ($given ?: self::CANCELLED_IN_MESSENGER)
+                : mb_substr(self::CANCELLED_IN_MESSENGER . ' – ' . $given, 0, self::MAX_REASON);
             $from = (string) $row->status;
             $row->fill(['status' => 'cancelled', 'slot_hold' => null, 'clash' => false, 'hold_until' => null, 'cancel_reason' => $why,
                 'reminder_status' => 'off', 'reminder_at' => null, 'reminder_error' => null, 'updated_by' => null])->save();

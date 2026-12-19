@@ -202,7 +202,7 @@ class BookingStepsTest extends BookingTestCase
 
         [$port] = self::out($this->step('booking_change', ['action' => 'cancel', 'inputs' => ['reason' => 'Sick']], []));
         $this->assertSame('changed', $port);
-        $this->assertSame(['cancelled', 'Sick', null], [$a->fresh()->status, $a->fresh()->cancel_reason, $a->fresh()->slot_hold]);
+        $this->assertSame(['cancelled', 'Cancelled by customer in Messenger – Sick', null], [$a->fresh()->status, $a->fresh()->cancel_reason, $a->fresh()->slot_hold]); // spec 449
         $this->assertSame('cancelled', $this->field('booking status'));
 
         // No upcoming booking any more.

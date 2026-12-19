@@ -46,6 +46,12 @@ class BookingSettings
         'reply_cancel_text' => 'Na-cancel na po ang {service} ni {name} sa {date}, {time}. Salamat po sa pagsabi!',
     ];
     /** Spec 447: what Booking setup calls each of them. */
+    /**
+     * Spec 449: the default question after the reminder on a route that sends no buttons (Botcake): the replies to type.
+     * A page that saved its own question keeps it on every route.
+     */
+    public const ASK_NO_BUTTONS = 'Makakapunta po ba kayo? I-reply po ang YES para i-confirm, RESCHEDULE para palitan ang oras, o CANCEL para i-cancel.';
+
     public const REPLY_LABELS = ['reminder_ask_text' => 'Question after the reminder', 'reply_confirm_text' => 'Answer to Confirm',
         'reply_offer_text' => 'Answer to Reschedule (open times)', 'reply_taken_text' => 'Picked time just taken', 'reply_none_text' => 'No open time in 21 days',
         'reply_moved_text' => 'Moved to the new time', 'reply_cancel_text' => 'Answer to Cancel'];

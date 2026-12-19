@@ -4,15 +4,19 @@ namespace App\Services\Bookings;
 
 use App\Models\Appointment;
 use App\Models\AppointmentField;
+use App\Models\AppointmentHistory;
 use App\Models\BookingService;
 use App\Models\BookingStaff;
 use App\Models\BotcakeChat;
+use App\Models\ChatbotReply;
 use App\Services\Chatbot\BotcakeOutbox;
 use App\Services\Chatbot\ChatbotEvents;
 use App\Services\Chatbot\ChatbotInbound;
 use App\Services\Chatbot\MessagingProvider;
+use App\Services\Chatbot\ReplyLife;
 use App\Support\Company;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -27,6 +31,10 @@ use Throwable;
  *   message after the reminder, while exactly one of their bookings awaits that reply; or the number of an offered time,
  *   as the next message after the offer. Two bookings awaiting = "which booking" with one quick reply per booking
  *   (nothing changed). Anything else goes to the flow.
+ * - Spec 449: a typed reply is taken only while the reminder (or our offer, or our cancel question) is the last message
+ *   sent to the chat (no flow, sequence or staff message after it: quiet()) and within REPLY_HOURS of it. Typed text
+ *   never cancels at once: a typed "cancel" only asks CANCEL_ASK (with the Cancel quick reply); the booking is cancelled
+ *   by the Cancel tap, or by an exact CANCEL as the next message after that question.
  *
  * Confirm = reply_status reconfirmed (the visit status stays; the slot stays held). Reschedule = reschedule_requested
  * and the open times of up to two other days within 21 days with the same staff member (OpenTimes, Messenger rules);
@@ -42,14 +50,21 @@ class BookingReplies
     public const WHICH = 'Para po saan ang sagot ninyo? Pakipili po ang booking:';
     public const GONE = 'Pasensya na po, hindi na po aktibo ang booking na iyan. May staff po kaming sasagot sa inyo dito.';
     public const NOT_OFFERED = "Pakipili po ang isa sa mga bakanteng oras na ito kay {staff}:\n{options}";
+    /** Spec 449: a typed cancel only asks this (with the Cancel quick reply); nothing is cancelled by typing alone. */
+    public const CANCEL_ASK = 'I-cancel po ba ang appointment niyo sa {date}, {time}? I-tap po ang Cancel o i-reply ang CANCEL';
+    /** Spec 449: a typed reply is taken only this many hours after the reminder (or our question); later it goes to the flow. */
+    public const REPLY_HOURS = 48;
 
     /** Typed replies (lower case, without "po", punctuation and extra spaces). */
     public const YES = ['yes', 'y', 'yep', 'yup', 'oo', 'opo', 'oho', 'confirm', 'confirmed', 'confirm na', 'ok', 'okay', 'oki', 'sige', 'g', 'game', 'noted',
         'tuloy', 'tuloy tayo', 'darating', 'pupunta', 'makakapunta', 'yes confirm', 'oo confirm', 'opo confirm', 'yes makakapunta', 'oo makakapunta', 'see you'];
     public const RESCHED = ['reschedule', 'resched', 're sched', 're schedule', 'pa resched', 'pa reschedule', 'paresched', 'pareschedule', 'ilipat', 'palipat',
         'lipat', 'ilipat ang oras', 'palipat ng oras', 'ibang araw', 'ibang oras', 'change', 'change time', 'move', 'iba na lang'];
-    public const CANCEL = ['cancel', 'i cancel', 'icancel', 'cancel na', 'cancel ko na', 'cancel ko na lang', 'pa cancel', 'pacancel', 'hindi na', 'di na',
-        'hindi makakapunta', 'di makakapunta', 'hindi ako makakapunta', 'di ako makakapunta', 'hindi na makakapunta'];
+    /**
+     * Spec 449: the words that say "cancel"; they only ask CANCEL_ASK. "hindi na", "di na", "hindi makakapunta"... are not
+     * reminder replies at all (they answer the flow's questions, e.g. "May iba pa po ba?").
+     */
+    public const CANCEL = ['cancel', 'i cancel', 'icancel', 'cancel na', 'cancel ko na', 'cancel ko na lang', 'pa cancel', 'pacancel'];
 
     public function __construct(private Bookings $bookings, private OpenTimes $times, private BookingSettings $settings, private BookingMessenger $messenger)
     {
@@ -112,7 +127,8 @@ class BookingReplies
 
     private function tapped(BotcakeChat $c, string $co, string $tap): void
     {
-        if (!preg_match('/^' . self::PREFIX . ':(\d{1,12}):(yes|resched|cancel|move)(?::(\d{12}))?$/', $tap, $m) || ($m[2] === 'move') !== isset($m[3])) {
+        // Spec 449: "ask" (the pick of "which booking" after a typed cancel) asks the cancel question; only "cancel" cancels.
+        if (!preg_match('/^' . self::PREFIX . ':(\d{1,12}):(yes|resched|cancel|move|ask)(?::(\d{12}))?$/', $tap, $m) || ($m[2] === 'move') !== isset($m[3])) {
             $this->answer($c, self::GONE, [], 'not_found', null);
 
             return;
@@ -149,23 +165,88 @@ class BookingReplies
         return array_values(array_filter($list, fn (Appointment $a) => !$a->isBlock()));
     }
 
-    /** A typed yes / reschedule / cancel: the one booking whose reminder this is the first reply to. */
+    /**
+     * A typed yes / reschedule / cancel: the one booking whose reminder this is the first reply to, while the reminder is
+     * still the last message sent to the chat (spec 449). A cancel only asks CANCEL_ASK. Once asked, the question is what
+     * the next message answers: only an exact CANCEL then cancels; anything else goes to the flow.
+     */
     private function typed(BotcakeChat $c, string $co, string $intent): bool
     {
+        $exact = $intent === 'cancel' && self::exactCancel((string) $c->message);
         $waiting = [];
+        $asked = [];
         foreach ($this->upcoming($c, $co) as $a) {
             if ($a->reminder_sent_at === null || $this->bookings->replyOf((int) $a->id) !== 'awaiting_reply') continue;
-            if ($this->firstSince($c, $a->reminder_sent_at->format('Y-m-d H:i:s'), null)) $waiting[] = $a;
+            $sent = $a->reminder_sent_at->format('Y-m-d H:i:s');
+            $ask = $this->askOf((int) $a->id);
+            if ($ask !== null && $ask['at'] >= $sent) {
+                if ($exact && $this->answers($c, $ask['at'], $ask['chat'])) $asked[] = $a;
+                continue;
+            }
+            if ($this->answers($c, $sent, null)) $waiting[] = $a;
         }
-        if ($waiting === []) return false;
-        if (count($waiting) === 1) {
-            $this->act($c, $co, $waiting[0], $intent, null);
+        if (count($asked) === 1) {
+            $this->act($c, $co, $asked[0], 'cancel', null);
 
             return true;
         }
-        $this->which($c, $waiting, $intent);
+        if ($asked !== []) $waiting = $asked;
+        if ($waiting === []) return false;
+        $action = $intent === 'cancel' ? 'ask' : $intent;
+        if (count($waiting) === 1) {
+            $this->act($c, $co, $waiting[0], $action, null);
+
+            return true;
+        }
+        $this->which($c, $waiting, $action);
 
         return true;
+    }
+
+    /** Spec 449: the reply is exactly CANCEL (any case; spaces and end punctuation aside), the answer to CANCEL_ASK. */
+    public static function exactCancel(string $text): bool
+    {
+        return (bool) preg_match('/^\s*cancel\s*[.!]*\s*$/iu', $text);
+    }
+
+    /**
+     * Spec 449: $c may answer what we sent at $since (the reminder, the offer, the cancel question): it is the customer's
+     * first message since then (firstSince), nothing else was sent to the chat in between (quiet) and it came within
+     * REPLY_HOURS.
+     */
+    private function answers(BotcakeChat $c, string $since, ?int $afterChat): bool
+    {
+        $at = CarbonImmutable::parse(($c->received_at ?? now())->format('Y-m-d H:i:s'));
+        if ($since < $at->subHours(self::REPLY_HOURS)->format('Y-m-d H:i:s')) return false;
+
+        return $this->firstSince($c, $since, $afterChat) && $this->quiet($c, $since, $at->format('Y-m-d H:i:s'));
+    }
+
+    /**
+     * Spec 449: no message went to the chat from $since to $until other than ours: no flow or sequence send and no staff
+     * reply from the Inbox (chatbot_replies kinds send, manual), no message of a person or another app in the page's
+     * inbox (kind echo of a sender that is not our bot). Failed and skipped sends never reached the customer. The reminder
+     * and these answers have no reply row (BookingMessenger); their echo is of our own bot (ReplyLife::OWN). One bounded
+     * read on (page_id, psid, sent_at).
+     */
+    private function quiet(BotcakeChat $c, string $since, string $until): bool
+    {
+        $echoes = ChatbotReply::hasLife();
+        $q = DB::table('chatbot_replies')->where('page_id', (int) $c->page_id)->where('psid', (int) $c->psid)
+            ->where('sent_at', '>=', $since)->where('sent_at', '<=', $until)->whereNotIn('status', ['failed', 'skipped'])
+            ->where(fn ($w) => $echoes
+                ? $w->whereIn('kind', ['send', 'manual'])->orWhere(fn ($e) => $e->where('kind', 'echo')->whereNotIn('sender', ReplyLife::OWN))
+                : $w->whereIn('kind', ['send', 'manual']));
+
+        return !$q->exists();
+    }
+
+    /** @return ?array{at: string, chat: ?int} the cancel question asked for the booking (appointment_fields cancel_ask) */
+    private function askOf(int $id): ?array
+    {
+        $v = json_decode((string) AppointmentField::query()->where('appointment_id', $id)->where('key', 'cancel_ask')->value('value'), true);
+
+        return is_array($v) && is_string($v['at'] ?? null) ? ['at' => $v['at'], 'chat' => is_int($v['chat'] ?? null) ? $v['chat'] : null] : null;
     }
 
     /** A typed number: the offered time of that number, for the one booking whose offer this is the next message after. */
@@ -175,7 +256,7 @@ class BookingReplies
         foreach ($this->upcoming($c, $co) as $a) {
             if ($this->bookings->replyOf((int) $a->id) !== 'reschedule_requested') continue;
             $offers = $this->offersOf((int) $a->id);
-            if ($offers === null || $offers['times'] === [] || !$this->firstSince($c, $offers['at'], $offers['chat'])) continue;
+            if ($offers === null || $offers['times'] === [] || !$this->answers($c, $offers['at'], $offers['chat'])) continue;
             $match[] = [$a, $offers['times']];
         }
         if (count($match) !== 1) return false;
@@ -217,6 +298,7 @@ class BookingReplies
                 'yes' => $this->confirm($c, $a, $cfg),
                 'resched' => $this->offer($c, $co, $a, $cfg, 'reply_offer_text'),
                 'cancel' => $this->cancel($c, $a, $cfg),
+                'ask' => $this->askCancel($c, $a),
                 'move' => $this->move($c, $co, $a, $cfg, $at),
             };
         } catch (BookingError $e) {
@@ -238,6 +320,19 @@ class BookingReplies
         $this->answer($c, BookingSettings::fill($cfg['reply_cancel_text'], $values), [], 'cancelled', (int) $a->id);
     }
 
+    /**
+     * Spec 449: a typed cancel asks first: CANCEL_ASK with the Cancel quick reply; the question is kept (appointment_fields
+     * cancel_ask {at, chat}) so an exact CANCEL as the next message answers it. Nothing is cancelled here.
+     */
+    private function askCancel(BotcakeChat $c, Appointment $a): void
+    {
+        if (!$a->active()) throw new BookingError('not_found', 'This booking is not active.');
+        AppointmentField::query()->updateOrCreate(['appointment_id' => $a->id, 'key' => 'cancel_ask'],
+            ['value' => json_encode(['at' => now()->format('Y-m-d H:i:s'), 'chat' => (int) $c->id])]);
+        $this->answer($c, BookingSettings::fill(self::CANCEL_ASK, Reminders::values($a)), [['title' => 'Cancel', 'payload' => self::payload((int) $a->id, 'cancel')]],
+            'cancel asked', (int) $a->id);
+    }
+
     /** reschedule_requested, and the open times offered (none: the plain line; the request stays for the desk). */
     private function offer(BotcakeChat $c, string $co, Appointment $a, array $cfg, string $textKey): void
     {
@@ -257,7 +352,14 @@ class BookingReplies
     {
         $offers = $this->offersOf((int) $a->id);
         $picked = $at?->format('Y-m-d H:i');
-        if ($picked === null || $this->bookings->replyOf((int) $a->id) !== 'reschedule_requested' || $offers === null || !in_array($picked, $offers['times'], true)) {
+        // Spec 449: a time tapped again after the booking was moved in Messenger (its offer is used up): the same answer,
+        // nothing changed, no new offer.
+        if ($picked !== null && $this->bookings->replyOf((int) $a->id) !== 'reschedule_requested' && $this->movedInMessenger((int) $a->id)) {
+            $this->answer($c, BookingSettings::fill($cfg['reply_moved_text'], Reminders::values($a)), [], 'already moved', (int) $a->id);
+
+            return;
+        }
+        if ($picked === null ||$this->bookings->replyOf((int) $a->id) !== 'reschedule_requested' || $offers === null || !in_array($picked, $offers['times'], true)) {
             $this->offer($c, $co, $a, ['pick_text' => self::NOT_OFFERED] + $cfg, 'pick_text'); // only an offered time is taken
 
             return;
@@ -271,6 +373,12 @@ class BookingReplies
             return;
         }
         $this->answer($c, BookingSettings::fill($cfg['reply_moved_text'], Reminders::values($moved)), [], 'moved', (int) $a->id);
+    }
+
+    /** Spec 449: was the booking moved from Messenger (a picked offer; history "reschedule" by Messenger, no user)? */
+    private function movedInMessenger(int $id): bool
+    {
+        return AppointmentHistory::query()->where('appointment_id', $id)->where('action', 'reschedule')->whereNull('by_user_id')->exists();
     }
 
     /**
