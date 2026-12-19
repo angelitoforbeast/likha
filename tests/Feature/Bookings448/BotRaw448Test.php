@@ -65,9 +65,9 @@ class BotRaw448Test extends Bot448TestCase
         $r = $this->sameScreen(['page' => self::PAGE])->assertOk()->json();
         $this->assertSame(['raw', 'Luna Dental'], [$r['tab'], $r['page']]);
         $this->assertSame(['2026-12-01', '2026-12-31', 3], [$r['data']['from'], $r['data']['to'], $r['data']['total']]);
-        $this->assertSame('Marco Diaz', $r['data']['rows'][1]['values']['customer_name']);
-        $this->assertSame('GCash', $r['data']['rows'][1]['values']['f:payment_method']);
-        $this->assertSame('Block', $r['data']['rows'][2]['values']['kind']);
+        $this->assertSame(['Booking', 'Block', 'Booking'], array_map(fn ($row) => $row['values']['kind'], $r['data']['rows']));
+        $this->assertSame('Marco Diaz', $r['data']['rows'][2]['values']['customer_name']);
+        $this->assertSame('GCash', $r['data']['rows'][2]['values']['f:payment_method']);
         $this->assertArrayHasKey('flags', $r['data']['rows'][0]);
 
         $this->assertSame(1, $this->sameScreen(['page' => self::PAGE, 'q' => 'gcash'])->json('data.shown'));
@@ -134,7 +134,11 @@ class BotRaw448Test extends Bot448TestCase
         $this->assertSame('json', $p['tab']);
         $this->assertSame([], $p['preview']['errors']);
         $this->assertSame($sample, $p['pasted']);
-        $this->samePost('preview', ['page' => self::PAGE, 'json' => '[{"booking_id": "B-1", ']);
+        $broken = $this->samePost('preview', ['page' => self::PAGE, 'json' => '[{"booking_id": "B-1",'])->json('preview.errors');
+        $this->assertContains('Broken JSON: Syntax error.', $broken);
+        // The identity API takes the body as sent (no trimming, as every identity call): the same check, the text as pasted.
+        $this->assertSame('[{"booking_id": "B-1", ', $this->bot('POST', '/raw/preview', $this->ceo, ['page' => self::PAGE, 'json' => '[{"booking_id": "B-1", '])
+            ->assertOk()->assertJsonPath('preview.errors', $broken)->json('pasted'));
         $this->samePost('preview', ['page' => self::PAGE, 'json' => '<script>alert(1)</script>']);
 
         $big = $this->samePost('preview', ['page' => self::PAGE, 'json' => '[{"note": "' . str_repeat('a', 1048577) . '"}]'])->assertOk()->json('preview.errors');

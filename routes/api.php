@@ -150,6 +150,16 @@ Route::prefix('/gateway/site/identity/bookings')->middleware(\App\Http\Middlewar
         Route::put('/setup/staff', 'staff')->name('staff');
         Route::put('/setup/staff/{id}/hours', 'hours')->where('id', '[0-9]+')->name('hours');
         Route::put('/setup/settings', 'settings')->name('settings');
+        // Spec 448: the desk's views (site 446 /bookings/data/*), Block time (site 444 /bookings/blocks), Raw data,
+        // Calendar fields and Preview JSON (site 445 /bookings/raw*): the same data and refusals as the site's screens.
+        Route::get('/schedule', 'schedule')->name('schedule');
+        Route::get('/list', 'list')->name('list');
+        Route::get('/attention', 'attention')->name('attention');
+        Route::get('/slots', 'slots')->name('slots');
+        Route::post('/blocks', 'block')->name('block');
+        Route::get('/raw', 'raw')->name('raw');
+        Route::post('/raw/fields', 'rawFields')->name('raw-fields');
+        Route::post('/raw/preview', 'rawPreview')->name('raw-preview');
         Route::post('/', 'create')->name('create');
         Route::patch('/{id}', 'patch')->where('id', '[0-9]+')->name('patch');
     });

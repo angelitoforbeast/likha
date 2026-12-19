@@ -97,6 +97,15 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['PUT', 'bookings/setup/settings', 'site-identity.bookings.settings'],
         ['POST', 'bookings', 'site-identity.bookings.create'],
         ['PATCH', 'bookings/{id}', 'site-identity.bookings.patch'],
+        // Spec 448: the desk's views, Block time, Raw data / Calendar fields / Preview JSON.
+        ['GET', 'bookings/schedule', 'site-identity.bookings.schedule'],
+        ['GET', 'bookings/list', 'site-identity.bookings.list'],
+        ['GET', 'bookings/attention', 'site-identity.bookings.attention'],
+        ['GET', 'bookings/slots', 'site-identity.bookings.slots'],
+        ['POST', 'bookings/blocks', 'site-identity.bookings.block'],
+        ['GET', 'bookings/raw', 'site-identity.bookings.raw'],
+        ['POST', 'bookings/raw/fields', 'site-identity.bookings.raw-fields'],
+        ['POST', 'bookings/raw/preview', 'site-identity.bookings.raw-preview'],
         // Spec 414: company sign-up and the platform admins' approval.
         ['POST', 'signup/company', 'site-identity.signup.company'],
         ['GET', 'signup/status', 'site-identity.signup.status'],

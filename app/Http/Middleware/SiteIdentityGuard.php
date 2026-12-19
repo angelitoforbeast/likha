@@ -37,11 +37,17 @@ class SiteIdentityGuard
     /** Amendment 421-4: the page settings actions that carry more (Replace's picture, a large Save); nothing else. */
     public const PAGE_SETTINGS_BODY = ['upload' => 16777216, 'save' => 2097152];
     public const HEADERS = ['x-site-read-version', 'x-site-read-timestamp', 'x-site-read-nonce', 'x-site-read-actor', 'x-site-read-signature'];
+    /**
+     * Spec 448: the bookings Preview JSON carries the pasted text (BookingJsonPreview::MAX_BYTES, 1 MiB) inside its JSON
+     * body: room for that text JSON-encoded, so a text just over 1 MiB still gets the screen's "too big" answer.
+     */
+    public const BOOKINGS_PREVIEW_BODY = 4194304;
 
-    /** The largest body of this call: MAX_BODY, or more for a POST of page settings upload or save (421-4). */
+    /** The largest body of this call: MAX_BODY, or more for a POST of page settings upload or save (421-4) or of the bookings Preview JSON (448). */
     public static function maxBody(Request $request, string $route): int
     {
         $action = $request->route('action');
+        if ($route === 'site-identity.bookings.raw-preview' && $request->getRealMethod() === 'POST') return self::BOOKINGS_PREVIEW_BODY;
 
         return $route === 'site-identity.page-settings' && $request->getRealMethod() === 'POST' && is_string($action) && isset(self::PAGE_SETTINGS_BODY[$action])
             ? self::PAGE_SETTINGS_BODY[$action] : self::MAX_BODY;

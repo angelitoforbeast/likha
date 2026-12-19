@@ -29,7 +29,7 @@ class BookingDesk
     /** Spec 436: the setup of an Orders page (or with no Appointments page). */
     public const ORDERS_PAGE = 'This page takes orders. Set its Type to Appointments in Page settings to take bookings.';
 
-    public function __construct(private Bookings $bookings, private BookingView $view, private BookingSetup $setup, private BookingSettings $settings)
+    public function __construct(private Bookings $bookings, private BookingView $view, private BookingSetup $setup, private BookingSettings $settings, private BookingDeskViews $views)
     {
     }
 
@@ -104,6 +104,39 @@ class BookingDesk
         $duration = isset($q['duration_min']) && ctype_digit((string) $q['duration_min']) ? (int) $q['duration_min'] : null;
 
         return $this->view->openTimes($co, $page, (string) ($q['date'] ?? ''), $service, $staff, $ignore, OpenTimes::desk($duration));
+    }
+
+    /**
+     * Spec 446/448: the desk's views (Day, List, Needs attention, Available slots) for the site's screen and the bot's
+     * identity API alike: the guard, then a page among the person's pages (a page with bookings counts for the reads; the
+     * slots panel takes an Appointments page, as a new booking does), then BookingDeskViews.
+     */
+    public function schedule(int $userId, ?string $role, string $co, array $q): array
+    {
+        $this->guard($co, $role);
+
+        return $this->views->schedule($co, $this->page($userId, $co, $q['page'] ?? null, false, true), (string) ($q['date'] ?? ''));
+    }
+
+    public function list(int $userId, ?string $role, string $co, array $q): array
+    {
+        $this->guard($co, $role);
+
+        return $this->views->list($co, $this->page($userId, $co, $q['page'] ?? null, false, true), $q);
+    }
+
+    public function attention(int $userId, ?string $role, string $co, array $q): array
+    {
+        $this->guard($co, $role);
+
+        return $this->views->attention($co, $this->page($userId, $co, $q['page'] ?? null, false, true));
+    }
+
+    public function slots(int $userId, ?string $role, string $co, array $q): array
+    {
+        $this->guard($co, $role);
+
+        return $this->views->slots($co, $this->page($userId, $co, $q['page'] ?? null), $q);
     }
 
     /**

@@ -40,9 +40,14 @@ abstract class Bot448TestCase extends Views446TestCase
         return $b;
     }
 
-    /** The data the site's web screen got for its view (bookings.raw), as JSON would carry it. */
+    /** The view composer's keys of the site's layout (the task counts of the menu), not the screen's data. */
+    protected const LAYOUT_KEYS = ['pendingTaskCount', 'inProgressTaskCount'];
+
+    /** The data the site's web screen got for its view (bookings.raw), as JSON would carry it (no layout keys). */
     protected static function viewData(TestResponse $web): array
     {
-        return json_decode(json_encode($web->original->getData(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), true);
+        $data = array_diff_key($web->original->getData(), array_flip(self::LAYOUT_KEYS));
+
+        return json_decode(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), true);
     }
 }

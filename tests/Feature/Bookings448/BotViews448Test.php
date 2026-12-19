@@ -67,7 +67,7 @@ class BotViews448Test extends Bot448TestCase
         $closed = $this->sameRead('/bookings/data/slots', '/slots', ['page' => self::PAGE, 'date' => self::DAY, 'service' => $this->cleaning->id, 'staff' => $this->reyes->id])->json();
         $this->assertSame('2026-12-18', $closed['next']['date']);
 
-        \App\Support\Company::as('likha', fn () => app(\App\Services\Bookings\BookingSetup::class)->saveHours('likha', $this->lim, ['weekly' => []], false));
+        \App\Support\Company::as('likha', fn () => app(\App\Services\Bookings\BookingSetup::class)->saveHours('likha', $this->lim, ['weekly' => []], true)); // Dr. Lim's bookings get marked
         $none = $this->sameRead('/bookings/data/slots', '/slots', ['page' => self::PAGE, 'date' => '2026-12-18', 'service' => $this->cleaning->id, 'staff' => $this->lim->id])->json();
         $this->assertNull($none['next']);
 
