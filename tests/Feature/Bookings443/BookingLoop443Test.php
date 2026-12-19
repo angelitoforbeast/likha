@@ -256,7 +256,7 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertStringNotContainsString('Your last message', $reply['system']);
         $this->assertStringNotContainsString('Do not greet again', $reply['system']);
         foreach (['Do not start with "Pasensya na". Greet only when the customer greets.',
-            '- Never write the first word of the result (BOOKED, ASK_FIELD, OPEN, NONE, TAKEN, FAILED) or copy its English', GenericBookingFlow::OPEN_RULE,
+            '- Never write the first word of the result (BOOKED, ASK_FIELD, OPEN, NONE, TAKEN, FAILED, CONFIRM_CANCEL) or copy its English', GenericBookingFlow::OPEN_RULE,
             '- Empty result otherwise: answer their message.', 'Never say a day has no open time', 'Never ask for a mobile number or a phone number.'] as $rule) {
             $this->assertStringContainsString($rule, $reply['system']);
         }
@@ -369,14 +369,39 @@ class BookingLoop443Test extends BookingTestCase
         $this->assertSame('2026-12-16 14:00', $a->fresh()->starts_at->format('Y-m-d H:i'));
         $this->assertStringStartsWith('RESCHEDULED: booking #' . $a->id . ' is now on Wednesday, Dec 16 at 2:00 PM', $this->field(7001, 'booking_result'));
 
-        // 7. CANCEL: straight to Booking: change (cancel), no value step.
-        $run = $this->turn($flow, 7001, 'cancel ko na lang po', ['booking intent' => 'CANCEL', 'booking answer' => 'Na-cancel na po.']);
-        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_4', 'n15:changed', 'n25:next', 'n28:success', 'n29:reply'], self::steps($run));
+        // 7. Fix 2026-12-20 (6): CANCEL only asks first (n40); no booking step, nothing is cancelled.
+        $status = $a->fresh()->status;
+        $ask = fn () => $this->turn($flow, 7001, 'cancel ko na lang po', ['booking intent' => 'CANCEL', 'booking answer' => 'I-cancel po ba namin ang appointment niyo? Reply CANCEL para kumpirmahin.']);
+        $run = $ask();
+        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:row_4', 'n40:next', 'n28:success', 'n29:reply'], self::steps($run));
+        $this->assertSame($status, $a->fresh()->status, 'typed text never cancels at once');
+        $this->assertSame(['CONFIRM_CANCEL: ask if they want to cancel their upcoming booking', '1'], [$this->field(7001, 'booking_result'), $this->field(7001, 'booking_cancel_ask')]);
+        $this->assertSame(['booking intent', 'booking answer'], array_keys($this->asked));
+        $this->assertStringContainsString('- CONFIRM_CANCEL: nothing is cancelled yet.', $this->asked['booking answer'][0]['content']);
+        $this->assertStringContainsString("This turn's result: [CONFIRM_CANCEL: ask if", $this->asked['booking answer'][1]['content']);
+        // 7b. Anything but a bare "cancel" next: the ask is cleared, the turn goes on as normal, nothing is cancelled.
+        $run = $this->turn($flow, 7001, 'hindi na po', ['booking intent' => 'SAGOT', 'booking answer' => 'Sige po, tuloy po ang appointment niyo.']);
+        $this->assertSame(['n29:reply', 'n2:next', 'n33:row_2', 'n42:no', 'n44:next', 'n3:success', 'n4:no', 'n5:next', 'n28:success', 'n29:reply'], self::steps($run));
+        $this->assertSame([$status, '', ''], [$a->fresh()->status, $this->field(7001, 'booking_cancel_ask'), $this->field(7001, 'booking_result')]);
+        // "oo" is no bare "cancel" either; and a later message after that is a normal turn (no ask left).
+        $ask();
+        $this->turn($flow, 7001, 'oo', ['booking intent' => 'SAGOT', 'booking answer' => 'Sige po.']);
+        $this->assertSame([$status, ''], [$a->fresh()->status, $this->field(7001, 'booking_cancel_ask')]);
+        $run = $this->turn($flow, 7001, 'cancel', ['booking intent' => 'SAGOT', 'booking answer' => 'Ano pong gusto niyo?']);
+        $this->assertSame(['n29:reply', 'n2:next', 'n33:no', 'n3:success', 'n4:no'], array_slice(self::steps($run), 0, 5), 'no ask pending: the decide step runs');
+        $this->assertSame($status, $a->fresh()->status);
+        // 7c. Asked, then "CANCEL" (any case, trimmed): Booking: change (cancel), no AI step but the reply.
+        $ask();
+        $run = $this->turn($flow, 7001, ' CANCEL ', ['booking answer' => 'Na-cancel na po.']);
+        $this->assertSame(['n29:reply', 'n2:next', 'n33:row_2', 'n42:row_1', 'n43:next', 'n15:changed', 'n25:next', 'n28:success', 'n29:reply'], self::steps($run));
         $this->assertSame('cancelled', $a->fresh()->status);
         $this->assertStringStartsWith('CANCELLED: booking #' . $a->id, $this->field(7001, 'booking_result'));
-        $this->assertSame(['booking intent', 'booking answer'], array_keys($this->asked));
-        // 8. Nothing left to cancel: NOT_FOUND.
-        $this->turn($flow, 7001, 'cancel po', ['booking intent' => 'CANCEL', 'booking answer' => 'Wala po akong nakitang booking.']);
+        $this->assertSame(['booking answer'], array_keys($this->asked));
+        $this->assertSame('', $this->field(7001, 'booking_cancel_ask'));
+        // 8. Nothing left to cancel: asked, then "Cancel po": NOT_FOUND.
+        $ask();
+        $run = $this->turn($flow, 7001, 'Cancel po', ['booking answer' => 'Wala po akong nakitang booking.']);
+        $this->assertSame(['n42:row_2', 'n43:next', 'n15:not_found', 'n26:next'], array_slice(self::steps($run), 3, 4));
         $this->assertSame('NOT_FOUND: This customer has no upcoming booking on this page.', $this->field(7001, 'booking_result'));
     }
 
@@ -478,7 +503,7 @@ class BookingLoop443Test extends BookingTestCase
         }
         $this->assertStringNotContainsString('{{booking_service}}', $service);
         $this->assertStringContainsString('- Never ask for the service when a service is saved.', $nodes['n28']['config']['system']);
-        $this->assertSame([['variable' => 'booking_field', 'rule' => 'is_not_empty', 'value' => '']], $nodes['n33']['config']['rows']);
+        $this->assertSame([['variable' => 'booking_field', 'rule' => 'is_not_empty', 'value' => ''], ['variable' => 'booking_cancel_ask', 'rule' => 'is', 'value' => '1']], $nodes['n33']['config']['rows']);
         $ops = array_map(fn ($o) => $o['op'] . ' ' . $o['field'] . ($o['op'] === 'set' ? '=' . $o['value'] : ''), $nodes['n2']['config']['ops']);
         $this->assertSame(['clear booking result', 'clear booking error', 'set booking date kept={{booking_date}}', 'set booking service kept={{booking_service}}',
             'set booking previous message={{booking_last_message}}', 'set booking last message={{last_input}}'], $ops);

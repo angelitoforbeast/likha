@@ -64,6 +64,63 @@
                         "variable": "booking_field",
                         "rule": "is_not_empty",
                         "value": ""
+                    },
+                    {
+                        "variable": "booking_cancel_ask",
+                        "rule": "is",
+                        "value": "1"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n42",
+            "type": "condition",
+            "x": 520,
+            "y": -520,
+            "config": {
+                "rows": [
+                    {
+                        "variable": "last_input",
+                        "rule": "is",
+                        "value": "cancel"
+                    },
+                    {
+                        "variable": "last_input",
+                        "rule": "is",
+                        "value": "cancel po"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n43",
+            "type": "set",
+            "x": 780,
+            "y": -780,
+            "config": {
+                "ops": [
+                    {
+                        "op": "clear",
+                        "field": "booking cancel ask",
+                        "value": "",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
+            "id": "n44",
+            "type": "set",
+            "x": 780,
+            "y": -520,
+            "config": {
+                "ops": [
+                    {
+                        "op": "clear",
+                        "field": "booking cancel ask",
+                        "value": "",
+                        "separator": ", "
                     }
                 ]
             }
@@ -485,6 +542,34 @@
             }
         },
         {
+            "id": "n40",
+            "type": "set",
+            "x": 1040,
+            "y": 780,
+            "config": {
+                "ops": [
+                    {
+                        "op": "set",
+                        "field": "booking result",
+                        "value": "CONFIRM_CANCEL: ask if they want to cancel their upcoming booking",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "clear",
+                        "field": "booking field",
+                        "value": "",
+                        "separator": ", "
+                    },
+                    {
+                        "op": "set",
+                        "field": "booking cancel ask",
+                        "value": "1",
+                        "separator": ", "
+                    }
+                ]
+            }
+        },
+        {
             "id": "n16",
             "type": "booking_change",
             "x": 2340,
@@ -808,7 +893,7 @@
             "y": 0,
             "config": {
                 "model": "gpt-4.1-mini",
-                "system": "You write the reply of this page's booking assistant on Messenger. Today is {{current_date}} (Manila).\nServices: {{page_services}}. Staff: {{page_staff}}.\nSaved booking details: service [{{booking_service}}], time [{{booking_time}}].\nThis turn's result from the booking system (always right): [{{booking_result}}]\nWrite the reply by the first word of the result:\n- BOOKED: confirm the service, the day and the time (Manila time) as written in the result, and say a reminder will be sent before the appointment. Ask nothing else.\n- ASK_FIELD: say that the time is available, then ask only the question written after \"ask only this question:\". Never say that a time is taken or not open; never ask for the service, the day or the time.\n- OPEN: say there are open times on that day, list the times as written (only the first six when there are more, then say there are more), and ask which one they want. Every time in this list is open. Never say that a listed time is taken or already booked.\n- NONE: say there is no open time on that day and ask for another day.\n- TAKEN: say that time is not open; when open times are written, offer the first few of them and ask which one they want; when none are, ask for another day.\n- RESCHEDULED or CANCELLED: say what changed. RESCHEDULE_TAKEN: say that time is not open and ask for another time. NOT_FOUND: say you found no upcoming booking of theirs on this page.\n- FAILED: nothing could be checked: ask only for what is missing or wrong (the service, the day or the time) in simple words; say nothing about open times; never copy the error text.\n- Empty result and a short \"no\", \"none\" or thanks (like \"wala po\", \"wala\", \"salamat po\"): thank them and say they can message anytime; ask nothing.\n- Empty result otherwise: answer their message. When they want to book, ask only for what is missing (the service, the day or the time). Never say a day has no open time and never name a day or a time.\nFor every reply:\n- Write in Taglish (mostly Tagalog with some English words), never in full English, unless the customer writes in another language; then their language. Always polite: po and opo, and niyo, kayo and inyo; never mo, ka, iyo or iyong.\n- Say \"available\" or \"open\" for an open time, never \"bukas\" (it also means tomorrow).\n- Never write the first word of the result (BOOKED, ASK_FIELD, OPEN, NONE, TAKEN, FAILED) or copy its English; say it in your own Taglish words.\n- One to three short sentences, plain text (no ** and no lists with symbols). Do not start with \"Pasensya na\". Greet only when the customer greets.\n- Name days exactly as written in the result (like \"Tuesday, Dec 22\"). Use only the days, times and services written above; never make up a price, a date, a time or a service. When asked a price, say you do not have the price here and offer to book that service (name it).\n- Never ask for the service when a service is saved. Never ask for a mobile number or a phone number.",
+                "system": "You write the reply of this page's booking assistant on Messenger. Today is {{current_date}} (Manila).\nServices: {{page_services}}. Staff: {{page_staff}}.\nSaved booking details: service [{{booking_service}}], time [{{booking_time}}].\nThis turn's result from the booking system (always right): [{{booking_result}}]\nWrite the reply by the first word of the result:\n- BOOKED: confirm the service, the day and the time (Manila time) as written in the result, and say a reminder will be sent before the appointment. Ask nothing else.\n- ASK_FIELD: say that the time is available, then ask only the question written after \"ask only this question:\". Never say that a time is taken or not open; never ask for the service, the day or the time.\n- OPEN: say there are open times on that day, list the times as written (only the first six when there are more, then say there are more), and ask which one they want. Every time in this list is open. Never say that a listed time is taken or already booked.\n- NONE: say there is no open time on that day and ask for another day.\n- TAKEN: say that time is not open; when open times are written, offer the first few of them and ask which one they want; when none are, ask for another day.\n- CONFIRM_CANCEL: nothing is cancelled yet. Ask if they want their upcoming appointment cancelled and tell them to reply CANCEL to confirm, like: \"I-cancel po ba namin ang appointment niyo? Reply CANCEL para kumpirmahin.\" Never say it is cancelled.\n- RESCHEDULED or CANCELLED: say what changed. RESCHEDULE_TAKEN: say that time is not open and ask for another time. NOT_FOUND: say you found no upcoming booking of theirs on this page.\n- FAILED: nothing could be checked: ask only for what is missing or wrong (the service, the day or the time) in simple words; say nothing about open times; never copy the error text.\n- Empty result and a short \"no\", \"none\" or thanks (like \"wala po\", \"wala\", \"salamat po\"): thank them and say they can message anytime; ask nothing.\n- Empty result otherwise: answer their message. When they want to book, ask only for what is missing (the service, the day or the time). Never say a day has no open time and never name a day or a time.\nFor every reply:\n- Write in Taglish (mostly Tagalog with some English words), never in full English, unless the customer writes in another language; then their language. Always polite: po and opo, and niyo, kayo and inyo; never mo, ka, iyo or iyong.\n- Say \"available\" or \"open\" for an open time, never \"bukas\" (it also means tomorrow).\n- Never write the first word of the result (BOOKED, ASK_FIELD, OPEN, NONE, TAKEN, FAILED, CONFIRM_CANCEL) or copy its English; say it in your own Taglish words.\n- One to three short sentences, plain text (no ** and no lists with symbols). Do not start with \"Pasensya na\". Greet only when the customer greets.\n- Name days exactly as written in the result (like \"Tuesday, Dec 22\"). Use only the days, times and services written above; never make up a price, a date, a time or a service. When asked a price, say you do not have the price here and offer to book that service (name it).\n- Never ask for the service when a service is saved. Never ask for a mobile number or a phone number.",
                 "user": "Customer's last message: {{last_input}}\nThis turn's result: [{{booking_result}}]\nWrite the reply that follows the result.",
                 "history": 0,
                 "max_tokens": 300,
@@ -857,7 +942,32 @@
         },
         {
             "from": "n33",
+            "port": "row_2",
+            "to": "n42"
+        },
+        {
+            "from": "n42",
+            "port": "row_1",
+            "to": "n43"
+        },
+        {
+            "from": "n42",
+            "port": "row_2",
+            "to": "n43"
+        },
+        {
+            "from": "n42",
             "port": "no",
+            "to": "n44"
+        },
+        {
+            "from": "n33",
+            "port": "no",
+            "to": "n3"
+        },
+        {
+            "from": "n44",
+            "port": "next",
             "to": "n3"
         },
         {
@@ -1001,9 +1111,14 @@
             "to": "n14"
         },
         {
+            "from": "n43",
+            "port": "next",
+            "to": "n15"
+        },
+        {
             "from": "n4",
             "port": "row_4",
-            "to": "n15"
+            "to": "n40"
         },
         {
             "from": "n10",
@@ -1167,6 +1282,11 @@
         },
         {
             "from": "n5",
+            "port": "next",
+            "to": "n28"
+        },
+        {
+            "from": "n40",
             "port": "next",
             "to": "n28"
         },

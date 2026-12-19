@@ -49,8 +49,17 @@ final class BookingLoopGraph
         // Fix 2026-12-20 (4): a custom-field question is pending (booking_field, set by "Booking: custom fields" when it asks
         // and emptied on every other result): the message is its answer. It goes straight to the custom fields step, then
         // to the booking with the saved service, day and time; no decide step, no value step.
-        $node('n33', 'condition', 260, -260, ['rows' => [['variable' => 'booking_field', 'rule' => 'is_not_empty', 'value' => '']]]);
+        // Fix 2026-12-20 (6): row 2, a cancel was asked last turn (booking_cancel_ask, set only by n40): only a bare "cancel"
+        // (n42) cancels; anything else clears the ask and the turn goes on as normal (n44 -> n3). Typed text never cancels at once.
+        $node('n33', 'condition', 260, -260, ['rows' => [['variable' => 'booking_field', 'rule' => 'is_not_empty', 'value' => ''],
+            ['variable' => 'booking_cancel_ask', 'rule' => 'is', 'value' => '1']]]);
         $wire('n2', 'next', 'n33');
+        $node('n42', 'condition', 520, -520, ['rows' => [['variable' => 'last_input', 'rule' => 'is', 'value' => 'cancel'], ['variable' => 'last_input', 'rule' => 'is', 'value' => 'cancel po']]]);
+        $wire('n33', 'row_2', 'n42');
+        $node('n43', 'set', 780, -780, ['ops' => [$clear('booking_cancel_ask')]]);
+        foreach (['row_1', 'row_2'] as $row) $wire('n42', $row, 'n43');
+        $node('n44', 'set', 780, -520, ['ops' => [$clear('booking_cancel_ask')]]);
+        $wire('n42', 'no', 'n44');
 
         // 2. AI 1 "Booking decide": one word. Fix 2026-12-20 (2): no chat history; with 10 lines of history it went on with
         // its own earlier "Wala pong bakanteng oras..." replies instead of answering a step word. The saved values and the last
@@ -83,6 +92,7 @@ final class BookingLoopGraph
             'Answer with the word only, nothing else.',
         ]), 'booking_intent', 0, 10, false, "Customer's last message: {{last_input}}\nAnswer with one word only: BOOK_NA, TINGNAN_ORAS, PALIT_ORAS, CANCEL or SAGOT."));
         $wire('n33', 'no', 'n3');
+        $wire('n44', 'next', 'n3');
 
         // 3. The condition on booking_intent only.
         $node('n4', 'condition', 780, 0, ['rows' => [
@@ -211,9 +221,12 @@ final class BookingLoopGraph
         // A time just taken: the open times again, for AI 2 to offer.
         $node('n14', 'booking_open_times', 2860, -360, BookingSteps::clean('booking_open_times', []));
         $wire('n12', 'taken', 'n14');
-        // CANCEL: the customer's next booking on this page is cancelled.
+        // CANCEL: the customer's next booking on this page is cancelled, only after a bare "cancel" to the question (n42, n43).
         $node('n15', 'booking_change', 1040, 520, BookingSteps::clean('booking_change', ['find' => 'next', 'action' => 'cancel']));
-        $wire('n4', 'row_4', 'n15');
+        $wire('n43', 'next', 'n15');
+        // Fix 2026-12-20 (6): the CANCEL word only asks first (nothing is read or changed); the ask is kept for the next turn (n33).
+        $node('n40', 'set', 1040, 780, ['ops' => array_merge($result('CONFIRM_CANCEL: ask if they want to cancel their upcoming booking')['ops'], [$set('booking_cancel_ask', '1')])]);
+        $wire('n4', 'row_4', 'n40');
         // PALIT_ORAS: the customer's next booking is moved to {{booking_date}} {{booking_time}}.
         $node('n16', 'booking_change', 2340, 360, BookingSteps::clean('booking_change', ['find' => 'next', 'action' => 'reschedule']));
         $wire('n10', 'row_3', 'n16');
@@ -263,6 +276,7 @@ final class BookingLoopGraph
             '- OPEN: say there are open times on that day, list the times as written (only the first six when there are more, then say there are more), and ask which one they want. ' . GenericBookingFlow::OPEN_RULE,
             '- NONE: say there is no open time on that day and ask for another day.',
             '- TAKEN: say that time is not open; when open times are written, offer the first few of them and ask which one they want; when none are, ask for another day.',
+            '- CONFIRM_CANCEL: nothing is cancelled yet. Ask if they want their upcoming appointment cancelled and tell them to reply CANCEL to confirm, like: "I-cancel po ba namin ang appointment niyo? Reply CANCEL para kumpirmahin." Never say it is cancelled.',
             '- RESCHEDULED or CANCELLED: say what changed. RESCHEDULE_TAKEN: say that time is not open and ask for another time. NOT_FOUND: say you found no upcoming booking of theirs on this page.',
             '- FAILED: nothing could be checked: ask only for what is missing or wrong (the service, the day or the time) in simple words; say nothing about open times; never copy the error text.',
             '- Empty result and a short "no", "none" or thanks (like "wala po", "wala", "salamat po"): thank them and say they can message anytime; ask nothing.',
@@ -270,12 +284,12 @@ final class BookingLoopGraph
             'For every reply:',
             '- Write in Taglish (mostly Tagalog with some English words), never in full English, unless the customer writes in another language; then their language. Always polite: po and opo, and niyo, kayo and inyo; never mo, ka, iyo or iyong.',
             '- Say "available" or "open" for an open time, never "bukas" (it also means tomorrow).',
-            '- Never write the first word of the result (BOOKED, ASK_FIELD, OPEN, NONE, TAKEN, FAILED) or copy its English; say it in your own Taglish words.',
+            '- Never write the first word of the result (BOOKED, ASK_FIELD, OPEN, NONE, TAKEN, FAILED, CONFIRM_CANCEL) or copy its English; say it in your own Taglish words.',
             '- One to three short sentences, plain text (no ** and no lists with symbols). Do not start with "Pasensya na". Greet only when the customer greets.',
             '- Name days exactly as written in the result (like "Tuesday, Dec 22"). Use only the days, times and services written above; never make up a price, a date, a time or a service. When asked a price, say you do not have the price here and offer to book that service (name it).',
             '- Never ask for the service when a service is saved. Never ask for a mobile number or a phone number.',
         ]), 'booking_answer', 0, 300, true, "Customer's last message: {{last_input}}\nThis turn's result: [{{booking_result}}]\nWrite the reply that follows the result."));
-        foreach (['n17', 'n18', 'n19', 'n20', 'n21', 'n22', 'n23', 'n24', 'n25', 'n26', 'n27', 'n5'] as $from) $wire($from, 'next', 'n28');
+        foreach (['n17', 'n18', 'n19', 'n20', 'n21', 'n22', 'n23', 'n24', 'n25', 'n26', 'n27', 'n5', 'n40'] as $from) $wire($from, 'next', 'n28');
         // An AI step that fails: the reply step answers without its value (AI 1 or an extraction step).
         foreach (['n3', 'n6', 'n7', 'n8', 'n9'] as $from) $wire($from, 'failed', 'n28');
         $wire('n10', 'no', 'n28');
