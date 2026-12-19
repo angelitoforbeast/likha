@@ -357,6 +357,8 @@ class PageSettings
         if (!$system && $provider === Chatbot\AdGroups::PROVIDER) return ['provider' => 'Ad groups are set in the page\'s Ad groups on /chatbot/pages.'];
         // Spec 441 (was 437): the default flows are the platform admins' (Chatbot\DefaultFlows), never a page setting.
         if ($provider === Chatbot\DefaultFlows::PROVIDER) return ['provider' => 'Default flows are set by the platform admins.'];
+        // Spec 445: the calendar fields are set on Bookings > Raw data > Calendar fields (CalendarFields checks them).
+        if (!$system && $provider === Bookings\CalendarFields::PROVIDER) return ['provider' => 'Calendar fields are set on Bookings > Raw data.'];
         if (!$system && self::keyLike($provider, $key)) return ['key' => 'Keys are set on the server, not here.'];
         if (!$system && self::isSystemKey($full)) {
             return ['value' => $full . ' is written by the system (Test token / sync), not here.'];
