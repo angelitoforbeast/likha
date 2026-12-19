@@ -816,3 +816,24 @@ test('435-2 a filled slot shows the role or title under the name, as a Person bo
     assert.equal(L.cardView(org435, untitled, 't', people435).leaders[0].sub, null, 'neither: none');
     assert.deepEqual([L.CARD_W, L.CARD_H, L.SLOT_H], [456, 310, 44], 'the two lines (18 + 16 px) fit the 44 px slot: the card keeps its size');
 });
+test('435-10 the team\'s own Team Leader adds people not on the chart as members and removes members; nothing else', () => {
+    const may = (role, slotBox, me, organize) => L.slotRights(org435, chart435, 't', role, slotBox, me, organize, people435);
+    assert.equal(L.ledCard(org435, chart435, 11), 't', 'Ana sits in a leader slot of North');
+    assert.equal(L.ledCard(org435, chart435, 21), null, 'Mia is a member');
+    assert.equal(L.ledCard(org435, chart435, 31), null, 'Enzo is in a box under it, not a slot');
+    // Ana, without the rights of a team change.
+    assert.deepEqual(may('member', null, 11, false), {pick: true, remove: false, choices: [{value: '41', label: 'Joy Staff'}], hint: null}, 'an empty member slot: only people not on the chart');
+    assert.deepEqual(may('member', 's2', 11, false), {pick: true, remove: false, choices: [{value: '41', label: 'Joy Staff'}], hint: null}, 'a vacant member slot box too');
+    assert.deepEqual(may('member', 's1', 11, false), {pick: false, remove: true, choices: [{value: '21', label: 'Mia Staff'}], hint: L.LEADER_MEMBERS_ONLY}, 'a member: remove, never swap');
+    assert.deepEqual(may('leader', 'l1', 11, false), {pick: false, remove: false, choices: [{value: '11', label: 'Ana Oic'}], hint: L.LEADER_MEMBERS_ONLY}, 'a leader slot: read only');
+    assert.deepEqual(may('leader', null, 11, false), {pick: false, remove: false, choices: [], hint: L.LEADER_MEMBERS_ONLY});
+    // Not this team's Team Leader: read only.
+    assert.deepEqual(may('member', null, 21, false), {pick: false, remove: false, choices: [], hint: L.TEAM_RIGHTS}, 'a member');
+    const other = [...chart435, b('t2', 'm'), b('l2', 't2', 51)];
+    const org2 = {...org435, boxes: {...org435.boxes, t2: {level: 'team-leader', team: {name: 'South', pages: []}, kind: 'team'}, l2: {level: 'team-leader', team: null, slot: 'leader', team_box: 't2'}}};
+    assert.equal(L.ledCard(org2, other, 51), 't2');
+    assert.deepEqual(L.slotRights(org2, other, 't', 'member', 's1', 51, false, people435), {pick: false, remove: false, choices: [{value: '21', label: 'Mia Staff'}], hint: L.TEAM_RIGHTS}, 'another team\'s leader');
+    // The rights of a team change: everything, as before.
+    assert.deepEqual(may('leader', 'l1', 1, true), {pick: true, remove: true, choices: L.slotChoices(chart435, 'l1', people435), hint: null});
+    assert.equal(L.LEADER_AVAILABLE_ONLY, 'A Team Leader can only add people who are not on the chart yet.');
+});

@@ -236,7 +236,10 @@ final class OrgChartStore
 
     public const KIND_SHAPE = 'Send kind "person" or "team".';
     public const CARD_SHAPE = 'Send a Team box as kind "team", title, parent_id, add_key and team {name, pages}; it has no person.';
-    public const SLOT_SHAPE = 'Send slot as {"role": "leader" or "member", "box_id": the slot\'s box or null, "user_id": a person or null}.';
+    /** Spec 435, the owner's rule: what a Team Leader may not do in their own Team box's slots. */
+    public const LEADER_MEMBERS_ONLY = 'A Team Leader can only add or remove members.';
+    public const LEADER_AVAILABLE_ONLY = 'A Team Leader can only add people who are not on the chart yet.';
+    public const SLOT_SHAPE ='Send slot as {"role": "leader" or "member", "box_id": the slot\'s box or null, "user_id": a person or null}.';
 
     /**
      * Spec 435 POST boxes with `kind: "team"`: a Team box under `parent_id`, with `title` (default: the team's name) and
@@ -288,6 +291,10 @@ final class OrgChartStore
      * the person back in People not on the chart). Rights of a team change on the Team box. A person already in a box
      * (a slot of any team, or any other box) is refused as the team form refuses them: take them out of it first.
      *
+     * The owner's rule: a Team Leader of this Team box (in one of its leader slots), without those rights, may do two
+     * things only, both on member slots: fill an empty member slot with someone not on the chart at all, and empty a
+     * member slot. Never a leader slot, someone from another box or team, or a direct swap (remove, then add).
+     *
      * @return array{0: OrgChart, 1: int}
      */
     private static function slot(string $co, string $box, array $body, ChartEditor $editor): array
@@ -304,15 +311,23 @@ final class OrgChartStore
         return self::change($co, $body, function (OrgChart $c) use ($co, $box, $s, $slotBox, $editor) {
             if ($c->box($box) === null) throw new BoxMissing();
             if (!$c->isTeamCard($box)) throw new ChartRefused(OrgChart::NOT_A_CARD);
+            $leaderOnly = false;
             try {
                 $editor->organize($c, $box);
             } catch (IdentityError $e) {
-                throw $e->errorCode === 'forbidden' ? new IdentityError('forbidden', self::TEAM_RIGHTS) : $e;
+                if ($e->errorCode !== 'forbidden') throw $e;
+                if ($editor->ledCard($c) !== $box) throw new IdentityError('forbidden', self::TEAM_RIGHTS);
+                $leaderOnly = true;
             }
             if ($slotBox !== null && $c->box($slotBox) === null) throw new ChartRefused(OrgChart::NO_SLOT);
+            if ($leaderOnly) {
+                if ($s['role'] !== OrgChart::SLOT_MEMBER) throw new IdentityError('forbidden', self::LEADER_MEMBERS_ONLY);
+                if ($s['user_id'] !== null && $slotBox !== null && $c->box($slotBox)['user_id'] !== null) throw new IdentityError('forbidden', self::LEADER_MEMBERS_ONLY);
+            }
             if ($s['user_id'] === null) return $c->setSlot($box, $s['role'], $slotBox, null);
             [$id, $name] = self::eligible($co, $s['user_id']);
             $at = $c->boxOf($id);
+            if ($leaderOnly && $at !== null) throw new IdentityError('forbidden', self::LEADER_AVAILABLE_ONLY);
             if ($at !== null && (string) $at['id'] !== $slotBox) throw new ChartRefused(self::placed($c, $at, $name));
 
             return $c->setSlot($box, $s['role'], $slotBox, $id, $name);

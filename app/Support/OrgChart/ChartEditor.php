@@ -79,7 +79,17 @@ final class ChartEditor
     /** May change anything at all in this chart (the page's and the API's first check). */
     public function mayEdit(OrgChart $chart): bool
     {
-        return $this->managesBoxes() || $this->managerBox($chart) !== null;
+        // Spec 435: a Team Leader of a Team box may add and remove its members (OrgChartStore checks what exactly).
+        return $this->managesBoxes() || $this->managerBox($chart) !== null || $this->ledCard($chart) !== null;
+    }
+
+    /** Spec 435: the Team box this person is a Team Leader of (they sit in one of its leader slots), or null. */
+    public function ledCard(OrgChart $chart): ?string
+    {
+        $box = $chart->boxOf($this->userId);
+        $slot = $box === null ? null : $chart->slotOf((string) $box['id']);
+
+        return $slot !== null && $slot['role'] === OrgChart::SLOT_LEADER ? $slot['team'] : null;
     }
 
     /** A 379 change of this box (rename, move, fill, empty, remove, a person moved out of or into it). */

@@ -41,7 +41,11 @@ chart's own row (`company.<co>.org_chart`, its `org.boxes` part), as levels and 
 - `app/Support/OrgChart/TeamRoster.php:72` staff count skips leader slots; :112-113 the 417 roster form is refused on a
   Team box (its people are picked in the slots); :230-232 `release` on a Team box removes it.
 - `app/Support/OrgChart/ChartEditor.php:62-67` a Team Leader in a leader slot edits under the Team box (as a Team Leader
-  box with members edits under itself); :88-95 a slot change needs the rights of a team change on its Team box.
+  box with members edits under itself); :80-93 `mayEdit` also lets in the Team Leader of a Team box (`ledCard`, even
+  with no members yet); :96-108 a slot change needs the rights of a team change on its Team box.
+- `app/Support/OrgChart/OrgChartStore.php:239-241` the Team Leader refusals; :314-330 in `slot()`, a Team Leader of
+  this Team box without team rights may only fill an empty member slot with someone not on the chart, or empty a
+  member slot (the owner's rule).
 - `app/Support/OrgChart/TeamPages.php:243-265` page access reads a leader slot at its Team box.
 - `app/Support/OrgChart/RoleAssigner.php:198, 212` the leaders of a Team box are not in its branch (a Team Leader can't
   give roles to themself or the other Team Leader, as today).
@@ -50,14 +54,17 @@ chart's own row (`company.<co>.org_chart`, its `org.boxes` part), as levels and 
 - `app/Console/Commands/OrgTeamBoxes.php` (new) `org:team-boxes`.
 - `public/js/org-chart-lib.js`: :141-153 `chartPlaces` (card size, slots not placed, no area/partners for a Team box);
   :483-485 `joinChoices` never offers a Team box; :612 `removeQuestion`; :725 `teamAreas`; :842-843 `boxDrop`;
-  :903-908 `personDrop`; :924-1043 the Team box section (`cardView` :967, `addKinds` :990, ...); :1045-1046 exports.
+  :903-908 `personDrop`; :924-1043 the Team box section (`cardView` :967, `addKinds` :990, ...); :1048-1075 the Team
+  Leader's rights (`LEADER_MEMBERS_ONLY`, `LEADER_AVAILABLE_ONLY`, `ledCard`, `slotRights`); :1077-1080 exports.
 - `resources/views/org-chart/index.blade.php`: :94-114 card CSS; :463-464 `canAdd`; :496 `nodeEl` → `cardEl`;
   :542-573 `cardEl` (:545); :686 slot clicks are not drags; :957-963, :984 a person dropped on a Team box;
   :1163, :1176, :1183 slot panel bookkeeping; :1199-1208 `openBox` routes a Team box and a slot; :1310-1403 `openCard`
   (:1313) and `openSlot` (:1369); :1412-1417 Remove team on a Team box; :1435, :1493-1494 Edit team texts;
-  :1636-1660 `openAdd` with Person / Team.
+  :1636-1660 `openAdd` with Person / Team. Team Leader rights: :599 People not on the chart opens for them; :966 a
+  person dropped on their own Team box; :1369 their hint on the Team box panel; :1384-1405 `openSlot` shows only what
+  `slotRights` allows.
 - Tests: `tests/Feature/Team435/` (`Team435TestCase.php`, `TeamBoxTest.php`, `TeamBoxConvertTest.php`,
-  `TeamBoxPageTest.php`), `tests/js/org-chart.test.cjs` (7 tests "435-...").
+  `TeamBoxPageTest.php`, `TeamBoxLeaderTest.php`), `tests/js/org-chart.test.cjs` (8 tests "435-...").
 
 ## API (for the bot's copy)
 Writes (identity API `chart/boxes...` and the page's `/org-chart/boxes...`, both with `version`):
@@ -99,8 +106,17 @@ Refusals (422 `chart_refused` unless said):
   `A slot's level follows its Team box.`; `A Team box holds its people in its slots.`;
   `This slot is no longer in the team. Reload.`; `This box is not a Team box.`; teams don't nest:
   `A team can't be inside another team.`
-- Rights: 403 `forbidden` `Only the CEO, Owner or the branch's editor can change teams.` (Admins and the team's own
-  people read only).
+- Rights: 403 `forbidden` `Only the CEO, Owner or the branch's editor can change teams.` (Admins, the team's members
+  and another team's Team Leader read only).
+- The team's own Team Leader (a person in one of its leader slots, without team rights) may send only
+  `{"slot": {"role": "member", "box_id": null, "user_id": <a person not on the chart>}}` (also with `box_id` of a vacant
+  member slot) and `{"slot": {"role": "member", "box_id": <a member slot>, "user_id": null}}`. Else 403 `forbidden`:
+  - `A Team Leader can only add people who are not on the chart yet.` (the person is in any box or slot);
+  - `A Team Leader can only add or remove members.` (a leader slot in any way, or a filled member slot given another
+    person: remove, then add).
+  Their rename, team name or pages, Remove team and Remove the box stay 403 `forbidden` as before. A Team Leader of a
+  Team box with no members now passes the first check (`mayEdit`) of the API and the page, so they can add the first
+  member; nothing else of the chart opens to them (no branch).
 
 ## UI (for the bot's copy)
 - "Add a box": section **Kind** with radios `Person` (default) / `Team`; Team greyed with a hint `Team: <why>` (no team
@@ -129,13 +145,21 @@ Refusals (422 `chart_refused` unless said):
   taken out of it first.`, buttons `Add leader` / `Add member` / `Save` and `Cancel`; when the role is full the refusal
   text; `Remove from team` asks `Remove <Name> from <Team>?` / `<Name> goes back to People not on the chart. The slot is
   empty again.` Without team rights: read-only with the TEAM_RIGHTS text.
+  The team's own Team Leader (`slotRights` in the library): an empty member slot (or a vacant member slot box) shows
+  the select with only the people not on the chart, hint `People not on the chart yet.`, `Add member` / `Cancel`; a
+  filled member slot shows the person read-only, the hint `A Team Leader can only add or remove members.` and
+  `Remove from team`; a leader slot (filled or empty) is read-only with that hint. Another team's Team Leader and the
+  team's members: read-only with the TEAM_RIGHTS text.
 - Team box panel: header `<title>`, sub `Team box · Team Leaders · n of 2 · Members · n of 6`; **Box**: Title, Under, one
   Save; **Team**: name, `Pages: n` and the list, the two labels and one button per slot (`Team Leader: <name|+ Add
-  leader>`, `Member: ...`), `Edit team` / `Remove team` (team rights); footer `Remove the box`. Remove team asks
+  leader>`, `Member: ...`), `Edit team` / `Remove team` (team rights; the team's own Team Leader sees the hint
+  `A Team Leader can only add or remove members.` instead, others the TEAM_RIGHTS text); footer `Remove the box`
+  (box rights). Remove team asks
   `Remove the team <Team>?`; both removes say e.g. `Ana Oic, Mia Staff go back to People not on the chart. The boxes
   under it move up to Manager 2. The team North is removed and its pages become unassigned.`
 - Dragging a person from People not on the chart onto the card: `Drop to add as a member of <Team> (n of 6)`, or
-  `<Team> already has 6 members.`; a box dragged onto it: `Add people to a Team box in its slots.` (no drop).
+  `<Team> already has 6 members.`; a box dragged onto it: `Add people to a Team box in its slots.` (no drop). The
+  team's own Team Leader may drop there too, and the `People not on the chart` button shows for them.
 - Edit team on a Team box: sub `Team box`, note `Its Team Leaders (up to 2) and members (up to 6) are picked in its slots.`
 
 ## History
@@ -177,18 +201,30 @@ the first Team Leader's box id (now their slot box; the title is kept) and the T
   box as before); 435-3 pick/change/remove; 435-4 every rule (page access both switch states, roster, staff count,
   commission, OrgPlaces, API teams, role branch); 435-5 limits; 435-6 already placed + every way around the slots;
   435-7 Remove from team / Remove team / release / Remove the box + History rows; 435-8 old-style entries unchanged;
-  435-10 exact API JSON, rights (own Team Leader and members refused, a branch editor above allowed), isolation.
+  435-10 exact API JSON, rights (own Team Leader refused a leader slot, members refused, a branch editor above
+  allowed), isolation.
+- `TeamBoxLeaderTest` (6), the owner's rule for a Team Leader: adds people not on the chart (also as an empty team's
+  first member; the History row names them as the actor); refused someone in another box, in another team's slot, or a
+  leader elsewhere (`... not on the chart yet.`; the CEO still gets `... is in the box ...`); removes a member; refused
+  any leader slot change, a direct swap, rename, team name/pages, Remove team, Remove the box; another team's Team
+  Leader, a member and someone not on the chart refused (TEAM_RIGHTS / forbidden), the branch editor still does
+  everything; the page opens for an empty team's Team Leader, holds the rights code and its route writes the same.
+  Every refusal saves nothing.
 - `TeamBoxConvertTest` (3): 435-9 dry run (exact output, nothing written), run (layout, same answers, History, second run,
   other company, boxes under a removed Team box move up), unknown company.
 - `TeamBoxPageTest` (2): 435-1/2 the page payload, the card and panel code, the script parses (node --check), the page
   routes write a Team box and a slot; someone without rights is refused.
-- `tests/js/org-chart.test.cjs` 7 tests: card size/places, the card's texts, Add a box kinds and name, slot choices and
+- `tests/js/org-chart.test.cjs` 8 tests: card size/places, the card's texts, Add a box kinds and name, slot choices and
   body, drops/limits/remove texts, an old-style team as before, the slot's second line (title, else role, none when
-  empty; the card size kept).
+  empty; the card size kept), and 435-10 `ledCard` / `slotRights` (own Team Leader, another team's, a member, team
+  rights).
 
 Before (the new tests on 5dd926e2's app, lib and page): PHP 12 of 13 fail (S_435_8, old-style unchanged, passes, as it
 should); node 5 of 6 new fail (435-8 passes). After: PHP 13 of 13 (417 assertions), node 51 of 51. The second-line
 test fails on the lib before that change (18edc869) and passes after (fda29a66).
+Team Leader rights, before (the new tests on b6c031ed's app, lib and page): `TeamBoxLeaderTest` 6 of 6 fail, the
+changed 435-10 fails, node 435-10 fails; after: Team435 19 of 19 (589 assertions), node 52 of 52, and the Org folders
+below all pass.
 Org folders after: Org389, Org411, Org413, Org417, Chart419, Chart419b, TeamFilter419, AssignRoles419, Roles419,
 Roles4195, Scope419, SiteIdentity, Company415, Owner385, Signup425, CPP all pass. No pinned HTML of an old test changed.
 One existing test forbids the text `L.teamCard` on the page (the 417 team card was undone), so the card's library
@@ -203,12 +239,37 @@ SequencePoolThroughput BP_2_H and AstraReplayCommand S_31_3. No new failure. (Ma
 ## Decisions
 - Person already in a place: refused, never moved, with the team form's own sentences (spec 417 `TeamRoster::save`), so
   a slot never empties another team or box silently.
-- Rights: who sits in a slot is a team change (CEO, Owner, or a branch editor above the Team box). The team's own Team
-  Leader reads its slots only — as today a Team Leader can't change their own team; one difference: today a Team Leader
-  could rename/fill the member boxes under them, a member slot now needs team rights. Admin: read-only (as for teams).
+- Rights: who sits in a slot is a team change (CEO, Owner, or a branch editor above the Team box). Admin: read-only (as
+  for teams). The owner's ruling for the team's own Team Leader (a person in one of its leader slots): two things only,
+  both on member slots: fill an empty member slot with a person not on the chart at all, and empty a member slot (the
+  member goes back to People not on the chart). Not a leader slot, not someone from another box or team, not a direct
+  swap (remove, then add), not the team's name or pages, Remove team or Remove the box. A Team Leader with no members
+  yet can do this too (they pass `mayEdit` through `ledCard`); they still have no branch, so nothing else opens.
+- Those refusals are 403 `forbidden` (a rights refusal, like TEAM_RIGHTS) with the two texts above, not 422: the same
+  request from a CEO is allowed or refused for a chart reason. Order: the slot must exist (422 NO_SLOT), then the Team
+  Leader limits, then the person (`Choose an active person of your company.` 422 stays first for another company's
+  person), then "not on the chart". A vacant member slot box counts as an empty member slot.
 - Boxes under a Team box stay (from the conversion or older charts), count toward the 6, hang below the card; nothing
   new can be added under a Team box. When the Team box goes they move up to its boss.
 - Remove team on a Team box removes the Team box (a Team box without a team is nothing); the dialog says so.
 - The 435 "Add a box" Team default name is computed by the server too, so the bot can send no name.
 - Not checked in a browser: the card was checked by the node and page tests only (texts, classes, sizes, the script
   parses); no server was run.
+
+## What the bot copy must change (Team Leader rights, on top of the earlier list)
+1. Its slot panel: the same `slotRights(org, boxes, card, role, slotBox, me, organize, people)` result: the person
+   select is enabled only when `pick`; its options are `choices` (for the team's Team Leader: the people not on the
+   chart only, never the current person); `Add member` / `Save` and `Cancel` only when `pick` and the role is not full;
+   `Remove from team` only when `remove`; the `hint` text under the select when not null. Hint under the select when
+   picking: with team rights `People in no box. Someone in another box is taken out of it first.`, for the Team Leader
+   `People not on the chart yet.`
+2. `ledCard(org, boxes, me)`: the Team box whose leader slot holds `me` (from `org.boxes[<box>].slot === "leader"` and
+   `team_box`), else null. The bot gets this from `GET chart?org=1` as is; the API added no field.
+3. Its Team box panel: in place of `Edit team` / `Remove team`, the hint `A Team Leader can only add or remove members.`
+   for the team's own Team Leader (others: the TEAM_RIGHTS text); no `Remove the box` for them (as before).
+4. A person dropped on a Team box: allowed for its own Team Leader (as for team rights), and the People not on the chart
+   list shows for them.
+5. Show the server's two new 403 texts as they come (`A Team Leader can only add people who are not on the chart yet.`,
+   `A Team Leader can only add or remove members.`).
+6. `chart?org=1` now gives a Team Leader of a Team box `unplaced` and `people` (they pass `mayEdit`), also when the team
+   has no members.

@@ -233,8 +233,9 @@ final class TeamBoxTest extends Team435TestCase
         $this->assertNotContains($card, $org['leader_boxes']);
         $this->assertNotContains($leader, $org['leader_boxes']);
 
-        // Rights as for a team change: the team's own Team Leader and its members read only.
-        $this->assertSame(OrgChartStore::TEAM_RIGHTS, $this->refusal($this->slot($w['ana'], $card, 'member', null, $w['staff'][1]->id), 403, 'forbidden')['message']);
+        // Rights as for a team change; the team's own Team Leader only adds people not on the chart and removes members
+        // (TeamBoxLeaderTest); its members read only.
+        $this->assertSame(OrgChartStore::LEADER_MEMBERS_ONLY, $this->refusal($this->slot($w['ana'], $card, 'leader', null, $w['bea']->id), 403, 'forbidden')['message']);
         $this->refusal($this->slot($w['staff'][0], $card, 'member', null, $w['staff'][1]->id), 403, 'forbidden');
         // A branch editor above it may: a person in Manager 2's box edits under it.
         $mgr = $this->person('likha', 'Marketing - OIC', name: 'Max Manager');

@@ -1045,9 +1045,38 @@
         return {title: 'Remove the box?', text: lines.join(' ')};
     }
 
+    /** The server's refusals of a Team Leader (OrgChartStore::LEADER_MEMBERS_ONLY, LEADER_AVAILABLE_ONLY). */
+    const LEADER_MEMBERS_ONLY = 'A Team Leader can only add or remove members.';
+    const LEADER_AVAILABLE_ONLY = 'A Team Leader can only add people who are not on the chart yet.';
+
+    /** The Team box this person leads (they sit in one of its leader slots), or null. */
+    function ledCard(org, boxes, me) {
+        const mine = boxes.find((b) => b.user_id !== null && b.user_id !== undefined && Number(b.user_id) === Number(me));
+        const s = mine ? slotOf(org, mine.id) : null;
+        return s !== null && s.role === 'leader' ? s.team : null;
+    }
+
+    /**
+     * What one slot's panel offers: {pick (choose a person and add or save), remove (Remove from team), choices, hint}.
+     * With the rights of a team change (`organize`) everything. The owner's rule for a Team Leader of this Team box
+     * without them: fill an empty member slot with someone not on the chart (the picker lists only them), or remove a
+     * member; a leader slot, and a filled member slot's person, read only (remove, then add someone else). Else read only.
+     */
+    function slotRights(org, boxes, card, role, slotBox, me, organize, people) {
+        if (organize) return {pick: true, remove: slotBox !== null, choices: slotChoices(boxes, slotBox, people), hint: null};
+        const here = slotBox ? boxes.find((b) => b.id === slotBox) : null;
+        const filled = !!here && here.user_id !== null && here.user_id !== undefined;
+        const current = filled ? slotChoices(boxes, slotBox, people).slice(0, 1) : [];
+        if (ledCard(org, boxes, me) !== card) return {pick: false, remove: false, choices: current, hint: TEAM_RIGHTS};
+        if (role !== 'member') return {pick: false, remove: false, choices: current, hint: LEADER_MEMBERS_ONLY};
+        if (filled) return {pick: false, remove: true, choices: current, hint: LEADER_MEMBERS_ONLY};
+        return {pick: true, remove: false, choices: unplaced(people, boxes).map((p) => ({value: String(p.id), label: p.name})), hint: null};
+    }
+
     const lib = {
         SLOT_W, SLOT_H, CARD_W, CARD_H, CARD_HEAD, MAX_MEMBERS, IN_SLOTS, membersFull, TEAM_NESTED, isTeamCard, slotOf, cardSlots, cardView, cardChildren,
         addKinds, defaultTeamName, teamBoxBody, slotChoices, slotBody, slotRemoveQuestion, cardRemoveQuestion,
+        LEADER_MEMBERS_ONLY, LEADER_AVAILABLE_ONLY, ledCard, slotRights,
         NODE_H_HEAD: NODE_H + HEAD_H, HEAD_H, GAP_X, GAP_Y, TEAM_GAP, TEAM_PAD, TEAM_PAD_TOP, TEAM_FOOT, BUS_DROP, MAX_POSITION, LEADERS_TOP,
         hiddenBoxes, hasHeader, chartPlaces, busPath, teamLabel, teamAreas, underCount, levelBadge, initials, AVATAR_COLORS, avatarColor,
         zoomLabel, positionBody, TIDY_QUESTION, collapsedKey, readCollapsed, boxDropLabel, personDrop, peopleRows,
