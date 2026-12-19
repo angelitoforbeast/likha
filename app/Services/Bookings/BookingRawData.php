@@ -6,7 +6,6 @@ use App\Models\Appointment;
 use App\Models\AppointmentField;
 use App\Support\Company;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Spec 445 story 1: the raw records of a page in a date range (Manila; default this month; at most 366 days and
@@ -62,7 +61,6 @@ class BookingRawData
         $staff = collect($this->setup->staff($co, $page))->keyBy('id');
         $fields = $list->isEmpty() ? collect() : AppointmentField::query()->whereIn('appointment_id', $list->pluck('id')->all())->orderBy('id')->get(['appointment_id', 'key', 'value'])->groupBy('appointment_id');
         $known = CalendarFields::knownFields($co, $page);
-        $kindColumn = Schema::hasColumn('appointments', 'kind');
 
         $custom = $known;
         $rows = [];
@@ -71,10 +69,11 @@ class BookingRawData
             $st = $a->staff_id ? ($staff[$a->staff_id] ?? null) : null;
             $own = $fields[$a->id] ?? collect();
             $record = CalendarFields::record($a, $own, $s ? (string) $s->name : '', $st ? $st->label() : '');
-            $kind = $kindColumn && trim((string) ($a->kind ?? '')) !== '' ? (string) $a->kind : 'booking';
+            // A row kind (a block, if the table has a `kind` column) as stored; else a booking.
+            $kind = trim((string) ($a->getAttributes()['kind'] ?? '')) !== '' ? (string) $a->getAttributes()['kind'] : 'booking';
             $values = ['id' => (string) $a->id, 'kind' => ucfirst($kind), 'date' => $record['date'], 'time' => $record['time'], 'customer_name' => $record['customer_name'],
                 'phone' => (string) ($a->phone ?? ''), 'service' => $record['service'], 'staff' => $record['staff'],
-                'status' => Appointment::STATUSES[$a->status] ?? (string) $a->status, 'source' => Appointment::SOURCES[$a->source] ?? (string) $a->source,
+                'status' => $a::STATUSES[$a->status] ?? (string) $a->status, 'source' => $a::SOURCES[$a->source] ?? (string) $a->source,
                 'duration_min' => (string) $a->duration_min, 'psid' => (string) ($a->psid ?? ''), 'notes' => (string) ($a->notes ?? '')];
             foreach ($own as $f) {
                 $values['f:' . $f->key] = (string) ($f->value ?? '');

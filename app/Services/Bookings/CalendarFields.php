@@ -5,7 +5,6 @@ namespace App\Services\Bookings;
 use App\Models\Appointment;
 use App\Models\AppointmentField;
 use App\Models\BookingService;
-use App\Models\PageSetting;
 use App\Services\PageSettings;
 use App\Support\Company;
 use Carbon\CarbonImmutable;
@@ -121,10 +120,8 @@ class CalendarFields
     /** Reset to the defaults: the rows are turned off (kept in the history). */
     public function reset(string $page, ?int $userId): void
     {
-        foreach ($this->settings->allWithIds($page, self::PROVIDER) as $row) {
-            $s = PageSetting::find($row['id']);
-            if ($s) $this->settings->deactivate($s, $userId);
-        }
+        // The page's own rows (PageSettings::pageQuery keeps to this company's rows of a shared name).
+        foreach ($this->settings->pageQuery($page)->where('provider', self::PROVIDER)->where('active', true)->get() as $s) $this->settings->deactivate($s, $userId);
         PageSettings::forget($page);
     }
 

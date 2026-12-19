@@ -1801,7 +1801,7 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('bookings')->controller(\App\H
 });
 // Spec 445: Raw data, Calendar fields and Preview JSON of a page (BookingRawController; Preview JSON never writes).
 Route::middleware(['auth', 'allowed_ip'])->prefix('bookings/raw')->controller(\App\Http\Controllers\BookingRawController::class)->name('bookings.raw')->group(function () {
-    Route::get('/', 'index')->middleware('throttle:120,1,bookings-read');
-    Route::post('/fields', 'saveFields')->middleware('throttle:30,1,bookings-setup')->name('.fields');
-    Route::post('/preview', 'preview')->middleware('throttle:30,1,bookings-read')->name('.preview');
+    Route::get('/', 'index')->middleware('throttle:120,1,bookings-raw');
+    Route::post('/fields', 'saveFields')->middleware('throttle:30,1,bookings-raw-fields')->name('.fields');
+    Route::post('/preview', 'preview')->middleware('throttle:30,1,bookings-raw-json')->name('.preview');
 });
