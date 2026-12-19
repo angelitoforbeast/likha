@@ -32,7 +32,6 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
           <select id="bk-service" aria-label="Service"><option value="">All services</option></select>
         </label>
-        @if ($page)<a class="bk-btn-ghost" id="bk-raw" href="{{ url('/bookings/raw') . '?page=' . rawurlencode($page) }}">Raw data</a>@endif{{-- Spec 445 --}}
         @if ($canSetup)
           <a class="bk-btn-ghost" id="bk-setup" href="{{ url('/bookings/setup') . ($page ? '?page=' . rawurlencode($page) : '') }}">Setup</a>
         @endif
@@ -45,6 +44,7 @@
         <p>Bookings work per Facebook page. When your company has a page (or your team is given one), it shows here.</p>
       </div>
     @else
+      @include('bookings._tabs'){{-- Spec 446: Calendar | Day | List | Needs attention | Raw data --}}
       <div class="bk-main">
         <section class="bk-card-box bk-cal" aria-label="Month">
           <div class="bk-cal-head">
@@ -79,6 +79,7 @@
           <div class="bk-cards" id="bk-cards"></div>
         </aside>
       </div>
+      @include('bookings._views'){{-- Spec 446: the Day, List and Needs attention views and the Available slots panel --}}
       <div class="bk-tz">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
         All times in Manila (GMT+8)
@@ -121,6 +122,7 @@
     async function loadDay() { st.day = await api('GET', '/bookings/data/day?' + qs({ page: st.page, date: st.date })); drawDay(); }
     async function refresh() {
       try { await Promise.all([loadCal(), loadDay()]); } catch (e) { toast(e.message); }
+      root.dispatchEvent(new CustomEvent('bk:changed')); // spec 446: the other views follow
     }
 
     function drawCal() {
@@ -179,6 +181,7 @@
       const legend = $('bk-legend');
       legend.replaceChildren();
       c.services.filter((s) => s.active).forEach((s) => { const it = el('span', 'bk-leg'); it.style.setProperty('--c', color(s.color)); it.append(el('i', 'bk-dot'), el('span', null, s.name)); legend.append(it); });
+      root.dispatchEvent(new CustomEvent('bk:cal', { detail: c })); // spec 446: the month cells' first entry, count and blocks
     }
 
     function iconLine(kind, text) {
@@ -545,9 +548,12 @@
       const setup = $('bk-setup'); if (setup) setup.href = '/bookings/setup?page=' + encodeURIComponent(st.page);
       refresh();
     };
+    // Spec 446: the desk views reuse this state, the 444 card and dialogs (_views_script).
+    window.bkDesk = { st, api, el, toast, color, card, blockCard, refresh, addBooking, blockTime };
     refresh();
   })();
   </script>
   @include('bookings._open_booking'){{-- Spec 445: ?booking=ID highlights that card --}}
+  @include('bookings._views_script')
   @endif
 </x-layout>

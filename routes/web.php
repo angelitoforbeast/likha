@@ -1806,3 +1806,10 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('bookings/raw')->controller(\A
     Route::post('/fields', 'saveFields')->middleware('throttle:30,1,bookings-raw-fields')->name('.fields');
     Route::post('/preview', 'preview')->middleware('throttle:30,1,bookings-raw-json')->name('.preview');
 });
+// Spec 446: the desk's views (Day, List, Needs attention, Available slots), read only; the same read throttle as the calendar.
+Route::middleware(['auth', 'allowed_ip', 'throttle:240,1,bookings-read'])->prefix('bookings/data')->controller(\App\Http\Controllers\BookingDeskViewsController::class)->name('bookings.views')->group(function () {
+    Route::get('/schedule', 'schedule')->name('.schedule');
+    Route::get('/list', 'list')->name('.list');
+    Route::get('/attention', 'attention')->name('.attention');
+    Route::get('/slots', 'slots')->name('.slots');
+});

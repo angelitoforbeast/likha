@@ -59,7 +59,8 @@ class ListViewTest extends Views446TestCase
         $this->assertSame([$this->b['marco']], self::ids($this->rows(['service' => $this->filling->id])['cards']));
         $this->assertSame([$this->b['paolo']], self::ids($this->rows(['source' => 'phone'])['cards']));
         $this->change($this->b['isabel'], ['action' => 'status', 'status' => 'confirmed'])->assertOk();
-        $this->assertSame([$this->b['isabel']], self::ids($this->rows(['status' => 'confirmed'])['cards']));
+        $this->assertSame([$this->b['isabel'], $this->b['paolo']], self::ids($this->rows(['status' => 'confirmed'])['cards']), 'a desk booking is confirmed');
+        $this->assertSame([$this->b['marco'], $this->b['jan']], self::ids($this->rows(['status' => 'pending'])['cards']));
         $this->assertSame([$this->b['marco'], $this->b['paolo']], self::ids($this->rows(['from' => '2026-12-17', 'to' => '2026-12-18'])['cards']));
         $this->assertSame([$this->b['marco']], self::ids($this->rows(['staff' => $this->lim->id, 'service' => $this->filling->id, 'q' => 'makati'])['cards']));
         // A filter value that is not one of the lists is refused, never put in a query.
