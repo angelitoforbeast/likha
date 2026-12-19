@@ -292,8 +292,10 @@ class PageSettingController extends Controller
             return response()->json(['error' => \App\Services\ChatbotFields::COPY_ERROR], 422);
         }
 
+        $new = \App\Services\Chatbot\DefaultFlows::isNewPage($page); // amendment 441-4: asked before the first write
         $this->tagPage($page, $tag);
         $res = $this->settings->set($page, $provider, $key, $value, $secret, Auth::id());
+        \App\Services\Chatbot\DefaultFlows::linkNewPage($page, $new, Auth::id());
         $out = ['status' => $res['status'], 'cell' => $grid->cell($res['setting'])];
 
         // Flow ID o template: ang pangalan o body mula sa Botcake, para sa page na ito lang. Hindi humaharang ang error.
@@ -442,8 +444,10 @@ class PageSettingController extends Controller
             return back()->withErrors(['value' => \App\Services\ChatbotFields::COPY_ERROR])->withInput($request->except('value'));
         }
 
+        $new = \App\Services\Chatbot\DefaultFlows::isNewPage($page); // amendment 441-4: asked before the first write
         $this->tagPage($page, $tag);
         $res = $this->settings->set($page, $provider, $key, $value, $request->boolean('is_secret'), Auth::id());
+        \App\Services\Chatbot\DefaultFlows::linkNewPage($page, $new, Auth::id());
 
         $label = ['created' => 'Added', 'replaced' => 'Replaced', 'unchanged' => 'No change (same value)'][$res['status']];
         return redirect()->route('page-settings.index')->with('success', $label . ': ' . $res['setting']->page_name . ' · ' . $res['setting']->fullKey());

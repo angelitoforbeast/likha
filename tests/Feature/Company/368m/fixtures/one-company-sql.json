@@ -1384,6 +1384,13 @@
                     ]
                 ],
                 [
+                    "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                    [
+                        "_all",
+                        true
+                    ]
+                ],
+                [
                     "select \"page_name\" from \"page_settings\" group by \"page_name\"",
                     []
                 ],
@@ -1450,7 +1457,8 @@
             "cache": [
                 "356a192b7913b04c54574d18c28d46e6395428ab",
                 "356a192b7913b04c54574d18c28d46e6395428ab:timer",
-                "chatbot:promo-ai:changed"
+                "chatbot:promo-ai:changed",
+                "page-settings:v3:bde542836a4124295f79a5e63fe00211a18b1ccc"
             ]
         },
         "ensure_page": {

@@ -14,9 +14,11 @@ use Throwable;
 
 /**
  * Spec 441: the default flow of each business type (Orders, Appointments), picked by the platform admins on
- * /platform/page-defaults from the flow editor's published flows. A page with its own linked flow (chatbot.flow_id) runs
- * it; a page with none runs the default flow of its type (PageType::of: its own Type, else its company's business type,
- * read in the page's own company). Nothing here writes or reads a page's own rows to pick it.
+ * /platform/page-defaults from the flow editor's published flows. Amendment 441-4: a default applies to NEW pages only.
+ * When a page first appears (isNewPage, asked by every path that adds a page), it is linked to the default flow of its
+ * type in use that day (linkNewPage, through ChatbotPage::link), so it then has its own flow that the owner can change.
+ * A page that already existed keeps what it has, a page with no flow stays without one; setting, scheduling or removing a
+ * default writes no page row.
  *
  * Storage (no new table, the precedent of the platform's own settings): page_settings rows of the server's reserved
  * settings page (Company::ALL_PAGE, `_all`, which every page list, grid and Changes screen leaves out) under the provider
@@ -26,7 +28,7 @@ use Throwable;
  * same defaults for every company of the server.
  *
  * The version in use on a day is the latest with an effective date on or before that day (00:00 Manila); a later one is
- * scheduled. A default whose flow is gone (or was never published) applies to no page; the screen says so (441-10: the
+ * scheduled. A default whose flow is gone (or was never published) is linked to no new page; the screen says so (441-10: the
  * flow editor also refuses to delete a flow that is a default, in use or scheduled).
  */
 final class DefaultFlows
@@ -36,10 +38,13 @@ final class DefaultFlows
     public const TZ = 'Asia/Manila';
     public const HISTORY_LIMIT = 200;
 
-    /** What a page runs (the Overview and the APIs' `source`). */
+    /** What a page runs (the Overview): its own flow, or none. */
     public const OWN = 'own';
-    public const DEFAULT = 'default';
     public const NONE = 'none';
+    /** Amendment 441-4: the source of the link rows a default writes on a new page: `default flow (<type>)`. */
+    public const SOURCE_PREFIX = 'default flow (';
+    /** Amendment 441-4: the replaced_source of the rows of a refused `+ Page` (undoAdd): they do not make a page existing. */
+    public const UNDONE_ADD = 'page add undone';
 
     public static function key(string $type, string $from): string
     {
@@ -123,37 +128,89 @@ final class DefaultFlows
         return self::runnable($flow) ? ['flow' => $flow, 'since' => $v['from'], 'type' => $type] : null;
     }
 
-    /**
-     * THE resolution for a page with no linked flow of its own: the default flow of the page's type today, or null. The
-     * page's type is read only while a default is set (nothing more is read otherwise).
-     * @return array{flow: ChatbotFlow, since: string, type: string}|null
-     */
-    public static function forPage(string $page): ?array
-    {
-        $versions = self::versions();
-        if (!$versions) return null;
+    // ---- Amendment 441-4: new pages only ----
 
-        return self::forType(PageType::of($page), null, $versions);
+    /**
+     * Whether $page is a NEW page: it never had a page_settings row (active or not, any provider), not counting the rows
+     * of a "+ Page" that was refused and undone (deactivated with UNDONE_ADD). A page that was removed and is added again
+     * had rows before, so it is an existing page. Asked by every path that adds a page, BEFORE its first write. Reads
+     * nothing while no default is set (then no page is linked anyway). Reserved settings pages (`_all`, `_<company>`) are
+     * never pages.
+     */
+    public static function isNewPage(string $page): bool
+    {
+        $page = trim($page);
+        if ($page === '' || str_starts_with($page, '_') || !self::versions()) return false;
+        try {
+            $q = app(PageSettings::class)->pageQuery($page);
+            if (Schema::hasColumn('page_settings', 'replaced_source')) {
+                $q->where(fn ($w) => $w->where('active', true)->orWhereNull('replaced_source')->orWhere('replaced_source', '!=', self::UNDONE_ADD));
+            }
+
+            return !$q->exists();
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        }
     }
 
     /**
-     * What a page runs (the Overview and the APIs): its own linked flow, the default of its type, or none.
+     * Links a NEW page ($new: isNewPage asked before the path's first write) to the default flow of its type in use today
+     * (PageType::of: its own Type when it was set at creation, else its company's business type, read in the page's own
+     * company), through the normal link (ChatbotPage::link, source "default flow (<type>)"), so the page then has its own
+     * flow that the owner can change. Nothing when the page is not new, already has a flow (the path brought one), or no
+     * default is in use for its type. Never fails the add (an error is reported, the page stays without a flow).
+     */
+    public static function linkNewPage(string $page, bool $new, ?int $by = null): ?ChatbotFlow
+    {
+        if (!$new) return null;
+        try {
+            $settings = app(PageSettings::class);
+            PageSettings::forget($page);
+            if (ctype_digit(trim((string) $settings->get($page, \App\Services\ChatbotFields::PROVIDER, 'flow_id')))) return null;
+            $type = PageType::of($page);
+            $d = self::forType($type);
+            if ($d === null) return null;
+            app(ChatbotPage::class)->link($page, $d['flow'], $by, self::source($type));
+            Log::info('DEFAULT_FLOW_LINKED', ['page' => $page, 'type' => $type, 'flow_id' => $d['flow']->id, 'since' => $d['since'], 'by' => $by]);
+
+            return $d['flow'];
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
+    }
+
+    /** The source of the link rows a default writes on a new page. */
+    public static function source(string $type): string
+    {
+        return self::SOURCE_PREFIX . $type . ')';
+    }
+
+    /**
+     * What a page runs (the Overview and the bot's Page settings): its own linked flow, with where it came from when the
+     * link was a default's (the source of its chatbot.flow_id row and its date, Manila), or none.
      * $ownId: the page's chatbot.flow_id when read already.
-     * @return array{source: string, flow_id: ?int, name: ?string, type: ?string, type_label: ?string, since: ?string}
+     * @return array{source: string, flow_id: ?int, name: ?string, from_default: ?array{type: string, type_label: string, on: string}}
      */
     public static function inUseFor(string $page, ?string $ownId = null): array
     {
-        $ownId ??= trim((string) app(PageSettings::class)->get($page, \App\Services\ChatbotFields::PROVIDER, 'flow_id'));
-        if (ctype_digit(trim($ownId))) {
-            $own = BotConfigCache::flow((int) $ownId);
-
-            return ['source' => self::OWN, 'flow_id' => (int) $ownId, 'name' => $own?->name, 'type' => null, 'type_label' => null, 'since' => null];
+        $settings = app(PageSettings::class);
+        $ownId ??= trim((string) $settings->get($page, \App\Services\ChatbotFields::PROVIDER, 'flow_id'));
+        if (!ctype_digit(trim($ownId))) return ['source' => self::NONE, 'flow_id' => null, 'name' => null, 'from_default' => null];
+        $own = BotConfigCache::flow((int) $ownId);
+        $from = null;
+        if (Schema::hasColumn('page_settings', 'source')) {
+            $row = $settings->pageQuery($page)->where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'flow_id')->where('active', true)
+                ->orderByDesc('id')->first(['source', 'created_at']);
+            if ($row && preg_match('/^' . preg_quote(self::SOURCE_PREFIX, '/') . '(orders|appointments)\)$/', (string) $row->source, $m)) {
+                $from = ['type' => $m[1], 'type_label' => PageType::TYPES[$m[1]] ?? $m[1], 'on' => $row->created_at->copy()->timezone(self::TZ)->toDateString()];
+            }
         }
-        $d = self::forPage($page);
-        if ($d === null) return ['source' => self::NONE, 'flow_id' => null, 'name' => null, 'type' => null, 'type_label' => null, 'since' => null];
 
-        return ['source' => self::DEFAULT, 'flow_id' => (int) $d['flow']->id, 'name' => (string) $d['flow']->name, 'type' => $d['type'],
-            'type_label' => PageType::TYPES[$d['type']] ?? $d['type'], 'since' => $d['since']];
+        return ['source' => self::OWN, 'flow_id' => (int) $ownId, 'name' => $own?->name, 'from_default' => $from];
     }
 
     /**
@@ -191,8 +248,8 @@ final class DefaultFlows
     {
         if ($v === null) return null;
         $flow = Schema::hasTable('chatbot_flows') ? ChatbotFlow::find($v['flow_id']) : null;
-        if ($flow === null) return 'Flow #' . $v['flow_id'] . ' was deleted: this default does not apply to any page. Pick another flow.';
-        if (!self::runnable($flow)) return '"' . $flow->name . '" is not published: this default does not apply to any page. Publish it or pick another flow.';
+        if ($flow === null) return 'Flow #' . $v['flow_id'] . ' was deleted: new pages do not get this default. Pick another flow.';
+        if (!self::runnable($flow)) return '"' . $flow->name . '" is not published: new pages do not get this default. Publish it or pick another flow.';
 
         return null;
     }

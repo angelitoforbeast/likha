@@ -29,8 +29,8 @@ class GenericBookingFlow
 {
     public const NAME = 'Booking – default';
     public const NOTE = 'Generic booking flow (spec 441)';
-    /** Amendment 441-3: what the offer and the retry say of the listed times (only the booking step decides a time is taken). */
-    public const OPEN_RULE = 'Every time in this list is open. Never say a listed time is taken or not available.';
+    /** Amendment 441-3: what the offer and the retry say of the listed times (only the booking step decides a time is taken); spec 442's words. */
+    public const OPEN_RULE = 'Every time in this list is open. Never say that a listed time is taken or already booked.';
     /** The customer fields the flow clears when a booking starts (so an earlier booking's answers are not reused). */
     public const RESET_FIELDS = ['booking_answers', 'booking_field', 'booking_field_answer', 'booking_error'];
 
@@ -138,7 +138,8 @@ class GenericBookingFlow
         $wire($fields, 'done', $find);
         $noTimes = $add('send', $say('Pasensya na po, walang bakanteng oras para sa {{booking_service}} sa {{booking_day}}. Pumili po ng ibang araw.'), -200);
         $wire($find, 'none', $noTimes);
-        $offer = $add('ai', $ai('You book appointments for this page. Tell the customer the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. ' . self::OPEN_RULE . ' Ask which time they want. Keep it short. ' . $language, 'booking_answer', 200));
+        $offer = $add('ai', $ai('You book appointments for this page. The open times for {{booking_service}} on {{booking_day}} are: {{booking_times}}. ' . self::OPEN_RULE
+            . ' Tell the customer these open times and ask which time they want. Keep it short. ' . $language, 'booking_answer', 200));
         $wire($find, 'open', $offer);
         $offerSend = $add('send', $ask('{{booking_answer}}', 'booking_reply'));
         $wire($offer, 'success', $offerSend);
@@ -150,7 +151,9 @@ class GenericBookingFlow
         $wire($booked, 'booked', $done);
         $again = $add('booking_open_times', $open(), 260);
         $wire($booked, 'taken', $again);
-        $retry = $add('ai', $ai('The booking step answered that the time the customer picked was just taken. Say so briefly, and offer these open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. ' . self::OPEN_RULE . ' Ask which one they want. ' . $language, 'booking_answer', 200), 260);
+        // {{booking_time}} here is the booking step's result: the time it tried and could not book (BookingSteps, taken).
+        $retry = $add('ai', $ai('You book appointments for this page. The booking step could not book {{booking_time}}: that time was just taken. Say so briefly. Name only {{booking_time}} as taken. '
+            . 'Then offer the open times for {{booking_service}} on {{booking_day}}: {{booking_times}}. ' . self::OPEN_RULE . ' Ask which one they want. Keep it short. ' . $language, 'booking_answer', 200), 260);
         $wire($again, 'open', $retry);
         $wire($again, 'none', $noTimes);
         $retrySend = $add('send', $ask('{{booking_answer}}', 'booking_reply'), 260);

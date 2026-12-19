@@ -360,10 +360,8 @@ class ChatbotTabsController extends Controller
         $own = $group !== null ? trim((string) (app(\App\Services\Chatbot\AdGroups::class)->groups($page)[$group]['values']['flow_id'] ?? '')) : '';
         if (ctype_digit($own) && ($flow = ChatbotFlow::find((int) $own))) return $flow;
         $id = trim((string) $this->settings->get($page, 'chatbot', 'flow_id'));
-        // Spec 441: a page with no linked flow is tested with the default flow of its type, as it replies.
-        if (!ctype_digit($id)) return ($d = \App\Services\Chatbot\DefaultFlows::forPage($page)) ? ChatbotFlow::find((int) $d['flow']->id) : null;
 
-        return ChatbotFlow::find((int) $id);
+        return ctype_digit($id) ? ChatbotFlow::find((int) $id) : null;
     }
 
     // ---- Customer fields ----

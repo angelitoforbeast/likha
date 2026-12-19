@@ -91,10 +91,13 @@ class ImportBotcakePageSettings extends Command
             $skipped += count($problems);
 
             if ($apply) {
+                // Amendment 441-4: a page the sheet brings for the first time gets the default flow of its type (DefaultFlows).
+                $new = $keys && \App\Services\Chatbot\DefaultFlows::isNewPage($page);
                 foreach ($keys as $key => $value) {
                     $res = $settings->set($page, 'botcake', $key, $value);
                     if ($res['status'] !== 'unchanged') $written++;
                 }
+                if ($linked = \App\Services\Chatbot\DefaultFlows::linkNewPage($page, $new)) $this->line("Row {$rowNo}: {$page} | new page: default flow \"{$linked->name}\" linked");
             }
         }
 

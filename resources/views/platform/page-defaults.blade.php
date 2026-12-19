@@ -2,8 +2,8 @@
   <x-slot name="title">Default flow</x-slot>
   <x-slot name="heading">Default flow</x-slot>
 
-  {{-- Spec 441: the platform admins' default flow per business type. A page with its own flow keeps it; a page with
-       none runs the default flow of its type, from 00:00 Manila of its Effective from date. --}}
+  {{-- Spec 441: the platform admins' default flow per business type. Amendment 441-4: a NEW page added on or after
+       the Effective from date (00:00 Manila) is linked to the default flow of its type; existing pages are not changed. --}}
   <style>
     .d-wrap { display:flex; flex-direction:column; gap:16px; }
     .d-card { background:#fff; border:1px solid #e5e7eb; border-radius:12px; box-shadow:0 1px 2px rgba(0,0,0,0.04); }
@@ -29,14 +29,14 @@
   <div class="d-wrap">
     @include('platform._menu', ['current' => 'page-defaults'])
     @if (session('success'))<div class="d-msg d-msg-ok" role="status">{{ session('success') }}</div>@endif
-    <p class="d-sub" style="margin:0">The same for every company. A page with its own flow keeps it; a page with no flow of its own runs the default flow of its type (Orders or Appointments), from 00:00 Manila time of the Effective from date. No page is changed. Today: {{ $today }}.</p>
+    <p class="d-sub" style="margin:0">The same for every company. For NEW pages only: a page added on or after the Effective from date (00:00 Manila time) gets the default flow of its type (Orders or Appointments) as its own flow, which its owner can change. Pages that already exist are not changed. Today: {{ $today }}.</p>
 
     @foreach ($rows as $type => $r)
       @php $use = $r['in_use']; @endphp
       <section class="d-card" id="t-{{ $type }}" data-default-type="{{ $type }}">
         <div class="d-head">
           <div style="flex:1;min-width:220px"><div class="d-title">{{ $r['label'] }} pages</div>
-            <div class="d-sub">The flow a {{ strtolower($r['label']) }} page runs when it has no flow of its own.</div></div>
+            <div class="d-sub">The flow a new {{ strtolower($r['label']) }} page gets when it is added.</div></div>
           <a class="d-btn d-light" href="{{ url('/platform/page-defaults/history?type=' . $type) }}">History</a>
         </div>
         <div class="d-body">
@@ -45,13 +45,13 @@
             @if ($use)
               <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
                 <b style="color:#0f172a">{{ $use['name'] }}</b><span class="d-pill d-use">Since {{ $use['from'] }}</span>
-                <form method="POST" action="{{ url('/platform/page-defaults/remove') }}" onsubmit="return confirm('Remove the default flow of {{ $r['label'] }} pages? Pages without a flow of their own will have no flow. A scheduled default still starts on its date.');">@csrf
+                <form method="POST" action="{{ url('/platform/page-defaults/remove') }}" onsubmit="return confirm('Remove the default flow of {{ $r['label'] }} pages? New pages will get no flow. Pages that have it keep it. A scheduled default still starts on its date.');">@csrf
                   <input type="hidden" name="type" value="{{ $type }}"><input type="hidden" name="from" value="{{ $use['from'] }}">
                   <button class="d-btn d-no" type="submit">Remove</button></form>
               </div>
               @if ($r['problem'])<div class="d-msg d-msg-warn" role="alert" data-default-problem style="margin-top:6px">{{ $r['problem'] }}</div>@endif
             @else
-              <div class="d-none" style="margin-top:4px">None: pages without a flow of their own have no flow.</div>
+              <div class="d-none" style="margin-top:4px">None: new pages get no flow.</div>
             @endif
           </div>
 

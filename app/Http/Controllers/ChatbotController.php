@@ -848,6 +848,8 @@ class ChatbotController extends Controller
         if ($ask !== null) return response()->json($ask['body'], $ask['http']);
 
         // Spec 271: ang hindi naidagdag ay ibinabalik sa dati (undoAdd), kaya tinatandaan muna ang huling id at ang active na row ng page.
+        // Amendment 441-4: a page that never had a row (before this add) gets the default flow of its type once it is added.
+        $new = \App\Services\Chatbot\DefaultFlows::isNewPage($page);
         $lastId = (int) PageSetting::max('id');
         $activeBefore = $this->settings->pageQuery($page)->where('active', true)->pluck('id')->all();
         if ($tag !== null) $this->settings->set($page, Company::PROVIDER, Company::KEY, $tag, false, Auth::id(), true); // undone with the rest (undoAdd)
@@ -871,6 +873,7 @@ class ChatbotController extends Controller
 
         // Pumasa ang token at ang setup: ise-setup agad gaya ng On (key, block, publish). Pumalya ang On: naka-save pero Off.
         $listed = $this->listedPage($page) ?? $page;
+        \App\Services\Chatbot\DefaultFlows::linkNewPage($listed, $new, Auth::id());
         $r = $connections->chatBlock($listed, Auth::id());
         $on = $r['ok'];
         $error = $on ? null : $r['error'] . ' The bot stays Off.';
@@ -910,7 +913,8 @@ class ChatbotController extends Controller
      */
     private function undoAdd(string $page, int $lastId, array $activeBefore): void
     {
-        foreach ($this->settings->pageQuery($page)->where('active', true)->where('id', '>', $lastId)->get() as $s) $this->settings->deactivate($s, Auth::id());
+        // Amendment 441-4: marked, so a retry of this page still counts as a new page (DefaultFlows::isNewPage).
+        foreach ($this->settings->pageQuery($page)->where('active', true)->where('id', '>', $lastId)->get() as $s) $this->settings->deactivate($s, Auth::id(), \App\Services\Chatbot\DefaultFlows::UNDONE_ADD);
         if ($activeBefore) {
             foreach ($this->settings->pageQuery($page)->whereIn('id', $activeBefore)->where('active', false)->get() as $s) {
                 $s->update(['active' => true, 'replaced_at' => null]);
