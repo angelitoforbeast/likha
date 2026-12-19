@@ -805,3 +805,14 @@ test('435-8 an old-style team draws as before', () => {
     assert.deepEqual([at.old.w, at.old.h], [L.NODE_W, L.NODE_H_HEAD]);
     assert.equal(L.removeQuestion(org435, chart435, 'old', people435).text, 'The team Old is removed and its pages become unassigned.');
 });
+test('435-2 a filled slot shows the role or title under the name, as a Person box; an empty slot none', () => {
+    const card = L.cardView(org435, chart435, 't', people435);
+    assert.deepEqual([card.leaders[0].label, card.leaders[0].sub], ['Ana Oic', 'L1'], "the slot box's title");
+    assert.equal(card.members[0].sub, 'S1');
+    assert.equal(card.members[1].sub, null, 'a vacant slot box: no second line');
+    assert.equal(card.leaders[1].sub, null, 'an empty slot: no second line');
+    const untitled = chart435.map((box) => (box.id === 'l1' ? {...box, title: ' '} : box));
+    assert.equal(L.cardView(org435, untitled, 't', people435, {11: 'Marketing - OIC'}).leaders[0].sub, 'Marketing - OIC', 'no title: the person\'s role');
+    assert.equal(L.cardView(org435, untitled, 't', people435).leaders[0].sub, null, 'neither: none');
+    assert.deepEqual([L.CARD_W, L.CARD_H, L.SLOT_H], [456, 310, 44], 'the two lines (18 + 16 px) fit the 44 px slot: the card keeps its size');
+});

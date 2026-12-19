@@ -108,6 +108,10 @@
     .oc-slot:disabled { cursor: default; }
     .oc-slot .oc-av { width: 28px; height: 28px; font-size: 11px; }
     .oc-slot .oc-slot-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    /* A filled slot's second line (the slot's title, else the person's role): the Person box's title line, 12/16 muted.
+       Name 18 + 16 fits the 44 px slot, so the card keeps its size. */
+    .oc-slot-tx { display: flex; min-width: 0; flex-direction: column; }
+    .oc-slot .oc-slot-sub { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 16px; font-weight: 400; font-style: normal; color: #64748b; }
     /* Spec 419b: a team's area: its members' row on the team's tint, "Team 1 · 4 of 6 staff" and "+ Add member". */
     .oc-areas { position: absolute; left: 0; top: 0; }
     .oc-area { position: absolute; box-sizing: border-box; border: 1px solid var(--team-border); border-radius: 16px; background: var(--team-tint); }
@@ -543,7 +547,7 @@
     // "Members · n of 6" with 6 slots; a slot opens its panel (pick, change or remove the person; read-only without the
     // rights of a team change). The boxes under it hang below it as under any box (its chevron folds them); no "+".
     function cardEl(box) {
-        const card = L.cardView(org, boxes(), box.id, people);
+        const card = L.cardView(org, boxes(), box.id, people, personRoles);
         const movable = canBox(box.id) && rights.boxes !== 'none';
         const kids = L.cardChildren(org, boxes(), box.id).length > 0, folded = collapsed.includes(box.id);
         const unconnected = L.isUnconnected(org, box.id);
@@ -551,7 +555,9 @@
             'data-slot-index': String(s.index), 'data-slot-box': s.box_id, 'aria-label': (s.role === 'leader' ? 'Team Leader slot ' : 'Member slot ') + (s.index + 1) + ': ' + s.label,
             onclick: (ev) => { ev.stopPropagation(); leave(() => openSlot(box.id, s.role, s.box_id)); }}, [
             s.name !== null ? el('span', {class: 'oc-av', style: 'background:' + s.color, 'aria-hidden': 'true', text: s.initials}) : null,
-            el('span', {class: 'oc-slot-name', text: s.label})]);
+            // The person's role or title under the name, small and muted, as on a Person box.
+            s.sub !== null ? el('span', {class: 'oc-slot-tx'}, [el('span', {class: 'oc-slot-name', text: s.label}), el('span', {class: 'oc-slot-sub', 'data-slot-sub': '', text: s.sub})])
+                : el('span', {class: 'oc-slot-name', text: s.label})]);
         return el('div', {class: 'oc-node oc-teambox' + (unconnected ? ' unconnected' : '') + (movable ? ' movable' : '')
                 + (panel && (panel.kind === 'box' || panel.kind === 'team' || panel.kind === 'slot') && panel.id === box.id ? ' sel' : ''),
             'data-id': box.id, 'data-kind': 'team', tabindex: '0', role: 'button', 'aria-label': 'Team box ' + card.name + '. Press Enter to open this box.'}, [
@@ -1315,7 +1321,7 @@
         panel = {kind: 'box', id, edits: {}};
         select(id);
         if (!keepView) centerOn(id);
-        const mine = canBox(id), organize = canOrg(id), card = L.cardView(org, boxes(), id, people);
+        const mine = canBox(id), organize = canOrg(id), card = L.cardView(org, boxes(), id, people, personRoles);
         const now = L.boxForm(box, null, '');
         const form = Object.assign({}, now, keep || {});
         const parts = [header(box.title, 'Team box · ' + card.leadersLabel + ' · ' + card.membersLabel, 'Close the box panel')];
@@ -1371,7 +1377,7 @@
         if (!box || org === null) return;
         panel = {kind: 'slot', id: card, role, slot: slotBox};
         select(card);
-        const organize = canOrg(card), info = L.cardView(org, boxes(), card, people);
+        const organize = canOrg(card), info = L.cardView(org, boxes(), card, people, personRoles);
         const here = slotBox ? byId(slotBox) : null;
         const roleName = role === 'leader' ? 'Team Leader' : 'Member';
         const back = () => openBox(card, true);

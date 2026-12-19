@@ -961,18 +961,22 @@
     /**
      * What the card shows (the bot draws the same): its header (team name, pages chip "1 page" and the pages line), the
      * labels "Team Leaders · n of 2" and "Members · n of 6", and 2 + 6 slots: {role, index, box_id (null: an empty slot),
-     * user_id, name, left, initials, color, label ("+ Add leader" / "+ Add member" when empty)}. Full: no new slot of
+     * user_id, name, left, initials, color, label ("+ Add leader" / "+ Add member" when empty), sub (a filled slot's
+     * second line: the slot box's title, else the person's role from `roles` {person id: role}; null when empty)}. Full: no new slot of
      * that role (the boxes left under the Team box count as members, as the server counts them).
      */
-    function cardView(org, boxes, card, people) {
+    function cardView(org, boxes, card, people, roles) {
         const team = metaOf(org, card).team;
         const s = cardSlots(org, boxes, card);
         const seat = (role, index, id) => {
             const box = id ? boxes.find((b) => b.id === id) : null;
             const h = box ? holderOf(box, people || {}) : null;
             const name = h && !h.left ? h.name : null;
+            // The second line under the name, as on a Person box: the slot box's title, else the person's role.
+            const role2 = name === null ? null : String(box.title || '').trim() || (roles || {})[String(box.user_id)] || null;
             return {role, index, box_id: id || null, user_id: box ? box.user_id : null, name, left: !!(h && h.left), initials: name ? initials(name) : null,
-                color: name ? avatarColor(box.user_id) : null, label: name !== null ? name : h && h.left ? 'Left the company' : role === 'leader' ? '+ Add leader' : '+ Add member'};
+                color: name ? avatarColor(box.user_id) : null, label: name !== null ? name : h && h.left ? 'Left the company' : role === 'leader' ? '+ Add leader' : '+ Add member',
+                sub: role2};
         };
         const hanging = [...descendantsOf(boxes, card)].filter((id) => !s.leaders.includes(id)).length;
         const name = team ? team.name : '';

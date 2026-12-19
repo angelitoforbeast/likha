@@ -36,7 +36,7 @@ final class TeamBoxPageTest extends Team435TestCase
 
         $code = $this->script($html);
         foreach ([
-            'function cardEl(box) {', 'L.cardView(org, boxes(), box.id, people)', "'oc-node oc-teambox'", "'data-kind': 'team'", "class: 'oc-slot-head'",
+            'function cardEl(box) {', 'L.cardView(org, boxes(), box.id, people, personRoles)', "class: 'oc-slot-sub', 'data-slot-sub': '', text: s.sub", "'oc-node oc-teambox'", "'data-kind': 'team'", "class: 'oc-slot-head'",
             "'data-slot-head': 'leader', text: card.leadersLabel", "'data-slot-head': 'member', text: card.membersLabel", "'data-slot': s.role",
             'leave(() => openSlot(box.id, s.role, s.box_id))', "'Remove from team'", 'L.slotBody(role, slotBox, pick.value)', "'Remove the box'",
             "button('secondary', 'Edit team'", "button('danger', 'Remove team'", '.oc-node.oc-teambox { width: 456px; }',
