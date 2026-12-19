@@ -51,13 +51,13 @@ chart's own row (`company.<co>.org_chart`, its `org.boxes` part), as levels and 
 - `public/js/org-chart-lib.js`: :141-153 `chartPlaces` (card size, slots not placed, no area/partners for a Team box);
   :483-485 `joinChoices` never offers a Team box; :612 `removeQuestion`; :725 `teamAreas`; :842-843 `boxDrop`;
   :903-908 `personDrop`; :924-1043 the Team box section (`cardView` :967, `addKinds` :990, ...); :1045-1046 exports.
-- `resources/views/org-chart/index.blade.php`: :94-110 card CSS; :463-464 `canAdd`; :496 `nodeEl` → `cardEl`;
+- `resources/views/org-chart/index.blade.php`: :94-114 card CSS; :463-464 `canAdd`; :496 `nodeEl` → `cardEl`;
   :542-573 `cardEl` (:545); :686 slot clicks are not drags; :957-963, :984 a person dropped on a Team box;
   :1163, :1176, :1183 slot panel bookkeeping; :1199-1208 `openBox` routes a Team box and a slot; :1310-1403 `openCard`
   (:1313) and `openSlot` (:1369); :1412-1417 Remove team on a Team box; :1435, :1493-1494 Edit team texts;
   :1636-1660 `openAdd` with Person / Team.
 - Tests: `tests/Feature/Team435/` (`Team435TestCase.php`, `TeamBoxTest.php`, `TeamBoxConvertTest.php`,
-  `TeamBoxPageTest.php`), `tests/js/org-chart.test.cjs` (6 tests "435-...").
+  `TeamBoxPageTest.php`), `tests/js/org-chart.test.cjs` (7 tests "435-...").
 
 ## API (for the bot's copy)
 Writes (identity API `chart/boxes...` and the page's `/org-chart/boxes...`, both with `version`):
@@ -112,9 +112,17 @@ Refusals (422 `chart_refused` unless said):
     under it. No "+" on the card.
   - `p.oc-slot-head[data-slot-head="leader"]` `Team Leaders · n of 2`, then 2 `button.oc-slot[data-slot="leader"]`;
     `p.oc-slot-head[data-slot-head="member"]` `Members · n of 6`, then 6 `button.oc-slot[data-slot="member"]` (2 columns,
-    210 x 44 each). A filled slot: avatar (initials on the person's colour) + name; empty: `.empty`, dashed,
-    `+ Add leader` / `+ Add member`; person left: `.left`, `Left the company`. Each has `data-slot-index` and, when it
-    has a box, `data-slot-box`.
+    210 x 44 each). A filled slot: avatar (28 px, initials on the person's colour), then two lines in
+    `span.oc-slot-tx` (a column): `span.oc-slot-name` the name (13/18, 600), and under it `span.oc-slot-sub[data-slot-sub]`
+    (12/16, normal weight, #64748b, one line with ellipsis) the person's role or title, as a Person box's title line:
+    the slot box's title (trimmed) if set, else the person's role (`person_roles` in the page data), else no second line.
+    A new slot box's title is the level's name (`Team Leader`, `Marketing Staff`); after the conversion the first
+    leader's slot keeps their old box's title and the other slots keep their boxes' titles. In the library this is
+    `cardView(org, boxes, card, people, roles).leaders[i].sub` / `.members[i].sub` (null when empty or none).
+    Empty: `.empty`, dashed, `+ Add leader` / `+ Add member`, no second line; person left: `.left`, `Left the company`,
+    no second line. Each has `data-slot-index` and, when it has a box, `data-slot-box`.
+    The card keeps its size (456 x 310, slot 44 px): the two lines are 18 + 16 = 34 px inside the slot's 42 px (44 less
+    its border), so no height changed and the size test stands.
   - One line from its boss into its top; boxes under it hang below with lines from its bottom, as today.
 - Slot panel (`Team Leader slot` / `Member slot`, sub `<Team> · Team Leaders · n of 2`): **Person** select (who sits
   there, then people in no box; `Choose a person` on an empty slot), hint `People in no box. Someone in another box is
@@ -174,11 +182,13 @@ the first Team Leader's box id (now their slot box; the title is kept) and the T
   other company, boxes under a removed Team box move up), unknown company.
 - `TeamBoxPageTest` (2): 435-1/2 the page payload, the card and panel code, the script parses (node --check), the page
   routes write a Team box and a slot; someone without rights is refused.
-- `tests/js/org-chart.test.cjs` 6 tests: card size/places, the card's texts, Add a box kinds and name, slot choices and
-  body, drops/limits/remove texts, an old-style team as before.
+- `tests/js/org-chart.test.cjs` 7 tests: card size/places, the card's texts, Add a box kinds and name, slot choices and
+  body, drops/limits/remove texts, an old-style team as before, the slot's second line (title, else role, none when
+  empty; the card size kept).
 
 Before (the new tests on 5dd926e2's app, lib and page): PHP 12 of 13 fail (S_435_8, old-style unchanged, passes, as it
-should); node 5 of 6 new fail (435-8 passes). After: PHP 13 of 13 (416 assertions), node 50 of 50.
+should); node 5 of 6 new fail (435-8 passes). After: PHP 13 of 13 (417 assertions), node 51 of 51. The second-line
+test fails on the lib before that change (18edc869) and passes after (fda29a66).
 Org folders after: Org389, Org411, Org413, Org417, Chart419, Chart419b, TeamFilter419, AssignRoles419, Roles419,
 Roles4195, Scope419, SiteIdentity, Company415, Owner385, Signup425, CPP all pass. No pinned HTML of an old test changed.
 One existing test forbids the text `L.teamCard` on the page (the 417 team card was undone), so the card's library
