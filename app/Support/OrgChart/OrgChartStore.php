@@ -83,7 +83,7 @@ final class OrgChartStore
         $boxes = [];
         foreach ($chart->boxes() as $b) {
             $m = $chart->meta($b['id']);
-            if ($m['level'] !== null || $m['team'] !== null) $boxes[$b['id']] = $m;
+            if ($m['level'] !== null || $m['team'] !== null || isset($m['slot'])) $boxes[$b['id']] = $m;
         }
         $pages = TeamPages::companyPages($co);
         $ids = TeamPages::companyPageIds($co);
@@ -147,8 +147,19 @@ final class OrgChartStore
     {
         $out = [];
         foreach ($chart->teamBoxes() as $lead) {
-            $out[] = ['box_id' => $lead, 'name' => $chart->meta($lead)['team']['name'], 'leaders' => $chart->leadersOf($lead),
+            $card = $chart->isTeamCard($lead);
+            $slots = $card ? $chart->slots($lead) : null;
+            $entry = ['box_id' => $lead, 'name' => $chart->meta($lead)['team']['name'], 'leaders' => $card ? $slots['leaders'] : $chart->leadersOf($lead),
                 'commission' => ['active' => false, 'rules' => $chart->commission($lead) ?: [OrgChart::defaultCommission(null)]]];
+            // Spec 435: a Team box also says so and gives its slots, so the bot draws the same card; its leaders are the
+            // boxes of its leader slots (where its Team Leaders sit, as a team's Team Leader boxes are). An old-style team
+            // is listed exactly as before.
+            if ($card) {
+                $seat = fn (string $id) => ['box_id' => $id, 'user_id' => $chart->box($id)['user_id']];
+                $entry += ['kind' => OrgChart::KIND_TEAM, 'slots' => ['leaders' => array_map($seat, $slots['leaders']), 'members' => array_map($seat, $slots['members'])],
+                    'max_leaders' => OrgChart::MAX_LEADERS, 'max_members' => OrgChart::MAX_MEMBERS];
+            }
+            $out[] = $entry;
         }
 
         return $out;
@@ -171,6 +182,8 @@ final class OrgChartStore
         }
         $out = [];
         foreach ($chart->boxes() as $box) {
+            // Spec 435: a Team box and its slots never make or join a team.
+            if ($chart->isTeamCard($box['id']) || $chart->slotOf($box['id']) !== null) continue;
             $level = $chart->meta($box['id'])['level'];
             $byRole = $level === null && $box['user_id'] !== null && $chart->roleLevel($roles[$box['user_id']] ?? null) === $teamLevel;
             if ($level === $teamLevel || $byRole) $out[] = $box['id'];
@@ -190,6 +203,10 @@ final class OrgChartStore
      */
     public static function add(string $co, array $body, ChartEditor $editor): array
     {
+        // Spec 435: "Add a box" asks for the kind first: a Person box (as before; no kind, or "person") or a Team box.
+        $kind = $body['kind'] ?? OrgChart::KIND_PERSON;
+        if ($kind !== OrgChart::KIND_PERSON && $kind !== OrgChart::KIND_TEAM) throw IdentityError::invalid(self::KIND_SHAPE);
+        if ($kind === OrgChart::KIND_TEAM) return self::addTeamCard($co, $body, $editor);
         $parent = self::parentId($body['parent_id'] ?? null);
         $withPerson = ($body['user_id'] ?? null) !== null;
 
@@ -215,6 +232,104 @@ final class OrgChartStore
             // Spec 419: a 7th box under a team is refused.
             return TeamRoster::capped($c, $next, $id);
         });
+    }
+
+    public const KIND_SHAPE = 'Send kind "person" or "team".';
+    public const CARD_SHAPE = 'Send a Team box as kind "team", title, parent_id, add_key and team {name, pages}; it has no person.';
+    public const SLOT_SHAPE = 'Send slot as {"role": "leader" or "member", "box_id": the slot\'s box or null, "user_id": a person or null}.';
+
+    /**
+     * Spec 435 POST boxes with `kind: "team"`: a Team box under `parent_id`, with `title` (default: the team's name) and
+     * `team` {name, pages} (pages as Make team takes them; default none). Rights of a team made there (the CEO and the
+     * Owner, or the branch's editor under their box): others get the team-rights refusal. A page of another team asks
+     * first (422 `pages_held`) unless `confirm_move: true`. Teams don't nest, as every team.
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    private static function addTeamCard(string $co, array $body, ChartEditor $editor): array
+    {
+        $parent = self::parentId($body['parent_id'] ?? null);
+        $raw = $body['team'] ?? [];
+        if (!is_array($raw) || ($raw !== [] && array_is_list($raw)) || array_diff(array_keys($raw), ['name', 'pages']) !== [] || ($body['user_id'] ?? null) !== null) {
+            throw IdentityError::invalid(self::CARD_SHAPE);
+        }
+        $pages = TeamPages::companyPages($co);
+        $confirm = ($body['confirm_move'] ?? false) === true;
+
+        return self::change($co, $body, function (OrgChart $c) use ($body, $raw, $parent, $editor, $pages, $confirm) {
+            $editor->parent($c, $parent);
+            $team = OrgChart::team(['name' => $raw['name'] ?? $body['title'] ?? $c->defaultTeamName(), 'pages' => $raw['pages'] ?? []], $pages);
+            $next = $c->addTeamCard($body['title'] ?? $team['name'], $parent, $body['add_key'] ?? null, $team, $pages);
+            $id = $next->lastAdded();
+            if ($id === null) return $next; // the same add again
+            try {
+                $editor->organize($next, $id);
+            } catch (IdentityError $e) {
+                throw $e->errorCode === 'forbidden' ? new IdentityError('forbidden', self::TEAM_RIGHTS) : $e;
+            }
+            $holders = $c->holders($pages);
+            $editor->pages($next, $team, $holders, $id);
+            if ($team['pages'] !== OrgChart::ALL_PAGES) {
+                $moves = [];
+                foreach ($team['pages'] as $name) {
+                    $holder = $holders[\App\Support\Company::pageKey($name)] ?? null;
+                    if ($holder !== null) $moves[] = ['page' => $name, 'box_id' => $holder, 'team' => $c->meta($holder)['team']['name'] ?? ''];
+                }
+                if ($moves !== [] && !$confirm) throw self::pagesHeld($moves);
+            }
+
+            return $next;
+        });
+    }
+
+    /**
+     * Spec 435 PATCH a Team box with `slot` {role, box_id, user_id}: box_id null with a person fills a new slot of that
+     * role; a slot's box_id with a person changes who sits there; with user_id null the slot goes ("Remove from team",
+     * the person back in People not on the chart). Rights of a team change on the Team box. A person already in a box
+     * (a slot of any team, or any other box) is refused as the team form refuses them: take them out of it first.
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    private static function slot(string $co, string $box, array $body, ChartEditor $editor): array
+    {
+        $s = $body['slot'];
+        if (!is_array($s) || array_is_list($s) || array_diff(array_keys($s), ['role', 'box_id', 'user_id']) !== [] || !array_key_exists('user_id', $s)
+            || !in_array($s['role'] ?? null, [OrgChart::SLOT_LEADER, OrgChart::SLOT_MEMBER], true)) {
+            throw IdentityError::invalid(self::SLOT_SHAPE);
+        }
+        $slotBox = $s['box_id'] ?? null;
+        if ($slotBox !== null && (!is_string($slotBox) || preg_match(OrgChart::ID, $slotBox) !== 1)) throw IdentityError::invalid(self::SLOT_SHAPE);
+        if ($slotBox === null && $s['user_id'] === null) throw IdentityError::invalid(self::SLOT_SHAPE);
+
+        return self::change($co, $body, function (OrgChart $c) use ($co, $box, $s, $slotBox, $editor) {
+            if ($c->box($box) === null) throw new BoxMissing();
+            if (!$c->isTeamCard($box)) throw new ChartRefused(OrgChart::NOT_A_CARD);
+            try {
+                $editor->organize($c, $box);
+            } catch (IdentityError $e) {
+                throw $e->errorCode === 'forbidden' ? new IdentityError('forbidden', self::TEAM_RIGHTS) : $e;
+            }
+            if ($slotBox !== null && $c->box($slotBox) === null) throw new ChartRefused(OrgChart::NO_SLOT);
+            if ($s['user_id'] === null) return $c->setSlot($box, $s['role'], $slotBox, null);
+            [$id, $name] = self::eligible($co, $s['user_id']);
+            $at = $c->boxOf($id);
+            if ($at !== null && (string) $at['id'] !== $slotBox) throw new ChartRefused(self::placed($c, $at, $name));
+
+            return $c->setSlot($box, $s['role'], $slotBox, $id, $name);
+        });
+    }
+
+    /**
+     * Spec 435: why someone already in a box can't go into a slot (the team form's refusals): a slot of a team names the
+     * team; any other box its title.
+     */
+    private static function placed(OrgChart $c, array $at, string $name): string
+    {
+        $slot = $c->slotOf((string) $at['id']);
+        if ($slot === null) return $name . ' is in the box "' . $at['title'] . '". Take them out of it first.';
+        $team = $c->meta($slot['team'])['team']['name'] ?? '';
+
+        return $name . ' is ' . ($slot['role'] === OrgChart::SLOT_LEADER ? 'a Team Leader' : 'a member') . ' of the team "' . $team . '". Change that team first.';
     }
 
     /** Spec 419b: the level right below $parent's level in the company's list; null when there is none. */
@@ -309,7 +424,7 @@ final class OrgChartStore
     }
 
     /** The keys of a PATCH of a box; exactly one per call. */
-    public const PATCH_KEYS = ['title', 'parent_id', 'user_id', 'level', 'team'];
+    public const PATCH_KEYS = ['title', 'parent_id', 'user_id', 'level', 'team', 'slot'];
 
     /**
      * PATCH a box: exactly one of title (rename), parent_id (move under), user_id (fill; null empties it), and since
@@ -351,6 +466,7 @@ final class OrgChartStore
                 return $c->setBoxLevel($box, $body['level']);
             }),
             'team' => self::team($co, $box, $body, $editor),
+            'slot' => self::slot($co, $box, $body, $editor),
         };
     }
 
@@ -373,6 +489,10 @@ final class OrgChartStore
         $editor->box($c, $box);
         if ($parent === null) $editor->unlink($c, $box);
         else $editor->parent($c, $parent);
+        // Spec 435: nothing is dropped into a Team box or a slot (its people go in through the slots), and a slot stays.
+        if ($c->box($box) !== null && ($c->slotOf($box) !== null || ($parent !== null && $c->box($parent) !== null && ($c->isTeamCard($parent) || $c->slotOf($parent) !== null)))) {
+            $c->reparent($box, $parent);
+        }
         if ($parent !== null && $c->box($box) !== null && $c->box($parent) !== null && $c->leadOf($parent) !== null && self::onTeamLevel($c, $box)) {
             return self::coLeader($c, $box, $c->leadOf($parent), $editor);
         }
@@ -517,6 +637,8 @@ final class OrgChartStore
         return self::change($co, $body, function (OrgChart $c) use ($box, $body, $editor, $pages, $confirm) {
             $editor->organize($c, $box);
             if ($c->box($box) === null) throw new BoxMissing();
+            // Spec 435: "Remove team" on a Team box: the Team box goes with its slots (as "Remove the box").
+            if ($body['team'] === null && $c->isTeamCard($box)) return $c->remove($box, null, $pages);
             $team = OrgChart::team($body['team'], $pages);
             // Spec 417: a joined Team Leader box changes the team it joined (its first box holds the pages); joining a team
             // is the Manager's only when that team's first box is in their part of the chart too.

@@ -59,6 +59,12 @@ final class ChartEditor
         $box = $chart->boxOf($this->userId);
         if ($box === null) return null;
         $id = (string) $box['id'];
+        // Spec 435: a Team Leader in a Team box's slot edits under the Team box, as a Team Leader box with boxes under it
+        // edits under itself (members there). Never the slots: those are team changes (box()).
+        $slot = $chart->slotOf($id);
+        if ($slot !== null && $slot['role'] === OrgChart::SLOT_LEADER) {
+            return $chart->isManagerLevel($chart->roleLevel($this->role)) || TeamRoster::staffCount($chart, $slot['team']) > 0 ? $slot['team'] : null;
+        }
         if ($chart->isManagerLevel($chart->roleLevel($this->role)) || $chart->children($id) !== []) return $id;
 
         return null;
@@ -79,6 +85,14 @@ final class ChartEditor
     /** A 379 change of this box (rename, move, fill, empty, remove, a person moved out of or into it). */
     public function box(OrgChart $chart, string $box): void
     {
+        // Spec 435: who sits in a Team box's slot is a team change: the rights of a team change on the Team box (so an
+        // Admin, or the team's own Team Leader, sees the slots read-only).
+        $slot = $chart->box($box) === null ? null : $chart->slotOf($box);
+        if ($slot !== null) {
+            $this->organize($chart, $slot['team']);
+
+            return;
+        }
         if ($this->managesBoxes() || $chart->box($box) === null) return; // a missing box: the store's 404
         if (!$this->below($chart, $box)) throw new IdentityError('forbidden');
     }

@@ -310,7 +310,8 @@ class SiteIdentityController extends Controller
                 if ($current === null || !$editor->mayEdit($current)) throw new IdentityError('forbidden');
             }
             [$chart, $version] = $write($body, $actor, $editor);
-            if ($withOrg || array_key_exists('level', $body) || array_key_exists('team', $body)
+            // Spec 435: a Team box made, or a slot changed, answers with the org part too (its kind and slots).
+            if ($withOrg || array_key_exists('level', $body) || array_key_exists('team', $body) || array_key_exists('slot', $body) || array_key_exists('kind', $body)
                 || ($request->isMethod('POST') && ($body['user_id'] ?? null) !== null)
                 || ($request->isMethod('PATCH') && array_key_exists('parent_id', $body))) return self::withOrg($chart, $version, $actor);
 

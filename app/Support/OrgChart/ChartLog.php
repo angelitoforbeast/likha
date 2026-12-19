@@ -101,11 +101,25 @@ final class ChartLog
         // never "below" them); the above() part decides who sees it.
         $row = fn (string $action, string $id, ?string $before, ?string $after, ?int $user = null) => self::write(
             $co, self::KIND_CHART, $action, $title($id), $before, $after, $id, $user, array_slice($path($id), 1));
+        // Spec 435: a Team box's slot, one row per person in or out, named by the team: "Ana Cruz (Team Leader)".
+        $seat = function (OrgChart $c, string $id, ?int $user) use ($person): string {
+            $role = $c->slotOf($id)['role'] ?? null;
+
+            return ($user === null ? 'Vacant' : $person($user)) . ' (' . ($role === OrgChart::SLOT_LEADER ? 'Team Leader' : 'member') . ')';
+        };
+        $slotRow = function (string $action, OrgChart $c, string $id, ?string $before, ?string $after, ?int $user) use ($co, $path): void {
+            $team = $c->slotOf($id)['team'] ?? null;
+            self::write($co, self::KIND_CHART, $action, $team === null ? null : ($c->meta($team)['team']['name'] ?? null), $before, $after, $id, $user, array_slice($path($id), 1));
+        };
 
         foreach ($b->boxes() as $box) {
             $id = $box['id'];
             $old = $a->box($id);
             if ($old === null) {
+                if ($b->slotOf($id) !== null) {
+                    $slotRow('slot_filled', $b, $id, null, $seat($b, $id, $box['user_id']), $box['user_id']);
+                    continue;
+                }
                 $row('box_added', $id, null, $under($box['parent_id']));
                 if ($box['user_id'] !== null) $row('person_placed', $id, null, $person($box['user_id']), $box['user_id']);
                 continue;
@@ -115,13 +129,20 @@ final class ChartLog
                 $action = $old['parent_id'] === null ? 'line_drawn' : ($box['parent_id'] === null ? 'line_deleted' : 'box_moved');
                 $row($action, $id, $under($old['parent_id']), $under($box['parent_id']));
             }
-            if ($old['user_id'] !== $box['user_id']) {
+            if ($old['user_id'] !== $box['user_id'] && $b->slotOf($id) !== null) {
+                $action = $old['user_id'] === null ? 'slot_filled' : ($box['user_id'] === null ? 'slot_emptied' : 'slot_changed');
+                $slotRow($action, $b, $id, $old['user_id'] === null ? null : $seat($b, $id, $old['user_id']), $box['user_id'] === null ? null : $seat($b, $id, $box['user_id']), $box['user_id'] ?? $old['user_id']);
+            } elseif ($old['user_id'] !== $box['user_id']) {
                 $action = $old['user_id'] === null ? 'person_placed' : ($box['user_id'] === null ? 'person_removed' : 'person_changed');
                 $row($action, $id, $person($old['user_id']), $person($box['user_id']), $box['user_id'] ?? $old['user_id']);
             }
         }
         foreach ($a->boxes() as $box) {
             if ($b->box($box['id']) !== null) continue;
+            if ($a->slotOf($box['id']) !== null) {
+                $slotRow('slot_emptied', $a, $box['id'], $seat($a, $box['id'], $box['user_id']), null, $box['user_id']);
+                continue;
+            }
             // Spec 419b: a box removed with a person in it: the person is out (back in "People not on the chart"), then the box.
             if ($box['user_id'] !== null) $row('person_removed', $box['id'], $person($box['user_id']), null, $box['user_id']);
             $row('box_removed', $box['id'], $under($box['parent_id']) . ($box['user_id'] === null ? '' : ', ' . $person($box['user_id'])), null);
@@ -222,6 +243,9 @@ final class ChartLog
         'sees_all_changed' => 'Sees all pages changed', 'role_changed' => 'Role changed',
         // Spec 419b: "Tidy up" (a box dragged to a place of its own is never logged).
         'layout_reset' => 'Tidied up the layout',
+        // Spec 435: a Team box's slots, and the one-time conversion of an old-style team.
+        'slot_filled' => 'Added to a team', 'slot_changed' => 'Changed in a team', 'slot_emptied' => 'Removed from a team',
+        'team_box_made' => 'Turned into a Team box',
     ];
 
     /** A row's words: LABELS; spec 419b amendment 1: a box that joined a team, "Joined <Team> as co-leader". */

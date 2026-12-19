@@ -195,7 +195,8 @@ final class RoleAssigner
         if ($this->branchBox === null || $this->chart === null) return false;
         $box = $this->chart->boxOf($userId);
 
-        return $box !== null && in_array($this->branchBox, $this->chart->above((string) $box['id']), true);
+        // Spec 435: the Team Leaders in a Team box's slots stand at the Team box itself, so not in its branch.
+        return $box !== null && $this->chart->placeOf((string) $box['id']) !== $this->branchBox && in_array($this->branchBox, $this->chart->above((string) $box['id']), true);
     }
 
     /**
@@ -208,7 +209,7 @@ final class RoleAssigner
         if ($this->branchBox === null || $this->chart === null) return [];
         $out = [];
         foreach ($this->chart->below($this->branchBox) as $box) {
-            if ($box['user_id'] !== null) $out[] = (int) $box['user_id'];
+            if ($box['user_id'] !== null && $this->chart->placeOf((string) $box['id']) !== $this->branchBox) $out[] = (int) $box['user_id'];
         }
 
         return array_values(array_unique($out));

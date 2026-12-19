@@ -69,7 +69,8 @@ final class TeamRoster
      */
     public static function staffCount(OrgChart $c, string $lead): int
     {
-        $leaders = array_flip($c->leadersOf($lead));
+        // Spec 435: a Team box's leader slots are its leaders; its member slots and any box under it its staff.
+        $leaders = array_flip([...$c->leadersOf($lead), ...($c->isTeamCard($lead) ? $c->slots($lead)['leaders'] : [])]);
         $n = 0;
         foreach (self::boxesOf($c, $lead) as $id) {
             if (!isset($leaders[$id])) $n++;
@@ -108,6 +109,8 @@ final class TeamRoster
     public static function save(OrgChart $c, ChartEditor $editor, string $box, bool $under, array $team, array $oics, array $staff, array $names, array $pages, \Closure $pagesHeld): OrgChart
     {
         $lead = $c->leadOf($box);
+        // Spec 435: a Team box's people are picked in its slots, not in this form.
+        if (($lead !== null && $c->isTeamCard($lead)) || $c->slotOf($box) !== null) throw new ChartRefused(OrgChart::IN_SLOTS);
         if ($lead !== null) {
             $editor->organize($c, $lead);
         } elseif ($under) {
@@ -224,6 +227,9 @@ final class TeamRoster
     {
         $lead = $c->leadOf($box) ?? throw new ChartRefused(self::NO_TEAM);
         $editor->organize($c, $lead);
+        // Spec 435: "Remove team" on a Team box: the Team box goes with its slots (their people back in no box); a box
+        // under it moves up to its boss, as "Remove the box" moves it.
+        if ($c->isTeamCard($lead)) return $c->remove($lead, null, $pages);
         $boxes = self::boxesOf($c, $lead);
         foreach ($c->leadersOf($lead) as $leader) $editor->organize($c, $leader);
         foreach ($boxes as $id) {
