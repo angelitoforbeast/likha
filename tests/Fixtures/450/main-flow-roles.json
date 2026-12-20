@@ -1,0 +1,195 @@
+{
+    "note":  "Read-only copy of the role nodes of the default main flow (flows 1 and 1000000001 are the same here), exported 2026-12-20 for spec 450. Sheet and sequence nodes left out.",
+    "nodes":  [
+                  {
+                      "id":  "n10",
+                      "type":  "send",
+                      "config":  {
+                                     "items":  [
+                                                   {
+                                                       "type":  "text",
+                                                       "value":  "{{Fill-Up Form}}"
+                                                   }
+                                               ],
+                                     "wait":  true,
+                                     "save_to":  "last input"
+                                 }
+                  },
+                  {
+                      "id":  "n20",
+                      "type":  "condition",
+                      "config":  {
+                                     "rows":  [
+                                                  {
+                                                      "variable":  "last_input",
+                                                      "rule":  "contains_any",
+                                                      "value":  "639\n+639\n09O\nO9O\nO90\nO91\nO92\nO93\nO94\nO95\nO96\nO97\nO98\nO99\n901\n902\n903\n904\n905\n906\n907\n908\n909\n910\n911\n912\n913\n914\n915\n916\n917\n918\n919\n920\n921\n922\n923\n924\n925\n926\n927\n928\n929\n930\n931\n932\n933\n934\n935\n936\n937\n938\n939\n940\n941\n942\n943\n944\n945\n946\n947\n948\n949\n950\n951\n952\n953\n954\n955\n956\n957\n958\n959\n960\n961\n962\n963\n964\n965\n966\n967\n968\n969\n970\n971\n972\n973\n974\n975\n976\n977\n978\n979\n980\n981\n982\n983\n984\n985\n986\n987\n988\n989\n990\n991\n992\n993\n994\n995\n996\n997\n998\n999\n1234"
+                                                  },
+                                                  {
+                                                      "variable":  "last_input",
+                                                      "rule":  "contains",
+                                                      "value":  "exitloop"
+                                                  }
+                                              ]
+                                 }
+                  },
+                  {
+                      "id":  "n25",
+                      "type":  "ai",
+                      "config":  {
+                                     "model":  "gpt-4o-mini",
+                                     "system":  "{{Prompt 1}}",
+                                     "user":  "{{last_input}}",
+                                     "history":  100,
+                                     "max_tokens":  250,
+                                     "save_to":  "gpt input",
+                                     "send":  false
+                                 }
+                  },
+                  {
+                      "id":  "n40",
+                      "type":  "ai",
+                      "config":  {
+                                     "model":  "gpt-4o-mini",
+                                     "system":  "{{Prompt 2}}",
+                                     "user":  "{{last_input}}",
+                                     "history":  100,
+                                     "max_tokens":  250,
+                                     "save_to":  "gpt input",
+                                     "send":  false
+                                 }
+                  },
+                  {
+                      "id":  "n41",
+                      "type":  "condition",
+                      "config":  {
+                                     "rows":  [
+                                                  {
+                                                      "variable":  "GPT INPUT",
+                                                      "rule":  "contains_any",
+                                                      "value":  "Your order is all set\nOrder Confirmed"
+                                                  },
+                                                  {
+                                                      "variable":  "last_input",
+                                                      "rule":  "contains",
+                                                      "value":  "exitloop"
+                                                  },
+                                                  {
+                                                      "variable":  "last_input",
+                                                      "rule":  "contains",
+                                                      "value":  "getcxd"
+                                                  }
+                                              ]
+                                 }
+                  },
+                  {
+                      "id":  "n45",
+                      "type":  "send",
+                      "config":  {
+                                     "items":  [
+                                                   {
+                                                       "type":  "text",
+                                                       "value":  "{{Loop 3 Form}}"
+                                                   }
+                                               ],
+                                     "wait":  false,
+                                     "save_to":  ""
+                                 }
+                  },
+                  {
+                      "id":  "n60",
+                      "type":  "ai",
+                      "config":  {
+                                     "model":  "gpt-4o-mini",
+                                     "system":  "{{Prompt 3}}",
+                                     "user":  "{{last_input}}",
+                                     "history":  100,
+                                     "max_tokens":  250,
+                                     "save_to":  "gpt input",
+                                     "send":  false
+                                 }
+                  },
+                  {
+                      "id":  "n100",
+                      "type":  "send",
+                      "config":  {
+                                     "items":  [
+                                                   {
+                                                       "type":  "text",
+                                                       "value":  "{{GPT INPUT}}\n\n{{Fill-Up Form}}"
+                                                   }
+                                               ],
+                                     "wait":  true,
+                                     "save_to":  "last input"
+                                 }
+                  },
+                  {
+                      "id":  "n101",
+                      "type":  "send",
+                      "config":  {
+                                     "items":  [
+                                                   {
+                                                       "type":  "text",
+                                                       "value":  "{{GPT INPUT}}"
+                                                   }
+                                               ],
+                                     "wait":  true,
+                                     "save_to":  "user input",
+                                     "skip_after":  {
+                                                        "amount":  10,
+                                                        "unit":  "minutes"
+                                                    }
+                                 }
+                  },
+                  {
+                      "id":  "n104",
+                      "type":  "condition",
+                      "config":  {
+                                     "rows":  [
+                                                  {
+                                                      "variable":  "last_input",
+                                                      "rule":  "contains",
+                                                      "value":  "exitloop"
+                                                  }
+                                              ]
+                                 }
+                  }
+              ],
+    "edges":  [
+                  {
+                      "from":  "n20",
+                      "port":  "no",
+                      "to":  "n25"
+                  },
+                  {
+                      "from":  "n40",
+                      "port":  "success",
+                      "to":  "n41"
+                  },
+                  {
+                      "from":  "n25",
+                      "port":  "success",
+                      "to":  "n100"
+                  },
+                  {
+                      "from":  "n25",
+                      "port":  "failed",
+                      "to":  "n100"
+                  },
+                  {
+                      "from":  "n40",
+                      "port":  "failed",
+                      "to":  "n41"
+                  },
+                  {
+                      "from":  "n41",
+                      "port":  "no",
+                      "to":  "n101"
+                  },
+                  {
+                      "from":  "n104",
+                      "port":  "no",
+                      "to":  "n60"
+                  }
+              ]
+}
