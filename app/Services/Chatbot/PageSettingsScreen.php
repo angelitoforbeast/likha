@@ -414,9 +414,11 @@ class PageSettingsScreen
         $item = trim($item);
         $parts = array_values(array_filter(array_map('trim', explode('/', $price)), fn ($p) => $p !== ''));
         $first = $parts[0] ?? '';
-        if (preg_match('/^(.*?)\s*[-–:=]\s*(?:₱|php|p)?\s*([\d][\d,.]*)$/iu', $first, $m) && trim($m[1]) !== '') $first = trim($m[1]) . ' ₱' . $m[2];
-        // Spec 450: Generate writes the amount first ("₱499 - 1 box").
-        elseif (preg_match('/^(?:₱|php|p)?\s*([\d][\d,.]*)\s*[-–:=]\s*(.*\S)$/iu', $first, $m)) $first = trim($m[2]) . ' ₱' . $m[1];
+        // Spec 450: Generate writes the amount first ("₱499 - 1 box"): a part that starts with the peso sign is read so,
+        // whatever its label ends with.
+        if (preg_match('/^(?:₱|php)\s*([\d][\d,.]*)\s*[-–:=]\s*(.*\S)$/iu', $first, $m)) $first = trim($m[2]) . ' ₱' . $m[1];
+        elseif (preg_match('/^(.*?)\s*[-–:=]\s*(?:₱|php|p)?\s*([\d][\d,.]*)$/iu', $first, $m) && trim($m[1]) !== '') $first = trim($m[1]) . ' ₱' . $m[2];
+        elseif (preg_match('/^(?:p)?\s*([\d][\d,.]*)\s*[-–:=]\s*(.*\S)$/iu', $first, $m)) $first = trim($m[2]) . ' ₱' . $m[1];
 
         return ['name' => $name !== '' ? self::shortText($name, 40) : ($item === '' ? null : self::shortText(mb_convert_case(mb_strtolower($item), MB_CASE_TITLE), 40)),
             'price' => $first === '' ? null : self::shortText($first, 30), 'options' => count($parts)];

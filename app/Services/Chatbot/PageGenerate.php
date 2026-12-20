@@ -191,19 +191,19 @@ class PageGenerate
         $labels = array_column($this->screen->typedFields($plan['type']), 'label', 'key');
         // Spec 450: the values Generate wrote before (page_settings.source); every other value there is the person's own.
         $generated = $this->screen->generatedKeys($page);
-        $row = function (string $key, string $kind, string $new, ?string $error = null, bool $typed = false) use (&$fields, $was, $labels, $generated) {
+        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $generated) {
             $old = (string) ($was[$key] ?? '');
             // Spec 450 (amendment 421b-2 for every field): a value written by hand comes unticked, so replacing it takes
             // the person's own tick before Use and Save; an empty value or one Generate wrote comes ticked. The product
-            // typed in the form is the person's own typing.
-            $hand = !$typed && trim($old) !== '' && !isset($generated[$key]);
+            // fields too: the form starts from the saved values (and bulk Generate fills it unseen).
+            $hand = trim($old) !== '' && !isset($generated[$key]);
             $fields[] = ['key' => $key, 'label' => $labels[$key] ?? $key, 'group' => PageSettingsScreen::group($key), 'kind' => $kind,
                 'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !$hand, 'hand' => $hand];
         };
 
         // The product itself: the form's values, as typed.
         foreach ($this->inputs($form, $plan['type']) as $key => $value) {
-            if (isset($labels[$key]) && ($only === null || in_array($key, $only, true))) $row($key, 'text', $value, null, true);
+            if (isset($labels[$key]) && ($only === null || in_array($key, $only, true))) $row($key, 'text', $value);
         }
 
         $cost = ['provider' => null, 'model' => null, 'tokens_in' => null, 'tokens_out' => null, 'usd' => null, 'php' => null];
@@ -231,7 +231,9 @@ class PageGenerate
                 continue;
             }
             if ($call['kind'] === 'prompts') {
-                $knowledge = is_scalar($ai['answer']['knowledge'] ?? null) ? (string) $ai['answer']['knowledge'] : '';
+                $knowledge = is_scalar($ai['answer']['knowledge'] ?? null) ? trim((string) $ai['answer']['knowledge']) : '';
+                // An answer without a guide is said, not built into prompts that only look complete.
+                if ($knowledge === '') foreach ($call['texts'] as $k) $failed[$k] = 'The AI wrote no product guide for the prompts. Regenerate them.';
                 continue;
             }
             $texts += is_array($ai['answer']['texts'] ?? null) ? $ai['answer']['texts'] : [];

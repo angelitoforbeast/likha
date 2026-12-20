@@ -83,6 +83,19 @@
                                  }
                   },
                   {
+                      "id":  "n42",
+                      "type":  "ai",
+                      "config":  {
+                                     "model":  "gpt-4o-mini",
+                                     "system":  "Analyze and Extract the correct shipping address, amount and price. and Provide correct province if not included from above. \n\nOutput should be only in the format below. \n---\nName:\nPhone Number:\nHouse Number:\nPurok/Sitio:\nAddress:\nBrgy:\nCity:\nProvince:\nLandmark:\nPrice:\nQuantity:\n---\nDO NOT EXPLAIN ANYTHING",
+                                     "user":  "Ano shipping details ko?\nIlan order at magkano ang order ko?",
+                                     "history":  100,
+                                     "max_tokens":  250,
+                                     "save_to":  "cxd",
+                                     "send":  false
+                                 }
+                  },
+                  {
                       "id":  "n45",
                       "type":  "send",
                       "config":  {
@@ -167,6 +180,11 @@
                       "to":  "n41"
                   },
                   {
+                      "from":  "n41",
+                      "port":  "row_1",
+                      "to":  "n42"
+                  },
+                  {
                       "from":  "n25",
                       "port":  "success",
                       "to":  "n100"
@@ -185,6 +203,16 @@
                       "from":  "n41",
                       "port":  "no",
                       "to":  "n101"
+                  },
+                  {
+                      "from":  "n101",
+                      "port":  "skipped",
+                      "to":  "n42"
+                  },
+                  {
+                      "from":  "n41",
+                      "port":  "row_3",
+                      "to":  "n42"
                   },
                   {
                       "from":  "n104",

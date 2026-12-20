@@ -120,8 +120,10 @@ class PageGenerate421Test extends ChatblastTestCase
             $this->assertSame('text', $f[$k]['kind']);
         }
         // Spec 450: the prompts and the Loop 3 Form are built for the main flow's roles (PageGenerate450Test).
-        foreach (['loop_3_form', 'prompt_1', 'prompt_3'] as $k) {
-            $this->assertNotSame('', $f[$k]['new'], $k);
+        $this->assertStringStartsWith('Order Confirmed po!', $f['loop_3_form']['new']);
+        foreach (['prompt_1', 'prompt_3'] as $k) {
+            // This fake writes no product guide, so the prompts say so.
+            $this->assertSame('The AI wrote no product guide for the prompts. Regenerate them.', $f[$k]['error'], $k);
             $this->assertSame('text', $f[$k]['kind']);
         }
         $this->assertArrayNotHasKey('seq_4', $f);

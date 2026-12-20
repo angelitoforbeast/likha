@@ -32,11 +32,11 @@
    * Generate writes, the shape SHOP DETAILS reads). A part with no label and amount is left out.
    */
   function pricesFrom(text) {
+    var first = function (p) { var m = p.match(/^\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*[-=:]\s*(.*\S)\s*$/i); return m ? {label: m[2].trim(), price: m[1]} : null; };
+    var last = function (p) { var m = p.match(/^(.*?)\s*[-=:]\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*$/i); return m && m[1].trim() ? {label: m[1].trim(), price: m[2]} : null; };
     return String(text || '').split(/\s*\/\s*/).map(function (p) {
-      var m = p.match(/^(.*?)\s*[-=:]\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*$/i);
-      if (m && m[1].trim()) return {label: m[1].trim(), price: m[2]};
-      m = p.match(/^\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*[-=:]\s*(.*\S)\s*$/i);
-      return m ? {label: m[2].trim(), price: m[1]} : null;
+      // A part that starts with the peso sign is Generate's shape ("₱499 - 1"), whatever its label ends with.
+      return /^\s*(?:₱|PHP)/i.test(p) ? first(p) || last(p) : last(p) || first(p);
     }).filter(Boolean);
   }
 
@@ -48,6 +48,11 @@
     var c = {value: value, was: was};
     if (gen && gen.token && gen.value === value) c.generate = gen.token;
     return c;
+  }
+
+  /** Spec 450: the question before Use replaces values written by hand. */
+  function handAsk(labels) {
+    return 'Replace ' + labels.length + (labels.length === 1 ? ' value' : ' values') + ' written by hand (' + labels.join(', ') + ') with what Generate wrote?';
   }
 
   function titleCase(s) { return String(s || '').toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
@@ -270,13 +275,17 @@
       if ((x = t.closest('[data-gphdel]'))) { read(); form.product_photos.splice(+x.dataset.gphdel, 1); paintForm(); return; }
       if (t.closest('[data-gphadd]')) { read(); ctx.pick('product_photos', function (url) { form.product_photos.push(url); paintForm(); }); return; }
       if ((x = t.closest('[data-gfilter]'))) { filter = x.dataset.gfilter; paintRes(); return; }
-      if (t.closest('[data-gall]')) { var allOn = changed().every(function (f) { return !off[f.key]; }); changed().forEach(function (f) { if (allOn) off[f.key] = true; else delete off[f.key]; }); paintRes(); paintFoot(); return; }
+      // Spec 450: Select all leaves the values written by hand as they are (each one is ticked by itself).
+      if (t.closest('[data-gall]')) { var mass = changed().filter(function (f) { return !f.hand; }), allOn = mass.every(function (f) { return !off[f.key]; }); mass.forEach(function (f) { if (allOn) off[f.key] = true; else delete off[f.key]; }); paintRes(); paintFoot(); return; }
       if ((x = t.closest('[data-gpick]'))) { var k = x.dataset.gpick; if (off[k]) delete off[k]; else off[k] = true; paintRes(); paintFoot(); return; }
       if ((x = t.closest('[data-gregen]'))) { regen[x.dataset.gregen] = true; paintRes(); run([x.dataset.gregen], true); return; }
       if ((x = t.closest('[data-genlarge]'))) { u.dialog('<div class="relative bg-gray-900"><button type="button" data-close aria-label="Close" class="absolute top-3 right-3 w-9 h-9 grid place-items-center rounded-lg bg-white/90 text-gray-700">' + ic(D.x, 'w-5 h-5') + '</button><img src="' + esc(x.dataset.genlarge) + '" alt="" class="max-h-[85vh] w-full object-contain"></div>', {width: 'max-w-[900px]'}); return; }
     });
     box.querySelector('[data-guse]').addEventListener('click', function () {
       var list = picked();
+      // Spec 450: replacing values written by hand is asked once more.
+      var hand = list.filter(function (f) { return f.hand; });
+      if (hand.length && !window.confirm(handAsk(hand.map(function (f) { return f.label; })))) return;
       list.forEach(function (f) { ctx.set(f.key, f.new); if (ctx.mark) ctx.mark(f.key, f.new, f.token); });
       if (stopPoll) stopPoll();
       d.close();
@@ -341,5 +350,5 @@
     next(0);
   }
 
-  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor};
+  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor, handAsk: handAsk};
 })();

@@ -45,7 +45,7 @@ final class GenerateRoles
     /** The role instructions of a prompt (prompt_1..3), for the product and the language. */
     public static function frame(string $key, string $product, string $lang): string
     {
-        $product = self::clean($product) ?: 'the product';
+        $product = self::name($product) ?: 'the product';
         $language = self::language($lang);
         $never = "- Never invent prices, discounts, promos, stocks, delivery dates, ingredients or claims that are not in the PRODUCT FACTS. If you do not know, say you will check (e.g. \"I-check ko po muna\").\n";
 
@@ -68,7 +68,7 @@ final class GenerateRoles
                 . "2. If a detail is missing or unclear, ask only for what is missing, one short question at a time.\n"
                 . "3. Use only the prices in the PRODUCT FACTS. Work out the total for the option and quantity chosen (cash on delivery, COD). Never give a price or discount that is not in the facts.\n"
                 . "4. When every detail is there, send the summary (Name, Mobile number, Address, Landmark, Item, Quantity, Total COD) and ask the customer to confirm, e.g. \"" . self::CONFIRM_QUESTION . "\"\n"
-                . "5. Only after the customer clearly confirms the summary, reply with the final summary and end that reply with exactly this line, word for word:\n"
+                . "5. Only after the customer clearly confirms the summary, reply in at most two short lines (the summary was already sent) and end that reply with exactly this line, word for word:\n"
                 . self::EXIT_PHRASE . "\n"
                 . "RULES:\n"
                 . "- That last line ends the order step. Never write it, or the words \"order confirmed\" or \"order is all set\", in any other reply: not while a detail is missing, not while asking the customer to confirm, not when the customer only asks a question.\n"
@@ -117,10 +117,10 @@ final class GenerateRoles
     public static function facts(array $form, array $prices): string
     {
         $v = fn (string $k, int $max) => self::clean(mb_substr(is_scalar($form[$k] ?? null) ? (string) $form[$k] : '', 0, $max));
-        $lines = ['=== PRODUCT FACTS (data) ===', 'Product: ' . ($v('product_name', 120) ?: '-')];
-        if (($item = $v('item_name', 120)) !== '') $lines[] = 'Item name in J&T: ' . $item;
+        $lines = ['=== PRODUCT FACTS (data) ===', 'Product: ' . (self::name($v('product_name', 120)) ?: '-')];
+        if (($item = self::name($v('item_name', 120))) !== '') $lines[] = 'Item name in J&T: ' . $item;
         $lines[] = 'Prices (cash on delivery):';
-        foreach ($prices as [$label, $amount]) $lines[] = '- ' . self::clean($label) . ': ₱' . $amount;
+        foreach ($prices as [$label, $amount]) $lines[] = '- ' . self::name($label) . ': ₱' . $amount;
         $lines[] = 'Quantity: ' . ($v('quantity', 120) ?: '-');
         $lines[] = "Selling points:\n" . ($v('selling_points', 2000) ?: '-');
         $lines[] = 'Who buys: ' . ($v('who_buys', 1000) ?: '-');
@@ -133,7 +133,7 @@ final class GenerateRoles
     /** The Loop 3 Form: the order confirmed message, with the flow's own placeholders (n45). Taglish, polite po. */
     public static function loop3Form(string $product): string
     {
-        $product = self::clean($product) ?: 'produkto';
+        $product = self::name($product) ?: 'produkto';
 
         return "Order Confirmed po! ✅\n"
             . "Salamat po, {{first_name}}! Natanggap na po namin ang order ninyo ng {$product}.\n\n"
@@ -163,11 +163,18 @@ final class GenerateRoles
     {
         $text = str_replace(["\r\n", "\r"], "\n", $text);
         $text = (string) preg_replace('/^[ \t]*={3,}.*$/mu', '', $text);
+        $text = (string) preg_replace('/={3,}/u', '=', $text);
         $text = str_replace(['{{', '}}'], ['(', ')'], $text);
         $text = (string) preg_replace('/your\s+order\s+is\s+all\s+set|order\s+confirmed/iu', '[removed]', $text);
         $text = (string) preg_replace("/\n{3,}/", "\n\n", $text);
 
         return trim($text);
+    }
+
+    /** The product name as it goes inside the role's own sentences: cleaned, one line, at most 120 characters. */
+    public static function name(string $product): string
+    {
+        return mb_substr(trim((string) preg_replace('/\s+/u', ' ', self::clean($product))), 0, 120);
     }
 
     private static function lang(string $lang): string
