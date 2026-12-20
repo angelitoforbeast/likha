@@ -293,7 +293,8 @@ class ChatbotController extends Controller
                 else {
                     $cells[$s->key] = $s->plainValue();
                     if ($s->is_secret) $secret[$s->key] = true;
-                    if ($s->key !== 'flow' && (string) $s->source !== '') $forbeastBy[$s->key] = (string) $s->source;
+                    // Spec 450: a value saved from Generate is no Forbeast write.
+                    if ($s->key !== 'flow' && (string) $s->source !== '' && (string) $s->source !== \App\Services\Chatbot\PageGenerate::SOURCE) $forbeastBy[$s->key] = (string) $s->source;
                     else unset($forbeastBy[$s->key]);
                 }
             }

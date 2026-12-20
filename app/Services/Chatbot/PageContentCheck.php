@@ -232,7 +232,7 @@ TXT;
     /** Ang {{Botfield}} ng page ay pinupunan (isang antas, gaya ng Preview); ang iba (customer field) ay iniiwan. */
     public static function fill(string $text, array $vars): string
     {
-        return (string) preg_replace_callback(ChatbotVars::PATTERN, fn ($m) => $vars[ChatbotVars::norm($m[1])] ?? $m[0], $text);
+        return (string) preg_replace_callback(ChatbotVars::PATTERN, fn ($m) => ChatbotVars::lookup($vars, $m[1]) ?? $m[0], $text);
     }
 
     /** Ang naitalang sagot, o (kapag $ask) ang bagong tanong na naitala; null kapag wala o pumalya. */

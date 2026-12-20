@@ -14,7 +14,7 @@
   var TABS = [['overview', 'Overview'], ['product', 'Product'], ['messages', 'Messages'], ['followups', 'Follow-ups'], ['after_order', 'After order'], ['comments', 'Comments'], ['ai', 'AI']];
   var SEQ = {followups: {img: 'seq_img_', txt: 'seq_', max: 20, word: 'Follow-up'}, after_order: {img: 'after_order_img_', txt: 'after_order_', max: 4, word: 'After order'}};
 
-  var st = {data: null, saved: {}, draft: {}, flow: null, active: null, via: null, ptype: null, tab: (location.hash || '#messages').slice(1), error: '', saving: false, dragFrom: null};
+  var st = {data: null, saved: {}, draft: {}, gen: {}, flow: null, active: null, via: null, ptype: null, tab: (location.hash || '#messages').slice(1), error: '', saving: false, dragFrom: null};
   if (!TABS.some(function (t) { return t[0] === st.tab; })) st.tab = 'messages';
 
   // Spec 424: the page's type (Orders or Appointments, as saved) decides which fields the editor shows.
@@ -54,7 +54,16 @@
     st.saved = {};
     data.fields.forEach(function (f) { st.saved[f.key] = f.value || ''; });
     st.draft = {}; st.flow = null; st.active = null; st.via = null; st.ptype = null;
+    // Spec 450: the values put in from a Generate result (key => {value, token}), for Save to mark them.
+    st.gen = {};
   }
+  // Spec 450: the value is Generate's: saved from a result (the site says so) or put in from one and not edited since.
+  var fromGenerate = function (key, f) {
+    var g = st.gen && st.gen[key];
+    if (Object.prototype.hasOwnProperty.call(st.draft, key)) return !!(g && g.value === st.draft[key]);
+    return !!(f && f.generated);
+  };
+  var genTag = function (key, f) { return fromGenerate(key, f) ? '<span class="rounded-md bg-violet-50 px-1.5 py-px text-[11px] font-semibold text-violet-700">From Generate</span>' : ''; };
 
   // ---- Render ----
   function render() {
@@ -188,7 +197,7 @@
     if (!f) return '';
     var v = val(key), e = edited(key);
     return '<div class="rounded-2xl border ' + (e ? 'border-amber-300 ring-4 ring-amber-100/60' : 'border-gray-200') + ' bg-white shadow-sm shadow-gray-900/[.03] p-4 lg:p-5">'
-      + '<div class="flex items-start gap-2"><div class="min-w-0"><div class="flex items-center gap-2"><h3 class="text-[15px] font-semibold text-gray-900">' + esc(f.label) + '</h3>' + (e ? '<span class="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span>' : '') + '</div>'
+      + '<div class="flex items-start gap-2"><div class="min-w-0"><div class="flex items-center gap-2"><h3 class="text-[15px] font-semibold text-gray-900">' + esc(f.label) + '</h3>' + (e ? '<span class="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span>' : '') + genTag(key, f) + '</div>'
       + (f.hint ? '<p class="mt-0.5 text-[12.5px] text-gray-500">' + esc(f.hint) + '</p>' : '') + '</div>'
       + '<div class="ml-auto flex items-center gap-0.5 -mr-1 -mt-0.5">' + tool('data-field-history="' + key + '"', D.hist, 'History') + regen(key) + '</div></div>'
       + '<textarea data-key="' + key + '" data-fit="3" rows="3" ' + (f.editable ? '' : 'readonly') + ' aria-label="' + esc(f.label) + '" class="mt-3 w-full rounded-xl border px-3.5 py-3 text-[14px] leading-[1.6] text-gray-800 resize-none overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500/30 ' + (e ? 'bg-white border-amber-300' : 'border-gray-200 bg-gray-50/50') + '">' + esc(v) + '</textarea>'
@@ -202,7 +211,7 @@
     if (!f) return '';
     var e = edited(key);
     return '<div class="' + (e ? 'relative -mx-3 px-3 py-2 rounded-lg bg-amber-50/60 ring-1 ring-amber-200' : '') + '">'
-      + '<div class="flex items-center gap-2 mb-1.5"><label for="f-' + key + '" class="text-[13px] font-medium text-gray-700">' + esc(f.label) + '</label>' + (e ? '<span class="rounded bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span> <button type="button" data-undo="' + key + '" class="text-xs text-amber-800 underline">Undo</button>' : '')
+      + '<div class="flex items-center gap-2 mb-1.5"><label for="f-' + key + '" class="text-[13px] font-medium text-gray-700">' + esc(f.label) + '</label>' + (e ? '<span class="rounded bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">Edited</span> <button type="button" data-undo="' + key + '" class="text-xs text-amber-800 underline">Undo</button>' : '') + genTag(key, f)
       + '<button type="button" data-field-history="' + key + '" class="ml-auto text-xs text-gray-400 hover:text-gray-700 flex items-center gap-1">' + ic(D.hist, 'w-3.5 h-3.5') + 'History</button></div>'
       + (inner || input(key)) + lockedNote(f) + (f.hint && !(opts && opts.noHint) ? '<p class="mt-1.5 text-xs text-gray-500">' + esc(f.hint) + '</p>' : '') + '</div>';
   }
@@ -685,17 +694,22 @@
   }
 
   // ---- Save ----
+  // Spec 450: a change with the Generate token while the draft still holds what Generate put in.
+  function change(k) {
+    var was = st.saved[k] || '';
+    return window.CbGenerate && window.CbGenerate.changeFor ? window.CbGenerate.changeFor(st.draft[k], was, st.gen[k]) : {value: st.draft[k], was: was};
+  }
   function save(force) {
     if (st.saving || !dirtyCount()) return;
     var pg = st.data.page, changes = {};
     changedKeys().forEach(function (k) {
       var f = F(k);
       if (f && [...st.draft[k]].length > f.max && f.max < 50000) return;
-      changes[k] = {value: st.draft[k], was: st.saved[k] || ''};
+      changes[k] = change(k);
     });
     var over = changedKeys().filter(function (k) { var f = F(k); return f && [...st.draft[k]].length > f.max; });
     if (over.length && !window.confirm(over.map(function (k) { return F(k).label; }).join(', ') + ': longer than Messenger sends in one message. Save anyway?')) return;
-    over.forEach(function (k) { changes[k] = {value: st.draft[k], was: st.saved[k] || ''}; });
+    over.forEach(function (k) { changes[k] = change(k); });
     var flowChanged = st.flow !== null && st.flow !== (pg.flow || ''), activeChanged = st.active !== null && st.active !== pg.active, viaChanged = st.via !== null && st.via !== pg.provider;
     var typeChanged = st.ptype !== null && st.ptype !== ptype();
     var wantActive = st.active, wantVia = st.via;
@@ -869,7 +883,7 @@
   on(window, 'hashchange', function () { var t = location.hash.slice(1); if (TABS.some(function (x) { return x[0] === t; }) && t !== st.tab) { st.tab = t; render(); } });
 
   // Generate (chatbot-page-generate.js) works on this editor's draft through ctx.
-  var ctx = {st: st, set: function (k, v) { set(k, v); }, render: function () { render(); }, api: api, F: F, val: function (k) { return val(k); }, pick: function (k, done) { pickPicture(k, done); }};
+  var ctx = {st: st, set: function (k, v) { set(k, v); }, mark: function (k, v, token) { if (token) st.gen[k] = {value: v, token: token}; else delete st.gen[k]; }, render: function () { render(); }, api: api, F: F, val: function (k) { return val(k); }, pick: function (k, done) { pickPicture(k, done); }};
   function generate(opts) {
     if (!window.CbGenerate || !st.data) { U.toast('Generate is not available here.', 'error'); return; }
     window.CbGenerate.open(ctx, opts);

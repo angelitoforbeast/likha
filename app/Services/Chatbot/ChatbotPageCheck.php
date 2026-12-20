@@ -322,7 +322,7 @@ class ChatbotPageCheck
             if (!preg_match_all(ChatbotVars::PATTERN, $values[$c['key']] ?? '', $m)) continue;
             foreach ($m[1] as $raw) {
                 $n = ChatbotVars::norm($raw);
-                if (isset($known[$n]) || isset($seen[$n])) continue;
+                if (isset($known[$n]) || isset($known[ChatbotVars::alias($n)]) || isset($seen[$n])) continue;
                 $seen[$n] = true;
                 $reasons[] = $c['label'] . ' uses {{' . trim($raw) . '}} (unknown)';
             }
@@ -350,13 +350,15 @@ class ChatbotPageCheck
     {
         $byName = self::byName($columns);
         $used = [];
+        // Spec 450: a name is found as the run finds it (ChatbotVars::lookup): itself, else with "-" read as a space.
+        $find = fn (string $n) => $byName[$n] ?? $byName[ChatbotVars::alias($n)] ?? null;
         foreach (self::graphs($flow) as $graph) {
-            foreach (self::names($graph) as $n) if (isset($byName[$n])) $used[$byName[$n]] = true;
+            foreach (self::names($graph) as $n) if (($k = $find($n)) !== null) $used[$k] = true;
         }
         for ($todo = array_keys($used); $todo; ) {
             $key = array_shift($todo);
             foreach (self::names($values[$key] ?? '') as $n) {
-                if (isset($byName[$n]) && !isset($used[$byName[$n]])) { $used[$byName[$n]] = true; $todo[] = $byName[$n]; }
+                if (($k = $find($n)) !== null && !isset($used[$k])) { $used[$k] = true; $todo[] = $k; }
             }
         }
         unset($used['flow']);

@@ -21,7 +21,27 @@ class ChatbotVars
      */
     public static function interpolate(string $template, array $vars): string
     {
-        return (string) preg_replace_callback(self::PATTERN, fn ($m) => (string) ($vars[self::norm($m[1])] ?? ''), $template);
+        return (string) preg_replace_callback(self::PATTERN, fn ($m) => (string) (self::lookup($vars, $m[1]) ?? ''), $template);
+    }
+
+    /**
+     * Spec 450: the value of {{name}} in $vars (naka-norm): the name itself first; when none, the name with "-" read as a
+     * space, so {{Fill-Up Form}} is the key fill_up_form ("fill up form") even when its label is not "Fill-Up Form".
+     * @param array<string, string> $vars
+     */
+    public static function lookup(array $vars, string $name): ?string
+    {
+        $n = self::norm($name);
+        if (isset($vars[$n])) return (string) $vars[$n];
+        $alias = self::alias($n);
+
+        return $alias !== $n && isset($vars[$alias]) ? (string) $vars[$alias] : null;
+    }
+
+    /** Spec 450: a norm()-ed name with "-" read as a space (the form of a key such as fill_up_form). */
+    public static function alias(string $norm): string
+    {
+        return trim((string) preg_replace('/[\s\-]+/u', ' ', $norm));
     }
 
     /**
@@ -32,7 +52,7 @@ class ChatbotVars
      */
     public static function sheetCell(string $template, array $vars): string
     {
-        $cell = (string) preg_replace_callback(self::PATTERN, fn ($m) => (string) ($vars[self::norm($m[1])] ?? ''), $template, -1, $count);
+        $cell = (string) preg_replace_callback(self::PATTERN, fn ($m) => (string) (self::lookup($vars, $m[1]) ?? ''), $template, -1, $count);
         if ($count === 0) return $cell;
 
         return "'" . $cell;

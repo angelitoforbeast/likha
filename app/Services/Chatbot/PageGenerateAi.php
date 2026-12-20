@@ -19,8 +19,19 @@ class PageGenerateAi
     public const MAX_TOKENS = 12000;
     public const TIMEOUT = 90;
 
+    /** Spec 450: the max output of the next ask() (null: MAX_TOKENS), set by limit() before every call. */
+    public ?int $maxTokens = null;
+
     public function __construct(private ChatbotAiKeys $keys, private ChatbotAiSettings $settings)
     {
+    }
+
+    /** Spec 450: the max output tokens of the next ask(); null for MAX_TOKENS. */
+    public function limit(?int $tokens): static
+    {
+        $this->maxTokens = $tokens;
+
+        return $this;
     }
 
     /** [provider, model] the page's Generate uses. @return array{0: string, 1: string} */
@@ -49,8 +60,9 @@ class PageGenerateAi
 
         $messages = [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $user]];
         $error = 'The AI did not answer.';
+        $max = $this->maxTokens ?? self::MAX_TOKENS;
         foreach (array_slice($refs, 0, 3) as $ref) {
-            $r = ChatbotAiWire::request($provider, $ref['secret'], $model, $messages, self::MAX_TOKENS);
+            $r = ChatbotAiWire::request($provider, $ref['secret'], $model, $messages, $max);
             if ($provider === ChatbotAiProviders::OPENAI) $r['body']['response_format'] = ['type' => 'json_object'];
             try {
                 $res = Http::withHeaders(array_diff_key($r['headers'], ['Accept' => 1]))->acceptJson()->connectTimeout(5)->timeout(self::TIMEOUT)

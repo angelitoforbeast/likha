@@ -29,20 +29,19 @@ class PageGenerate
     public const LANGUAGES = ['Taglish', 'English', 'Filipino'];
     public const MAX_OPTIONS = 10;
     public const DEFAULT_STEPS = 8;
+    /** Spec 450: page_settings.source of a value saved from a Generate result (the person is still created_by). */
+    public const SOURCE = 'generate';
     /** The text fields the AI writes, by group, besides the follow-ups and after-order texts. */
     public const TEXTS = ['main_flow', 'main_flow_2', 'fill_up_form', 'loop_3_form', 'comment_reply_1', 'comment_reply_2', 'comment_reply_3', 'comment_pm', 'prompt_1', 'prompt_2', 'prompt_3'];
     private const ABOUT = [
         'main_flow' => 'the first reply to a new customer: greeting, the offer with every price option, and a question that asks how many they want',
         'main_flow_2' => 'the second message: asks for the order details (name, mobile number, complete address)',
-        'fill_up_form' => 'the order form, one line per detail to fill in: Name, Mobile number, Complete address (house no., street, barangay, city, province), Landmark, Quantity',
-        'loop_3_form' => 'the order form sent again when a detail is missing: short, polite, the same lines',
+        'fill_up_form' => 'the order form, one line per detail to fill in: Name, Mobile number, Complete address (house no., street, barangay, city, province), Landmark, Quantity; it is sent after the first messages and after every AI reply until the customer sends a mobile number',
         'comment_reply_1' => 'a public reply to someone who comments on a post or ad (short, tells them to check their inbox)',
         'comment_reply_2' => 'another public comment reply, worded differently',
         'comment_reply_3' => 'a third public comment reply, worded differently',
         'comment_pm' => 'the private message sent to someone who comments: the offer and how to order',
-        'prompt_1' => 'instructions for the AI that answers customers of this page: who it is, the product, every price, the promo, how to take an order; plain sentences',
-        'prompt_2' => 'instructions for the AI on answering questions (ingredients, use, delivery, COD, how long shipping takes) truthfully from the selling points only',
-        'prompt_3' => 'instructions for the AI on objections (price, trust, delivery) and on never inventing facts',
+        // Spec 450: prompt_1..3 and loop_3_form of an Orders page are built for the main flow's roles (GenerateRoles).
     ];
     /** Spec 424: what each text is on an Appointments page (where it differs). */
     private const ABOUT_APPOINTMENTS = [
@@ -89,13 +88,15 @@ class PageGenerate
         $plan = $this->plan($page, null);
         // Amendment 421b-2: every call's question (the built-in call and the own-field calls).
         $in = 0;
+        $out = 0;
         foreach (self::calls($plan) as $call) {
             [$system, $user] = $this->question($page, $form, $call);
             $in += (int) ceil((mb_strlen($system) + mb_strlen($user)) / 3.5);
+            // Spec 450: the prompts call writes one long product guide.
+            $out += $call['kind'] === 'prompts' ? GenerateRoles::PROMPT_TOKENS_TYPICAL : 260 * count($call['texts']) + 40 * count($call['images']);
         }
         $texts = count($plan['texts']) + count($plan['own_texts']);
         $images = count($plan['images']) + count($plan['own_images']);
-        $out = 260 * $texts + 40 * $images;
         [$micros] = ChatbotAiCost::of($model, $in, $out);
 
         return ['provider' => $provider, 'model' => $model, 'usd' => $micros === null ? null : round($micros / 1e6, 4),
@@ -164,6 +165,23 @@ class PageGenerate
         return $r;
     }
 
+    /**
+     * Spec 450: whether $value is what the Generate result $token wrote for $key of $page: the result is the signed-in
+     * person's, in their company (status()), done, for this page, and its field is this exact value (as the editor
+     * compares values: CRLF as LF, trimmed). Save marks such a value as written by Generate.
+     */
+    public function wrote(string $token, string $page, string $key, string $value): bool
+    {
+        $r = $this->status($token);
+        if (($r['state'] ?? null) !== 'done' || !is_string($r['page'] ?? null) || $this->settings->pageKey($r['page']) !== $this->settings->pageKey($page)) return false;
+        $norm = fn (string $v) => trim(str_replace(["\r\n", "\r"], "\n", $v));
+        foreach ((array) ($r['fields'] ?? []) as $f) {
+            if (is_array($f) && ($f['key'] ?? null) === $key && empty($f['error']) && is_string($f['new'] ?? null) && $f['new'] !== '') return $norm($f['new']) === $norm($value);
+        }
+
+        return false;
+    }
+
     /** @return array<string, mixed> state done with the fields and the cost, or failed with the error */
     public function run(string $page, array $form, ?array $only): array
     {
@@ -171,16 +189,21 @@ class PageGenerate
         $was = $this->screen->values($page)['values'];
         $fields = [];
         $labels = array_column($this->screen->typedFields($plan['type']), 'label', 'key');
-        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $plan) {
+        // Spec 450: the values Generate wrote before (page_settings.source); every other value there is the person's own.
+        $generated = $this->screen->generatedKeys($page);
+        $row = function (string $key, string $kind, string $new, ?string $error = null, bool $typed = false) use (&$fields, $was, $labels, $generated) {
             $old = (string) ($was[$key] ?? '');
-            // Amendment 421b-2: the company's own field that already has a value comes unticked; it is ticked by hand.
+            // Spec 450 (amendment 421b-2 for every field): a value written by hand comes unticked, so replacing it takes
+            // the person's own tick before Use and Save; an empty value or one Generate wrote comes ticked. The product
+            // typed in the form is the person's own typing.
+            $hand = !$typed && trim($old) !== '' && !isset($generated[$key]);
             $fields[] = ['key' => $key, 'label' => $labels[$key] ?? $key, 'group' => PageSettingsScreen::group($key), 'kind' => $kind,
-                'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !(isset($plan['own'][$key]) && trim($old) !== '')];
+                'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !$hand, 'hand' => $hand];
         };
 
         // The product itself: the form's values, as typed.
         foreach ($this->inputs($form, $plan['type']) as $key => $value) {
-            if (isset($labels[$key]) && ($only === null || in_array($key, $only, true))) $row($key, 'text', $value);
+            if (isset($labels[$key]) && ($only === null || in_array($key, $only, true))) $row($key, 'text', $value, null, true);
         }
 
         $cost = ['provider' => null, 'model' => null, 'tokens_in' => null, 'tokens_out' => null, 'usd' => null, 'php' => null];
@@ -190,9 +213,11 @@ class PageGenerate
         $failed = [];
         // Amendment 421b-2: call 1 writes the built-in fields; the company's own fields follow in calls of at most
         // OWN_PER_CALL, each with the same time and token caps. The cost is the sum of every call.
+        $knowledge = null;
         foreach (self::calls($plan) as $n => $call) {
             [$system, $user] = $this->question($page, $form, $call);
-            $ai = app(PageGenerateAi::class)->ask($page, $system, $user);
+            // Spec 450: the prompts call writes a long guide, with its own max output; every other call the usual one.
+            $ai = app(PageGenerateAi::class)->limit($call['kind'] === 'prompts' ? GenerateRoles::PROMPT_TOKENS : null)->ask($page, $system, $user);
             [$m] = ChatbotAiCost::of($ai['model'], $ai['tokens_in'], $ai['tokens_out']);
             if ($m !== null) $micros = ($micros ?? 0) + $m;
             $cost = ['provider' => $ai['provider'], 'model' => $ai['model'],
@@ -201,12 +226,27 @@ class PageGenerate
                 'usd' => $micros === null ? null : round($micros / 1e6, 4), 'php' => $micros === null ? null : round($micros / 1e6 * (float) config('services.chatbot.usd_php', 58), 2)];
             if (!$ai['ok']) {
                 // The built-in call failing fails the run, as before; an own-field call marks only its own fields.
-                if ($n === 0 && !$call['own_call']) return ['state' => 'failed', 'error' => $ai['error'] ?? 'The AI did not answer.', 'cost' => $cost, 'fields' => $fields];
+                if ($n === 0 && $call['kind'] === 'main') return ['state' => 'failed', 'error' => $ai['error'] ?? 'The AI did not answer.', 'cost' => $cost, 'fields' => $fields];
                 foreach ([...$call['texts'], ...$call['images']] as $k) $failed[$k] = $ai['error'] ?? 'The AI did not answer.';
+                continue;
+            }
+            if ($call['kind'] === 'prompts') {
+                $knowledge = is_scalar($ai['answer']['knowledge'] ?? null) ? (string) $ai['answer']['knowledge'] : '';
                 continue;
             }
             $texts += is_array($ai['answer']['texts'] ?? null) ? $ai['answer']['texts'] : [];
             $imageText += is_array($ai['answer']['images'] ?? null) ? $ai['answer']['images'] : [];
+        }
+        // Spec 450: an Orders page's prompts and Loop 3 Form are built for the main flow's roles (never the AI's words for
+        // the role); a prompt carries the product guide the prompts call wrote.
+        if ($plan['type'] !== BusinessType::APPOINTMENTS) {
+            $product = self::str($form, 'product_name', 120);
+            $lang = self::str($form, 'language', 20) ?: 'Taglish';
+            $facts = GenerateRoles::facts($form, self::prices($form));
+            foreach (array_intersect($plan['texts'], GenerateRoles::BUILT) as $key) {
+                if (isset($failed[$key])) continue;
+                $texts[$key] = $key === 'loop_3_form' ? GenerateRoles::loop3Form($product) : GenerateRoles::prompt($key, $product, $lang, $facts, (string) $knowledge);
+            }
         }
         foreach ([...$plan['texts'], ...$plan['own_texts']] as $key) {
             if (isset($failed[$key])) { $row($key, 'text', '', $failed[$key]); continue; }
@@ -274,13 +314,19 @@ class PageGenerate
     {
         $calls = [];
         $type = $plan['type'] ?? BusinessType::ORDERS;
-        if ($plan['texts'] || $plan['images']) $calls[] = ['texts' => $plan['texts'], 'images' => $plan['images'], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => false, 'type' => $type];
+        // Spec 450: on an Orders page the prompts and the Loop 3 Form are not the main call's: the prompts get a call of
+        // their own (the product guide, after the others), the Loop 3 Form none.
+        $orders = $type !== BusinessType::APPOINTMENTS;
+        $mainTexts = $orders ? array_values(array_diff($plan['texts'], GenerateRoles::BUILT)) : $plan['texts'];
+        if ($mainTexts || $plan['images']) $calls[] = ['kind' => 'main', 'texts' => $mainTexts, 'images' => $plan['images'], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => false, 'type' => $type];
         $own = [...array_map(fn ($k) => [$k, 'texts'], $plan['own_texts']), ...array_map(fn ($k) => [$k, 'images'], $plan['own_images'])];
         foreach (array_chunk($own, self::OWN_PER_CALL) as $chunk) {
-            $call = ['texts' => [], 'images' => [], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => true, 'type' => $type];
+            $call = ['kind' => 'own', 'texts' => [], 'images' => [], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => true, 'type' => $type];
             foreach ($chunk as [$k, $kind]) $call[$kind][] = $k;
             $calls[] = $call;
         }
+        $prompts = $orders ? array_values(array_intersect($plan['texts'], GenerateRoles::PROMPTS)) : [];
+        if ($prompts) $calls[] = ['kind' => 'prompts', 'texts' => $prompts, 'images' => [], 'steps' => $plan['steps'], 'own' => [], 'own_call' => false, 'type' => $type];
 
         return $calls;
     }
@@ -322,6 +368,8 @@ class PageGenerate
     {
         $lang = self::str($form, 'language', 20) ?: 'Taglish';
         if (($plan['type'] ?? BusinessType::ORDERS) === BusinessType::APPOINTMENTS) return $this->bookingQuestion($form, $plan, $lang);
+        // Spec 450: the prompts call asks only for the product guide, from the page's facts.
+        if (($plan['kind'] ?? 'main') === 'prompts') return GenerateRoles::question(GenerateRoles::facts($form, self::prices($form)), $lang);
         $about = [];
         foreach ($plan['texts'] as $k) {
             if (isset($plan['own'][$k])) { $about[$k] = 'the page\'s own field "' . $plan['own'][$k] . '": write what its name asks for, from the product facts; one short text'; continue; }
@@ -401,7 +449,9 @@ class PageGenerate
 
         return array_filter([
             'product_name' => self::str($form, 'product_name', 120),
-            'price' => implode(' / ', array_map(fn ($o) => $o[0] . ' - ' . $o[1], $prices)),
+            // Spec 450: the amount first ("₱499 - 1 box / ₱899 - 2 boxes"), the shape ShopDetails::price and the content
+            // check read: the whole field is the first option's amount (SHOP DETAILS, the order's COD), each part its own.
+            'price' => implode(' / ', array_map(fn ($o) => '₱' . $o[1] . ' - ' . $o[0], $prices)),
             'quantity' => self::str($form, 'quantity', 120),
             'item_name_in_jnt_dashboard' => self::str($form, 'item_name', 120),
             'product_photos' => implode("\n", self::photos($form)),
@@ -417,8 +467,10 @@ class PageGenerate
         $out = [];
         foreach (array_slice(is_array($form['prices'] ?? null) ? $form['prices'] : [], 0, self::MAX_OPTIONS) as $o) {
             $label = is_array($o) ? self::clip((string) ($o['label'] ?? ''), 60) : '';
-            $price = is_array($o) ? preg_replace('/[^0-9.,]/', '', (string) ($o['price'] ?? '')) : '';
-            if ($label !== '' && $price !== '') $out[] = [$label, $price];
+            $price = is_array($o) ? trim((string) preg_replace('/[^0-9.,]/', '', (string) ($o['price'] ?? '')), '.,') : '';
+            // Spec 450: an amount starts with a digit (ShopDetails::price reads nothing else); the label has no " / ".
+            $label = trim(str_replace('/', '-', $label));
+            if ($label !== '' && preg_match('/^\d/', $price)) $out[] = [$label, $price];
         }
 
         return $out;

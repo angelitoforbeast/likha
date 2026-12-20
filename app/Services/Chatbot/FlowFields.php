@@ -32,7 +32,7 @@ class FlowFields
         'main_flow' => 'A message the flow sends.',
         'main_flow_2' => 'A message the flow sends.',
         'fill_up_form' => 'The order form the customer fills in (name, phone, address, landmark).',
-        'loop_3_form' => 'The order form sent again when an answer is missing.',
+        'loop_3_form' => 'The order confirmed message, sent once the order is placed.',
         'comment_pm' => 'The private message sent to someone who comments.',
         ShopDetails::KEY => ShopDetails::NOTE,
     ];
@@ -121,7 +121,8 @@ class FlowFields
     public function field(string $key, string $label, string $page, array $rows, bool $required): array
     {
         $at = fn (?PageSetting $s) => $s?->created_at?->toIso8601String();
-        $by = fn (?PageSetting $s) => $s === null ? null : ((string) $s->source !== '' ? self::FORBEAST : self::LIKHA);
+        // Spec 450: a value saved from Generate (source 'generate') was written in Likha.
+        $by = fn (?PageSetting $s) => $s === null ? null : ((string) $s->source !== '' && (string) $s->source !== PageGenerate::SOURCE ? self::FORBEAST : self::LIKHA);
         if ($key === ShopDetails::KEY) {
             $parts = array_filter(array_map(fn ($k) => $rows[$k] ?? null, array_combine(ShopDetails::PARTS, ShopDetails::PARTS)));
             $last = collect($parts)->sortBy('created_at')->last();

@@ -115,8 +115,13 @@ class PageGenerate421Test extends ChatblastTestCase
         $this->assertSame('done', $r['state']);
         $f = $this->byKey($r);
         // Texts: the messages, the follow-ups the page uses (up to step 3), after order 1-4, comments and the AI prompts.
-        foreach (['main_flow', 'main_flow_2', 'fill_up_form', 'loop_3_form', 'seq_1', 'seq_2', 'seq_3', 'after_order_1', 'after_order_4', 'comment_reply_1', 'comment_pm', 'prompt_1', 'prompt_3'] as $k) {
+        foreach (['main_flow', 'main_flow_2', 'fill_up_form', 'seq_1', 'seq_2', 'seq_3', 'after_order_1', 'after_order_4', 'comment_reply_1', 'comment_pm'] as $k) {
             $this->assertSame('New ' . $k . ' for {name}', $f[$k]['new'], $k);
+            $this->assertSame('text', $f[$k]['kind']);
+        }
+        // Spec 450: the prompts and the Loop 3 Form are built for the main flow's roles (PageGenerate450Test).
+        foreach (['loop_3_form', 'prompt_1', 'prompt_3'] as $k) {
+            $this->assertNotSame('', $f[$k]['new'], $k);
             $this->assertSame('text', $f[$k]['kind']);
         }
         $this->assertArrayNotHasKey('seq_4', $f);
@@ -125,7 +130,8 @@ class PageGenerate421Test extends ChatblastTestCase
         $this->assertSame('followups', $f['seq_2']['group']);
         // The product as typed.
         $this->assertSame('Collagen Coffee', $f['product_name']['new']);
-        $this->assertSame('1 box - 499 / 2 boxes - 899', $f['price']['new']);
+        // Spec 450: the amount first, the shape SHOP DETAILS reads.
+        $this->assertSame('₱499 - 1 box / ₱899 - 2 boxes', $f['price']['new']);
         $this->assertSame("Sugar-free\nWith collagen", $f['selling_points']['new']);
         // Pictures: main, one per follow-up and after order, made here and uploaded into the page's folder.
         foreach (['picture', 'seq_img_1', 'seq_img_3', 'after_order_img_2'] as $k) {
@@ -147,10 +153,10 @@ class PageGenerate421Test extends ChatblastTestCase
         Http::assertNotSent(fn ($req) => str_contains($req->url(), 'photos.example.com'));
         // The cost of the run, from the model's price.
         $this->assertSame('gpt-4.1-mini', $r['cost']['model']);
-        $this->assertSame(3000, $r['cost']['tokens_in']);
+        $this->assertSame(6000, $r['cost']['tokens_in']); // spec 450: two calls (the fields, the prompts' guide)
         $this->assertGreaterThan(0, $r['cost']['usd']);
-        // One question, in the company's language choice, with the product facts.
-        $this->assertCount(1, $this->asked);
+        // One question, in the company's language choice, with the product facts (spec 450: then the prompts' guide).
+        $this->assertCount(2, $this->asked);
         $this->assertStringContainsString('Taglish', $this->asked[0]['system']);
         $this->assertStringContainsString('1 box = PHP 499; 2 boxes = PHP 899', $this->asked[0]['user']);
         // Nothing saved: the editor's draft takes what is picked, Save keeps it.
@@ -271,8 +277,8 @@ class PageGenerate421Test extends ChatblastTestCase
         $r = $this->generated(['form' => $this->form()]);
         $this->assertSame('done', $r['state']);
         $f = $this->byKey($r);
-        // Amendment 421b-2: the built-in fields in call 1, the company's own in a call after it.
-        $this->assertCount(2, $this->asked);
+        // Amendment 421b-2: the built-in fields in call 1, the company's own in a call after it (spec 450: the prompts' guide last).
+        $this->assertCount(3, $this->asked);
         $this->assertStringNotContainsString('own field', $this->asked[0]['user']);
         $this->assertStringContainsString('- main_flow:', $this->asked[0]['user']);
         $this->assertStringNotContainsString('- main_flow:', $this->asked[1]['user']);
@@ -308,11 +314,12 @@ class PageGenerate421Test extends ChatblastTestCase
 
         $r = $this->generated(['form' => $this->form()]);
         $this->assertSame('done', $r['state']);
-        $this->assertCount(3, $this->asked);
+        // Spec 450: and the prompts' guide call last.
+        $this->assertCount(4, $this->asked);
         $count = fn (int $i) => preg_match_all('/^- own_note_\d+:/m', $this->asked[$i]['user']);
-        $this->assertSame([0, 15, 2], [$count(0), $count(1), $count(2)]);
-        $this->assertSame(9000, $r['cost']['tokens_in']);
-        $this->assertSame(15000, $r['cost']['tokens_out']);
+        $this->assertSame([0, 15, 2, 0], [$count(0), $count(1), $count(2), $count(3)]);
+        $this->assertSame(12000, $r['cost']['tokens_in']);
+        $this->assertSame(20000, $r['cost']['tokens_out']);
         $f = $this->byKey($r);
         $this->assertSame('New own_note_17 for {name}', $f['own_note_17']['new']);
         $this->assertSame('New main_flow for {name}', $f['main_flow']['new']);
@@ -354,8 +361,8 @@ class PageGenerate421Test extends ChatblastTestCase
         $this->assertTrue($f['bundle_offer_text']['ticked']);
         $this->assertFalse($f['promo_pic']['ticked']);
         $this->assertTrue($f['banner_photo']['ticked']);
-        // The built-in fields stay ticked even with a value.
-        $this->assertTrue($f['seq_1']['ticked']);
+        // Spec 450: a built-in field written by hand comes unticked too (it was ticked before 450).
+        $this->assertFalse($f['seq_1']['ticked']);
         $this->assertSame('Old follow-up one', $f['seq_1']['was']);
     }
 }

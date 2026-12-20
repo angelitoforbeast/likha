@@ -36,6 +36,8 @@ class PageGenerate450Test extends ChatblastTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // The page_settings source column (live since spec 2026-11-12): where the Generate marker is kept.
+        \Illuminate\Support\Facades\Artisan::call('migrate', ['--path' => ['database/migrations/2026_11_12_100000_add_source_to_page_settings.php']]);
         Queue::fake();
         $this->page('Page Uno', '1001');
         $test = $this;

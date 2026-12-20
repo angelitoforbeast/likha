@@ -18,10 +18,7 @@
       return {appointments: true, business_name: val('gen_business_name') || '', services: val('gen_business_services') || bs, location: val('gen_business_location') || '',
         hours: val('gen_business_hours') || '', selling_points: val('selling_points') || '', language: 'Taglish'};
     }
-    var prices = String(val('price') || '').split(/\s*\/\s*/).map(function (p) {
-      var m = p.match(/^(.*?)\s*[-=:]\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*$/i);
-      return m ? {label: m[1].trim(), price: m[2]} : null;
-    }).filter(Boolean);
+    var prices = pricesFrom(val('price'));
     return {
       product_name: val('product_name') || titleCase(val('item_name_in_jnt_dashboard')),
       prices: prices.length ? prices : [{label: '1 box', price: ''}],
@@ -30,6 +27,29 @@
       selling_points: val('selling_points'), who_buys: val('who_buys'), promo: val('promo'), language: 'Taglish'
     };
   }
+  /**
+   * Spec 450: the price options of a Price value, in either shape: "label - 499" (typed) or "₱499 - label" (what
+   * Generate writes, the shape SHOP DETAILS reads). A part with no label and amount is left out.
+   */
+  function pricesFrom(text) {
+    return String(text || '').split(/\s*\/\s*/).map(function (p) {
+      var m = p.match(/^(.*?)\s*[-=:]\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*$/i);
+      if (m && m[1].trim()) return {label: m[1].trim(), price: m[2]};
+      m = p.match(/^\s*(?:₱|PHP|P)?\s*([0-9][0-9.,]*)\s*[-=:]\s*(.*\S)\s*$/i);
+      return m ? {label: m[2].trim(), price: m[1]} : null;
+    }).filter(Boolean);
+  }
+
+  /**
+   * Spec 450: one change of Save: the value and the value the editor loaded, and the Generate token when the value is
+   * still exactly what that Generate result put in (the site then marks it as written by Generate).
+   */
+  function changeFor(value, was, gen) {
+    var c = {value: value, was: was};
+    if (gen && gen.token && gen.value === value) c.generate = gen.token;
+    return c;
+  }
+
   function titleCase(s) { return String(s || '').toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
   function money(c) {
     if (!c || c.usd == null) return null;
@@ -176,7 +196,7 @@
       var on = !off[f.key], busy = !!regen[f.key];
       return '<div class="grid grid-cols-[20px_1fr_32px] md:grid-cols-[20px_150px_1fr_1fr_32px] gap-x-4 gap-y-1.5 items-start px-4 sm:px-5 py-3 border-b border-gray-100 ' + (on ? '' : 'opacity-55') + '">'
         + '<button type="button" data-gpick="' + esc(f.key) + '" aria-pressed="' + on + '" aria-label="Use ' + esc(f.label) + '" class="pt-0.5">' + u.cbx(on) + '</button>'
-        + '<div class="text-[13px] font-medium text-gray-900">' + esc(f.label) + '</div>'
+        + '<div class="text-[13px] font-medium text-gray-900">' + esc(f.label) + (f.hand ? '<div class="mt-0.5 text-[12px] font-normal text-amber-700">Written by hand: tick to replace</div>' : '') + '</div>'
         + '<button type="button" data-gregen="' + esc(f.key) + '" ' + (busy ? 'disabled' : '') + ' title="Regenerate" aria-label="Regenerate ' + esc(f.label) + '" class="md:order-last w-8 h-8 -mt-1 grid place-items-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 disabled:animate-spin">' + ic(D.refresh) + '</button>'
         + '<div class="col-start-2 md:col-start-auto text-[13px] leading-[1.5] text-gray-500 whitespace-pre-wrap max-h-40 overflow-y-auto">' + cell(f, 'was') + '</div>'
         + '<div class="col-start-2 md:col-start-auto text-[13px] leading-[1.5] text-gray-800 whitespace-pre-wrap max-h-40 overflow-y-auto">' + cell(f, 'new') + '</div></div>';
@@ -215,13 +235,16 @@
       if (stopPoll && !only) stopPoll();
       var stop = poll(ctx.api, token, function (s) {
         if (s.state === 'running') return;
+        // Spec 450: each field keeps the token of the result that wrote it (Save sends it to mark the value).
+        (s.fields || []).forEach(function (f) { f.token = token; });
         if (only) {
           only.forEach(function (k) { delete regen[k]; });
           if (s.state === 'done' && result) {
             (s.fields || []).forEach(function (nf) {
               var i = result.fields.findIndex(function (f) { return f.key === nf.key; });
               if (i === -1) result.fields.push(nf); else result.fields[i] = nf;
-              delete off[nf.key];
+              // Spec 450: a value written by hand stays unticked after Regenerate too.
+              if (nf.ticked === false) off[nf.key] = true; else delete off[nf.key];
             });
             if (s.cost && s.cost.usd != null && result.cost) result.cost.usd = (result.cost.usd || 0) + s.cost.usd, result.cost.php = (result.cost.php || 0) + (s.cost.php || 0);
           } else if (s.state !== 'done') u.toast(s.error || 'Regenerate did not finish.', 'error');
@@ -254,7 +277,7 @@
     });
     box.querySelector('[data-guse]').addEventListener('click', function () {
       var list = picked();
-      list.forEach(function (f) { ctx.set(f.key, f.new); });
+      list.forEach(function (f) { ctx.set(f.key, f.new); if (ctx.mark) ctx.mark(f.key, f.new, f.token); });
       if (stopPoll) stopPoll();
       d.close();
       ctx.render();
@@ -318,5 +341,5 @@
     next(0);
   }
 
-  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom, samePage: samePage};
+  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor};
 })();

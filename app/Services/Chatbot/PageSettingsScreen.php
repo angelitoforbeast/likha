@@ -78,8 +78,9 @@ class PageSettingsScreen
         'gen_business_hours' => 'The days and hours open. Used by Generate.',
         'main_flow' => 'First reply to a new message. Sent with the main image.',
         'main_flow_2' => 'Sent after the customer picks a quantity.',
-        'fill_up_form' => 'Sent when the address is incomplete.',
-        'loop_3_form' => 'Sent on the 3rd try if details are still missing.',
+        // Spec 450: what the main flow does with them.
+        'fill_up_form' => 'Sent with the first messages and after every Prompt 1 reply, until the customer sends a mobile number.',
+        'loop_3_form' => 'Sent once the order is placed: the order confirmed message with the order details.',
         'comment_pm' => 'The private message sent to someone who comments.',
     ];
 
@@ -414,6 +415,8 @@ class PageSettingsScreen
         $parts = array_values(array_filter(array_map('trim', explode('/', $price)), fn ($p) => $p !== ''));
         $first = $parts[0] ?? '';
         if (preg_match('/^(.*?)\s*[-–:=]\s*(?:₱|php|p)?\s*([\d][\d,.]*)$/iu', $first, $m) && trim($m[1]) !== '') $first = trim($m[1]) . ' ₱' . $m[2];
+        // Spec 450: Generate writes the amount first ("₱499 - 1 box").
+        elseif (preg_match('/^(?:₱|php|p)?\s*([\d][\d,.]*)\s*[-–:=]\s*(.*\S)$/iu', $first, $m)) $first = trim($m[2]) . ' ₱' . $m[1];
 
         return ['name' => $name !== '' ? self::shortText($name, 40) : ($item === '' ? null : self::shortText(mb_convert_case(mb_strtolower($item), MB_CASE_TITLE), 40)),
             'price' => $first === '' ? null : self::shortText($first, 30), 'options' => count($parts)];
@@ -552,9 +555,11 @@ class PageSettingsScreen
         $secret = $this->secretKeys($page);
         $type = PageType::of($page);
         $fields = [];
+        $generated = $this->generatedKeys($page);
         foreach ($this->typedFields($type) as $f) {
             $isSecret = isset($secret[$f['key']]);
-            $fields[] = $f + ['value' => $isSecret ? '' : (string) ($values[$f['key']] ?? ''), 'secret' => $isSecret]
+            // Spec 450: whether the saved value came from a Generate result (the screen shows "From Generate").
+            $fields[] = $f + ['value' => $isSecret ? '' : (string) ($values[$f['key']] ?? ''), 'secret' => $isSecret, 'generated' => isset($generated[$f['key']])]
                 + ($isSecret ? ['editable' => false] : []);
         }
         foreach ($fields as &$f) if ($f['key'] === ShopDetails::KEY) $f['value'] = ShopDetails::build($page, $values);
@@ -715,6 +720,22 @@ class PageSettingsScreen
         return $out;
     }
 
+    /**
+     * Spec 450: the keys whose saved value (the newest active row) was saved from a Generate result: its row's source is
+     * PageGenerate::SOURCE. One read of the page's active rows' key and source. @return array<string, true>
+     */
+    public function generatedKeys(string $page): array
+    {
+        if (!Schema::hasColumn('page_settings', 'source')) return [];
+        $out = [];
+        foreach ($this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->where('active', true)->orderBy('id')->get(['id', 'key', 'source']) as $r) {
+            if ((string) $r->source === PageGenerate::SOURCE) $out[(string) $r->key] = true;
+            else unset($out[(string) $r->key]);
+        }
+
+        return $out;
+    }
+
     // ---- Save ----
 
     /**
@@ -736,6 +757,7 @@ class PageSettingsScreen
         $todo = [];
         $errors = [];
         $conflicts = [];
+        $fromGenerate = [];
         foreach ($changes as $key => $c) {
             $key = strtolower((string) $key);
             // '' arrives as null (the app turns empty strings into null): both are an empty value.
@@ -753,6 +775,10 @@ class PageSettingsScreen
             if ($now === $value) continue; // already so: nothing to write, never a conflict
             if (!$force && $now !== $was) $conflicts[] = ['key' => $key, 'label' => $f['label'], 'current' => $now];
             $todo[$key] = $value;
+            // Spec 450: a value put in from a Generate result carries its token; it is marked as Generate's only when
+            // that result (the person's own, this page) wrote exactly this value. Anything else is the person's own.
+            $token = is_array($c) && is_string($c['generate'] ?? null) ? $c['generate'] : '';
+            if ($token !== '' && $value !== '' && app(PageGenerate::class)->wrote($token, $page, $key, $value)) $fromGenerate[$key] = true;
         }
         $flowName = null;
         if ($flow !== null) {
@@ -791,7 +817,7 @@ class PageSettingsScreen
 
         $saved = 0;
         // Amendment 421-4: the fields and the flow in one transaction, all or nothing.
-        DB::transaction(function () use ($page, $todo, &$saved, $flowName, $current, $typeTo) {
+        DB::transaction(function () use ($page, $todo, &$saved, $flowName, $current, $typeTo, $fromGenerate) {
             if ($typeTo !== null) {
                 $this->settings->set($page, ChatbotFields::PROVIDER, PageType::KEY, $typeTo, false, Auth::id());
                 $saved++;
@@ -802,7 +828,7 @@ class PageSettingsScreen
                     foreach ($actives as $s) $this->settings->deactivate($s, Auth::id());
                     $saved += $actives->isNotEmpty() ? 1 : 0;
                 } else {
-                    $saved += $this->settings->set($page, ChatbotFields::PROVIDER, $key, $value, false, Auth::id())['status'] !== 'unchanged' ? 1 : 0;
+                    $saved += $this->settings->set($page, ChatbotFields::PROVIDER, $key, $value, false, Auth::id(), false, isset($fromGenerate[$key]) ? PageGenerate::SOURCE : null)['status'] !== 'unchanged' ? 1 : 0;
                 }
             }
             if ($flowName !== null) {
