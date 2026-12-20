@@ -9,6 +9,12 @@ use App\Models\FeeSetting;
 
 class JntRemittanceController extends Controller
 {
+    /** Spec 452: (host_scope, signingtime, status, cod, total_shipping_cost), the delivered read. */
+    public const SIGNED_INDEX = 'idx_from_jnts_remit_signed';
+
+    /** Spec 452: (host_scope, submission_time, total_shipping_cost), the picked read and the shipping-fee groups. */
+    public const PICKED_INDEX = 'idx_from_jnts_remit_picked';
+
     public function index(Request $request)
     {
         $tz     = 'Asia/Manila';
@@ -98,7 +104,11 @@ class JntRemittanceController extends Controller
         $until = Carbon::parse($end)->addDay()->startOfDay()->format('Y-m-d H:i:s');
         $range = fn ($q, string $col) => $q->where($col, '>=', $from)->where($col, '<', $until);
         // Spec 380 (A1): only the viewer's company's J&T rows (host_scope; NULL = the server's default company).
-        $rows = fn () => \App\Services\Jnt\JntRows::scope(DB::table('from_jnts'));
+        // Spec 452: each read names its company-first index (MySQL, once the later/ migration built it), so it reads only
+        // the company's rows of the range from the index. One company on the server: no host_scope clause, no hint.
+        $rows = fn (string $index) => \App\Services\Jnt\JntRows::scope(
+            \App\Support\Company::single() ? DB::table('from_jnts') : \App\Support\IndexHint::force(DB::table('from_jnts'), 'from_jnts', $index)
+        );
 
         // Robust COD cast (strip commas, blanks -> 0)
         if ($driver === 'pgsql') {
@@ -110,7 +120,7 @@ class JntRemittanceController extends Controller
         }
 
         // Delivered by signingtime date — now includes actual shipping cost sum
-        $delivered = $range($rows(), 'signingtime')
+        $delivered = $range($rows(self::SIGNED_INDEX), 'signingtime')
             ->selectRaw("$dateSignExpr AS d, COUNT(*) AS delivered_count, COALESCE(SUM($codExpr),0) AS cod_sum, COALESCE(SUM($sfExpr),0) AS actual_ship_cost")
             ->whereRaw($statusDelivered)
             ->groupBy('d')
@@ -118,7 +128,7 @@ class JntRemittanceController extends Controller
             ->get();
 
         // Pickups by submission_time date — now includes actual shipping cost sum
-        $picked = $range($rows(), 'submission_time')
+        $picked = $range($rows(self::PICKED_INDEX), 'submission_time')
             ->selectRaw("$dateSubExpr AS d, COUNT(*) AS picked_count, COALESCE(SUM($sfExpr),0) AS picked_ship_cost")
             ->groupBy('d')
             ->orderBy('d')
@@ -126,7 +136,7 @@ class JntRemittanceController extends Controller
 
         // SF anomaly detection per date — each date uses its OWN expected SF (handles mid-range rate changes)
         $sfAnomalies = [];
-        $anomalyQuery = $range($rows(), 'submission_time')
+        $anomalyQuery = $range($rows(self::PICKED_INDEX), 'submission_time')
             ->selectRaw("$dateSubExpr AS d, total_shipping_cost AS sf_value, COUNT(*) AS cnt")
             ->groupBy('d', 'total_shipping_cost')
             ->orderBy('d')
