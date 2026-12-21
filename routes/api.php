@@ -16,6 +16,9 @@ Route::match(['get', 'post'], '/botcake/chat', [BotcakeChatController::class, 'r
 // with the app secret (VerifyMetaSignature, 403 without an app or a valid signature).
 Route::get('/meta/webhook', [\App\Http\Controllers\MetaWebhookController::class, 'verify']);
 Route::post('/meta/webhook', [\App\Http\Controllers\MetaWebhookController::class, 'receive'])->middleware(\App\Http\Middleware\VerifyMetaSignature::class);
+// Spec 454 S-11/S-12: Meta's deauthorize and data-deletion callbacks (signed_request with the app secret, 403 otherwise).
+Route::post('/meta/deauthorize', [\App\Http\Controllers\MetaCallbackController::class, 'deauthorize'])->middleware('throttle:60,1');
+Route::post('/meta/data-deletion', [\App\Http\Controllers\MetaCallbackController::class, 'deletion'])->middleware('throttle:60,1');
 
 // Mga event ng Forbeast Gateway (pinirmahan ng webhook secret ng page, o ng GATEWAY_WEBHOOK_SECRET; walang session o CSRF).
 Route::post('/gateway/events',[\App\Http\Controllers\GatewayEventController::class, 'receive']);
