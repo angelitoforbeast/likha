@@ -37,7 +37,7 @@ class PlatformMetaAppController extends Controller
             $fields[$f] = ['value' => $secret ? null : $v[$f], 'set' => $v[$f] !== '', 'source' => MetaAppSettings::source($f), 'secret' => $secret,
                 'masked' => $secret && $v[$f] !== '' ? str_repeat('•', 10) : null];
         }
-        $server = rtrim((string) config('app.url'), '/');
+        $server = Company::url(Company::default());
         $redirects = [];
         foreach (Company::active() as $co) {
             $url = Company::url($co);

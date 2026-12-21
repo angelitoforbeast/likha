@@ -452,7 +452,7 @@ class SequenceSendPool extends TicketPool
     private function takeMeta(string $id, object $row): void
     {
         $page = (string) $row->page_name;
-        $ref = 'likha-seq-' . $row->request_id;
+        $ref = 'meta-seq-' . $row->request_id;
         $this->forget($id);
         if (app(\App\Services\Meta\MetaPages::class)->pageId($page) !== (string) $row->page_id) {
             BotcakeSendQueue::finishSequence($row, $this->owner, ['status' => 'skipped', 'error' => 'The page ID changed before the send went out', 'http' => null, 'check' => 'page_changed']);

@@ -11,7 +11,8 @@ use Throwable;
 /**
  * Spec 454 part E: the server's Meta app values. One app_settings row per value (meta_app.<field>), for the whole server
  * (not per company); the app secret and the verify token are encrypted (Crypt::encryptString). A saved row wins; with no
- * row, the env (config services.meta_app.*), so a server set up in its .env keeps working. The rows are read in one query
+ * row, the env (config services.meta_app.*), so a server set up in its .env keeps working. The rows are read only while
+ * the marker file (services.meta_app.rows_marker) exists, written by save(): a server that never saved one makes no query. The rows are read in one query
  * and kept 60 seconds in the cache (still encrypted); a save clears it. The secrets never leave this class except into
  * MetaApp: the screen only learns whether one is set and where it comes from.
  */
@@ -67,7 +68,9 @@ final class MetaAppSettings
             DB::table('app_settings')->updateOrInsert(['key' => self::PREFIX . $f], ['value' => $stored, 'updated_at' => now(), 'created_at' => now()]);
             $changed[] = $f;
         }
+        self::mark(DB::table('app_settings')->whereIn('key', array_map(fn ($f) => self::PREFIX . $f, self::FIELDS))->exists());
         Cache::forget(self::CACHE);
+        \App\Models\BotcakeChat::forgetPageMap(); // meta page ids join the page map only while the app is on
         if ($changed !== []) Log::info('Meta app settings saved', ['fields' => $changed, 'by' => $by]);
 
         return $changed;
@@ -76,6 +79,7 @@ final class MetaAppSettings
     /** @return array<string, string> the saved rows by field, as stored */
     private static function rows(): array
     {
+        if (! self::marked()) return []; // nothing saved on this server: no query
         try {
             return Cache::remember(self::CACHE, 60, function () {
                 $out = [];
@@ -98,6 +102,21 @@ final class MetaAppSettings
         } catch (Throwable) {
             return ''; // encrypted with another key: as if not set
         }
+    }
+
+    /** The marker file (config services.meta_app.rows_marker): there are saved rows to read. */
+    private static function marked(): bool
+    {
+        $m = (string) config('services.meta_app.rows_marker', '');
+
+        return $m !== '' && is_file($m);
+    }
+
+    private static function mark(bool $on): void
+    {
+        $m = (string) config('services.meta_app.rows_marker', '');
+        if ($m === '') return;
+        if ($on) @touch($m); elseif (is_file($m)) @unlink($m);
     }
 
     public static function forget(): void

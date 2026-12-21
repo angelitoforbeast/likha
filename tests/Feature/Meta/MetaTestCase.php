@@ -30,6 +30,17 @@ abstract class MetaTestCase extends ChatblastTestCase
         config(['services.chatbot.replies_enabled' => true]);
         // No real call to Meta: a test fakes what it needs; anything else fails as a network error would.
         \Illuminate\Support\Facades\Http::preventStrayRequests();
+        // The saved-rows marker of part E in a file of this test only (parallel test processes share storage/).
+        $this->marker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meta-app-rows-' . bin2hex(random_bytes(6));
+        config(['services.meta_app.rows_marker' => $this->marker]);
+    }
+
+    private string $marker = '';
+
+    protected function tearDown(): void
+    {
+        if ($this->marker !== '' && is_file($this->marker)) @unlink($this->marker);
+        parent::tearDown();
     }
 
     protected function metaApp(bool $on = true): void

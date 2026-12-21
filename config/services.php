@@ -67,6 +67,9 @@ return [
         'verify_token'    => env('META_VERIFY_TOKEN', ''),
         'graph_version'   => env('META_GRAPH_VERSION') ?: 'v26.0',
         'login_config_id' => env('META_LOGIN_CONFIG_ID', ''),
+        // Part E: the saved rows (Platform > Meta app) are read only while this file says there are some, so a server with
+        // no saved Meta app makes no extra query.
+        'rows_marker'     => storage_path('framework/meta-app-rows'),
         // "typing…" while the bot thinks (sender_action typing_on), once per customer per 15 s.
         'typing'          => (bool) env('META_TYPING', true),
         // The webhook's body limit (bytes) and the per-IP limit of failed signature checks per minute.

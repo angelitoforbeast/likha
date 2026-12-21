@@ -1136,7 +1136,7 @@ class BotcakeSendPool extends TicketPool
             $this->refuse($row, 'page');
             return;
         }
-        $ref = 'likha-pool-' . $row->request_id;
+        $ref = 'meta-pool-' . $row->request_id;
         $messages = (array) (json_decode((string) $row->payload, true)['messages'] ?? []);
         $o = app(\App\Services\Meta\MetaProvider::class)->send($page, (string) $row->page_id, (string) $row->psid, $messages, $ref, MessagingProvider::RESPONSE);
         unset($o['message_ids']);
