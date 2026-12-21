@@ -288,7 +288,7 @@ class BeforeSecondCompanyTest extends SliceCTestCase
 
     // ---- I3: /summary/overall reads the range's order ids in batches ----
 
-    public function test_i3_summary_overall_walks_id_windows_of_the_range_with_the_same_totals(): void
+    public function test_i3_summary_overall_reads_the_range_s_ids_in_pages_with_the_same_totals(): void
     {
         foreach (['I2', 'I3', 'I4'] as $x) $this->order('Shop I', $x, 'incepxion');
         foreach (['L2', 'L3'] as $x) $this->order('Shop L', $x); // likha's, at the end: incepxion's last window is empty
@@ -303,22 +303,18 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $sent = $this->sent(function () use ($answer, &$batched) {
             $batched = $answer();
         });
-        $this->assertSame($whole, $batched, 'the same totals in windows of 2 ids');
+        $this->assertSame($whole, $batched, 'the same totals in batches of 2 ids');
         $starts = fn (string $p) => array_values(array_filter($sent, fn ($l) => str_starts_with(ltrim($l['query']), $p)));
-        $bounds = $starts('SELECT MIN(mo.id)');
-        $this->assertCount(1, $bounds, "the range's first and last id are read once");
-        $this->assertStringNotContainsString(\App\Services\OrderEncode\OrderPages::TABLE, $bounds[0]['query'], 'from the date clause only');
-        $lo = (int) DB::table('macro_output')->min('id');
-        $hi = (int) DB::table('macro_output')->max('id');
-        $windows = [];
-        for ($a = $lo - 1; $a < $hi; $a += 2) $windows[] = [$a, $a + 2];
+        // Spec 453: no MIN/MAX bounds read; the ids are read page by page over incepxion's 5 matching orders (4 of Shop I,
+        // TELE 1 with an incepxion row): after id 0, then after each page's last id, the last page (1 id) shorter.
+        $this->assertSame([], $starts('SELECT MIN(mo.id)'), 'no bounds read');
+        $mine = DB::table(\App\Services\OrderEncode\OrderPages::TABLE)->where('host_scope', 'incepxion')->orderBy('macro_output_id')
+            ->pluck('macro_output_id')->map(fn ($id) => (int) $id)->all();
+        $this->assertCount(5, $mine);
         $idReads = $starts('SELECT mo.id FROM macro_output mo');
-        $this->assertSame($windows, array_map(fn ($l) => array_slice($l['bindings'], -2), $idReads), 'one read per window of 2 ids, in order');
-        foreach ($idReads as $l) {
-            $this->assertStringContainsString('AND mo.id > ? AND mo.id <= ?', $l['query']);
-            $this->assertStringNotContainsString('LIMIT', $l['query'], 'no re-scan of the range per batch');
-        }
-        $this->assertCount(count($windows) - 1, $starts('INSERT INTO _mo_norm'), "each window's ids inserted; the empty last window inserts nothing");
+        $this->assertSame([0, $mine[1], $mine[3]], array_map(fn ($l) => end($l['bindings']), $idReads), 'each read after the last id of the page before');
+        foreach ($idReads as $l) $this->assertStringContainsString('AND mo.id > ? ORDER BY mo.id LIMIT 2', $l['query']);
+        $this->assertCount(3, $starts('INSERT INTO _mo_norm'), "each page's ids inserted");
     }
     // ---- I4: tag-own --from-id note ----
 
