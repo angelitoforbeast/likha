@@ -18,6 +18,8 @@ use Tests\Feature\Company\Slice368dC\SliceCTestCase;
  * the owner private summary and breakdown, the CPP snapshot save and the timeline reads, the supply excluded pages and
  * J&T supply, the conversation flows, the Pancake list and chat page id, page settings (read, preload, write, cell save)
  * and the page checks (ensurePage, pageNameTaken). A step that stops on sqlite is compared up to where it stops.
+ * Spec 457: re-recorded for the owner private summary's one new statement (the Pricing (AI) read of page_settings, once
+ * per request, with the switch off and on); nothing else in the fixture changed.
  */
 class OneCompanySqlTest extends SliceCTestCase
 {

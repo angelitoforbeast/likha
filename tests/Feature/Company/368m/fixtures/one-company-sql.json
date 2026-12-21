@@ -601,6 +601,16 @@
                     [
                         "2026-12-01"
                     ]
+                ],
+                [
+                    "select \"id\", \"page_name\", \"provider\", \"key\", \"value\", \"is_secret\" from \"page_settings\" where \"active\" = ? and ((\"provider\" = ? and \"key\" = ?) or (\"provider\" = ? and \"key\" = ?)) order by \"id\" asc",
+                    [
+                        true,
+                        "analyst",
+                        "promo_ai",
+                        "chatbot",
+                        "price"
+                    ]
                 ]
             ],
             "cache": [
@@ -2060,6 +2070,16 @@
                     "select max(\"snapshot_date\") as aggregate from \"item_hold_snapshots\" where \"snapshot_date\" <= ?",
                     [
                         "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"id\", \"page_name\", \"provider\", \"key\", \"value\", \"is_secret\" from \"page_settings\" where \"active\" = ? and ((\"provider\" = ? and \"key\" = ?) or (\"provider\" = ? and \"key\" = ?)) order by \"id\" asc",
+                    [
+                        true,
+                        "analyst",
+                        "promo_ai",
+                        "chatbot",
+                        "price"
                     ]
                 ]
             ],
