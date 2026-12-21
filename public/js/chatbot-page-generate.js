@@ -39,6 +39,14 @@
     if (offer && (offer.choices || []).indexOf(f.shipping_show) === -1) f.shipping_show = offer.default_show;
     return f;
   }
+  /**
+   * Amendment 456-6: the fee step once the company's steps arrive: the saved step if the company may pick it, else the
+   * company's default (Loop 3 for a company that may hold the fee back, Main Flow otherwise). Never the read-only
+   * Main Flow the form shows while the steps are unknown.
+   */
+  function arrivedShow(saved, offer) {
+    return (offer.choices || []).indexOf(saved) !== -1 ? saved : offer.default_show;
+  }
   /** Spec 456: the saved form (gen_inputs JSON), or {} when there is none or it cannot be read. */
   function inputsFrom(text) {
     try { var v = JSON.parse(String(text || '')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; }
@@ -313,7 +321,8 @@
     var paint = function () { paintForm(); paintRes(); paintFoot(); };
 
     var read = function () {
-      box.querySelectorAll('[data-gf]').forEach(function (e) { form[e.dataset.gf] = e.value; });
+      // Amendment 456-6: until the company's steps arrive the fee step select is a read-only placeholder: not read.
+      box.querySelectorAll('[data-gf]').forEach(function (e) { if (!offer && e.dataset.gf === 'shipping_show') return; form[e.dataset.gf] = e.value; });
       // Spec 456: the price mode's amounts, the variables, the photo picks and the ticks.
       box.querySelectorAll('[data-gm]').forEach(function (e) { var p = e.dataset.gm.split('.'); (form[p[0]] = form[p[0]] || {})[p[1]] = e.value; });
       box.querySelectorAll('[data-gv]').forEach(function (e) { (form.vars = form.vars || {})[e.dataset.gv] = e.value; });
@@ -417,9 +426,10 @@
       estimate = r.data;
       // Spec 456: the company's steps and the variables: the form is painted again with them.
       if (r.data.generate_offer && !offer && !form.appointments) {
+        var show = form.shipping_show;
         if (state === 'form') read();
         offer = r.data.generate_offer;
-        if ((offer.choices || []).indexOf(form.shipping_show) === -1) form.shipping_show = offer.default_show;
+        form.shipping_show = arrivedShow(show, offer);
         if (state === 'form') paintForm();
       }
       paintRes(); paintFoot();
@@ -479,6 +489,6 @@
     next(0);
   }
 
-  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor, handAsk: handAsk,
+  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom, arrivedShow: arrivedShow, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor, handAsk: handAsk,
     inputsFrom: inputsFrom, hasPrice: hasPrice, listed: listed};
 })();

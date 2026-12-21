@@ -17,7 +17,8 @@ Branch `feat/456-generate-templates` (base `origin/main` 8b3bfab6). Nothing has 
 | 37b529f4 | 456-4 parts 1–4: the team's own values kept, own business rules for public companies, the customer's name and details in the Loop 3 Form, one "Shipping Fee:" label |
 | 9448182a | 456-4 part 5: texts read naturally (real discount, whole-phrase cuts, "2 PCS", the split sentence) and the sample file |
 | 760e7ab6 | this result, updated for 456-4 |
-| (last) | 456-5: the % OFF rounded to the nearest 10, its test, and this result |
+| 85b52cae | 456-5: the % OFF rounded to the nearest 10, its test, and this result |
+| (last) | 456-6: the fee step on opening is the saved one or the company's default, its test, and this result |
 
 ## Amendments (verbatim, part of the spec)
 
@@ -91,6 +92,26 @@ Amendment 456-5 (owner, 2026-12-21: real percent, but "kahit almost tugma, ex 41
 Then rerun the Generate tests and the samples test (not the full suite unless something outside Generate changes). Reply with the commit and totals.
 
 **How it was built (456-5).** `GenerateOffer::discount` rounds the real percent, `(1 − price / Price Before) × 100`, to the nearest 10, with an exact 5 rounding up. It rounds the real value as it is, not a whole number first, so 24.6% gives 20 and 25.0% gives 30. Under 10 after rounding (below 5% off), there is no % line and no crossed-out price. The test `test_S_456_5_the_discount_is_rounded_to_the_nearest_ten` covers every example above, plus 35→40, 85→90, 5→10, 4%→none, the same price, Price Before under the price, and no Price Before, and checks the Main Flow lines for 39% and 4%. The samples file did not change: its cases are 40.08% and 50.08%, so they show 40 and 50.
+
+Amendment 456-6 (reviewer's decision, bug found by the bot copy; record it in the result). Same branch, test-first, no push.
+
+| Change | Why |
+|---|---|
+| In public/js/chatbot-page-generate.js the form is painted before the estimate answer with the company's allowed shipping steps arrives; the shipping-step select is then read-only with only "Main Flow", and when the answer arrives the script reads the form back (formFrom) and Main Flow sticks. Result: Likha/Incepxion open on Main Flow instead of their default Loop 3, and a page's saved step (e.g. Loop 2 in gen_inputs) is lost. Fix: the first read after the steps arrive must not take the shipping step from the placeholder select; use the saved step if allowed, else the company default (Loop 3 for "later" companies, Main Flow otherwise). The server must also not default a missing/invalid step to Main Flow for a "later" company without the form having sent it — check and state. | Owner wants Likha/Incepxion to hide the fee by default; a silent Main Flow shows it |
+| Tests (JS/script test the 450/456 way, and a feature test if the server side changes): Likha opens on Loop 3; a saved Loop 2 stays Loop 2; a fixed-Main-Flow company stays Main Flow. Rerun the Generate tests. | Proof |
+
+**How it was built (456-6).**
+- `public/js/chatbot-page-generate.js` (`chatbot-page-editor.js` is unchanged):
+  - New `arrivedShow(saved, offer)`, exported on `CbGenerate`: the saved step if it is in the company's `choices`, else `default_show`.
+  - When the estimate brings `generate_offer`, the handler keeps `form.shipping_show` from before `read()` (the saved step from `gen_inputs`, or '' when there is none) and then sets `form.shipping_show = arrivedShow(show, offer)`. The old check, which kept any allowed value including the placeholder's `main_flow`, is gone.
+  - `read()` skips the fee step select while the company's steps are unknown, so a Generate pressed before the estimate arrives sends the saved step or nothing (and the site picks the default), never the placeholder's Main Flow.
+- **Server: no change needed (checked).** `GenerateOffer::of()` uses `shipping_show ?: defaultShow($co)`, so a missing or empty step is Loop 3 for a `later` company and Main Flow otherwise. `GenerateOffer::errors()` refuses an unknown step and a held-back step for an `upfront` company with a 422; it never turns either into Main Flow. Already covered by `PageGenerate456OfferTest` (Likha with no step → `loop_3`; `loop_9` → 422).
+- Test: `PageGenerate450ScriptTest::test_S_456_6_the_fee_step_on_arrival_is_the_saved_one_or_the_companys_default` (node):
+  - Likha with no saved step opens on Loop 3;
+  - a saved Loop 2 stays Loop 2, and a saved Main Flow stays Main Flow;
+  - a company fixed to the Main Flow stays Main Flow, whatever was saved;
+  - an unknown step falls back to the company's default;
+  - source checks for the handler's order and for `read()` skipping the placeholder.
 
 ## Where the templates live and how to edit them
 
@@ -227,7 +248,7 @@ New tests:
   - the steps and variables sent to the editor
 - `PageGenerate456SamplesTest` (456-4): 4 tests. The three sample cases through `PageGenerate::fill` with the fixture's slots and every check listed under decision 5; the sample file is the current output; whole-phrase slot cuts; the computed discount.
 - `PlatformGenerate456Test`: 3 tests. Template edit, refusal and reset on the platform screen; the shipping setting per company; 404 for company users and on likhaaitech.com.
-- `PageGenerate450ScriptTest`: 2 new tests. The form starts from the saved form and the company's steps, every field is listed, and Select all ticks every field.
+- `PageGenerate450ScriptTest`: 3 new tests (the third for 456-6). The form starts from the saved form and the company's steps, every field is listed, and Select all ticks every field.
 
 ### Changed assertions (behaviour changed by this spec)
 

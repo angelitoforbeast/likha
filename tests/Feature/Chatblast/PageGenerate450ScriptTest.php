@@ -79,6 +79,34 @@ class PageGenerate450ScriptTest extends TestCase
         $this->assertSame([], $this->call('inputsFrom', 'not json'));
     }
 
+    /**
+     * Amendment 456-6: the form is painted before the company's steps arrive, with a read-only "Main Flow" placeholder.
+     * Once they arrive, the fee step is the saved one if the company may pick it, else the company's default: never the
+     * placeholder's Main Flow.
+     */
+    public function test_S_456_6_the_fee_step_on_arrival_is_the_saved_one_or_the_companys_default(): void
+    {
+        $later = ['default_show' => 'loop_3', 'choices' => ['main_flow', 'loop_1', 'loop_2', 'loop_3']];
+        $fixed = ['default_show' => 'main_flow', 'choices' => ['main_flow']];
+        // Likha with no saved step (formFrom before the steps arrive gives ''): Loop 3.
+        $this->assertSame('', $this->call('formFrom', ['$fn' => 'function () { return ""; }'], null)['shipping_show']);
+        $this->assertSame('loop_3', $this->call('arrivedShow', '', $later));
+        // A page's saved Loop 2 stays Loop 2.
+        $val = ['$fn' => 'function (k) { return k === "gen_inputs" ? ' . json_encode(json_encode(['shipping_show' => 'loop_2'])) . ' : ""; }'];
+        $this->assertSame('loop_2', $this->call('formFrom', $val, null)['shipping_show']);
+        $this->assertSame('loop_2', $this->call('arrivedShow', 'loop_2', $later));
+        $this->assertSame('main_flow', $this->call('arrivedShow', 'main_flow', $later), 'a saved Main Flow is the team\'s choice');
+        // A company fixed to the Main Flow stays Main Flow, whatever was saved.
+        $this->assertSame('main_flow', $this->call('arrivedShow', 'loop_2', $fixed));
+        $this->assertSame('main_flow', $this->call('arrivedShow', '', $fixed));
+        $this->assertSame('loop_3', $this->call('arrivedShow', 'nonsense', $later));
+        $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-generate.js');
+        // The handler keeps the step from before the read and sets it after; read() never takes the placeholder select.
+        $this->assertStringContainsString("var show = form.shipping_show;\n        if (state === 'form') read();\n        offer = r.data.generate_offer;\n        form.shipping_show = arrivedShow(show, offer);", $src);
+        $this->assertStringContainsString("if (!offer && e.dataset.gf === 'shipping_show') return;", $src);
+        $this->assertStringNotContainsString("if ((offer.choices || []).indexOf(form.shipping_show) === -1) form.shipping_show = offer.default_show;", $src);
+    }
+
     /** Spec 456: every field Generate wrote is listed (an unchanged one too); never an empty or failed one. */
     public function test_S_456_the_dialog_lists_every_field_and_select_all_ticks_all_but_the_teams_own(): void
     {
