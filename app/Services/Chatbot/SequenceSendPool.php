@@ -328,8 +328,9 @@ class SequenceSendPool extends TicketPool
     /** Ang lane ng page: [key, botcake?]; ang key ng Botcake ay ang sha1 ng token (kahati ng lahat ng padala sa page). */
     private function laneOf(string $page): array
     {
-        if (ChatbotProvider::name($page) === ChatbotProvider::GATEWAY) return ['gw:' . sha1($page), false];
-        if (ChatbotProvider::name($page) === ChatbotProvider::META) return ['meta:' . sha1($page), false]; // spec 454
+        $way = ChatbotProvider::name($page); // read once (spec 454 review: no second read per claim)
+        if ($way === ChatbotProvider::GATEWAY) return ['gw:' . sha1($page), false];
+        if ($way === ChatbotProvider::META) return ['meta:' . sha1($page), false]; // spec 454
         $token = $this->token($page);
 
         return [$token === '' ? '' : sha1($token), true];
@@ -407,7 +408,8 @@ class SequenceSendPool extends TicketPool
             $page = (string) $row->page_name;
             $ref = ChatbotProvider::ref();
             // Spec 454: a meta page's step (one queued before the page moved to meta) goes straight to Meta, as UPDATE.
-            if (ChatbotProvider::name($page) === ChatbotProvider::META) {
+            $way = ChatbotProvider::name($page);
+            if ($way === ChatbotProvider::META) {
                 $this->takeMeta($id, $row);
                 return;
             }
@@ -418,7 +420,7 @@ class SequenceSendPool extends TicketPool
                 return;
             }
             $messages = (array) (json_decode((string) $row->payload, true)['messages'] ?? []);
-            if (ChatbotProvider::name($page) === ChatbotProvider::GATEWAY) {
+            if ($way === ChatbotProvider::GATEWAY) {
                 $gp = new GatewayProvider();
                 $q = $gp->request($page, (string) $row->page_id, (string) $row->psid, $messages, $ref, MessagingProvider::UPDATE);
                 if ($q === null) {
