@@ -74,11 +74,38 @@ class PageGenerate
             return $e;
         }
         if (self::str($form, 'product_name', 120) === '') $e['product_name'] = 'Type the product name.';
-        if (!self::prices($form)) $e['prices'] = 'Add at least one price option with its price.';
+        // Spec 456: the price mode and its amounts (GenerateOffer), and where the shipping fee first shows, as the company allows.
+        $e += GenerateOffer::errors($form, Company::current());
         if (!in_array(self::str($form, 'language', 20) ?: 'Taglish', self::LANGUAGES, true)) $e['language'] = 'Pick a language.';
         foreach (self::photos($form) as $p) if (!preg_match('#^https?://#i', $p)) { $e['product_photos'] = 'Use photo links that start with https://.'; break; }
+        // Spec 456: the photo picked for the Main Flow picture and each follow-up: none, or one of the product photos.
+        $count = count(self::photos($form));
+        foreach (is_array($form['images'] ?? null) ? $form['images'] : [] as $k => $v) {
+            if (!is_string($k) || !preg_match('/^(picture|seq_\d{1,2})$/', $k)) { $e['images'] = 'Pick the photos of the Main Flow and the follow-ups only.'; break; }
+            $v = is_scalar($v) ? trim((string) $v) : '';
+            if ($v !== '' && (!ctype_digit($v) || (int) $v >= $count)) { $e['images'] = 'Pick a photo from the product photos, or none.'; break; }
+        }
 
         return $e;
+    }
+
+    /**
+     * Spec 456: the fields written from the house templates (GenerateTemplates) on an Orders page; the AI fills only the
+     * slots of those that have any (GenerateSlots).
+     */
+    public const TEMPLATED = ['main_flow', 'main_flow_2', 'fill_up_form', 'loop_3_form', 'prompt_1', 'prompt_2', 'prompt_3'];
+    /** Spec 456: the form of the last Generate, saved with the page (an editor-only field). */
+    public const INPUTS_KEY = 'gen_inputs';
+
+    public static function templated(string $key): bool
+    {
+        return in_array($key, self::TEMPLATED, true) || (bool) preg_match('/^seq_\d+$/', $key);
+    }
+
+    /** Spec 456: the pictures that are a product photo the person picked (none by default), never made by the AI. */
+    public static function picked(string $key): bool
+    {
+        return $key === 'picture' || (bool) preg_match('/^seq_img_\d+$/', $key);
     }
 
     /** The cost before it runs: the question's size and an answer of about 260 tokens per text field. */
@@ -89,11 +116,16 @@ class PageGenerate
         // Amendment 421b-2: every call's question (the built-in call and the own-field calls).
         $in = 0;
         $out = 0;
-        foreach (self::calls($plan) as $call) {
-            [$system, $user] = $this->question($page, $form, $call);
+        $vars = self::offerVars($form);
+        foreach (self::calls($plan, $form) as $call) {
+            [$system, $user] = $this->question($page, $form, $call, $vars);
             $in += (int) ceil((mb_strlen($system) + mb_strlen($user)) / 3.5);
-            // Spec 450: the prompts call writes one long product guide.
-            $out += $call['kind'] === 'prompts' ? GenerateRoles::PROMPT_TOKENS_TYPICAL : 260 * count($call['texts']) + 40 * count($call['images']);
+            // Spec 456: the slots are short; the details call writes a description and a few fields.
+            $out += match ($call['kind']) {
+                'details' => 1500,
+                'slots' => 150 * count($call['texts']),
+                default => 260 * count($call['texts']) + 40 * count($call['images']),
+            };
         }
         $texts = count($plan['texts']) + count($plan['own_texts']);
         $images = count($plan['images']) + count($plan['own_images']);
@@ -201,9 +233,15 @@ class PageGenerate
                 'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !$hand, 'hand' => $hand];
         };
 
+        $orders = $plan['type'] !== BusinessType::APPOINTMENTS;
+        // Spec 456: the offer of the form (its price mode, where the fee shows) gives every price of every text.
+        $offer = $orders ? GenerateOffer::of($form, Company::current()) : null;
+        $vars = $offer['vars'] ?? [];
+        $want = fn (string $key) => isset($labels[$key]) && ($only === null || in_array($key, $only, true));
+
         // The product itself: the form's values, as typed.
-        foreach ($this->inputs($form, $plan['type']) as $key => $value) {
-            if (isset($labels[$key]) && ($only === null || in_array($key, $only, true))) $row($key, 'text', $value);
+        foreach ($this->inputs($form, $plan['type'], $offer) as $key => $value) {
+            if ($want($key)) $row($key, 'text', $value);
         }
 
         $cost = ['provider' => null, 'model' => null, 'tokens_in' => null, 'tokens_out' => null, 'usd' => null, 'php' => null];
@@ -211,13 +249,16 @@ class PageGenerate
         $texts = [];
         $imageText = [];
         $failed = [];
+        $slots = [];
+        $filled = [];
+        $notes = [];
         // Amendment 421b-2: call 1 writes the built-in fields; the company's own fields follow in calls of at most
-        // OWN_PER_CALL, each with the same time and token caps. The cost is the sum of every call.
-        $knowledge = null;
-        foreach (self::calls($plan) as $n => $call) {
-            [$system, $user] = $this->question($page, $form, $call);
+        // OWN_PER_CALL, each with the same time and token caps. The cost is the sum of every call. Spec 456: on an Orders
+        // page the product details first (when asked), then the AI's texts, then the slots of the house messages.
+        foreach (self::calls($plan, $form) as $n => $call) {
+            [$system, $user] = $this->question($page, $form, $call, $vars);
             // Spec 450: the prompts call writes a long guide, with its own max output; every other call the usual one.
-            $ai = app(PageGenerateAi::class)->limit($call['kind'] === 'prompts' ? GenerateRoles::PROMPT_TOKENS : null)->ask($page, $system, $user);
+            $ai = app(PageGenerateAi::class)->ask($page, $system, $user);
             [$m] = ChatbotAiCost::of($ai['model'], $ai['tokens_in'], $ai['tokens_out']);
             if ($m !== null) $micros = ($micros ?? 0) + $m;
             $cost = ['provider' => $ai['provider'], 'model' => $ai['model'],
@@ -226,28 +267,34 @@ class PageGenerate
                 'usd' => $micros === null ? null : round($micros / 1e6, 4), 'php' => $micros === null ? null : round($micros / 1e6 * (float) config('services.chatbot.usd_php', 58), 2)];
             if (!$ai['ok']) {
                 // The built-in call failing fails the run, as before; an own-field call marks only its own fields.
-                if ($n === 0 && $call['kind'] === 'main') return ['state' => 'failed', 'error' => $ai['error'] ?? 'The AI did not answer.', 'cost' => $cost, 'fields' => $fields];
+                if ($call['kind'] === 'main') return ['state' => 'failed', 'error' => $ai['error'] ?? 'The AI did not answer.', 'cost' => $cost, 'fields' => $fields];
+                // Spec 456: without the details the texts still come, from what the form has.
+                if ($call['kind'] === 'details') { $notes[] = 'The product details were not filled: ' . ($ai['error'] ?? 'the AI did not answer.'); continue; }
                 foreach ([...$call['texts'], ...$call['images']] as $k) $failed[$k] = $ai['error'] ?? 'The AI did not answer.';
                 continue;
             }
-            if ($call['kind'] === 'prompts') {
-                $knowledge = is_scalar($ai['answer']['knowledge'] ?? null) ? trim((string) $ai['answer']['knowledge']) : '';
-                // An answer without a guide is said, not built into prompts that only look complete.
-                if ($knowledge === '') foreach ($call['texts'] as $k) $failed[$k] = 'The AI wrote no product guide for the prompts. Regenerate them.';
+            if ($call['kind'] === 'details') {
+                $filled = GenerateSlots::details($ai['answer'] ?? null, $call['detail_keys']);
+                $vars = array_replace($vars, $filled);
+                if ($offer) $offer['vars'] = array_replace($offer['vars'], $filled);
+                continue;
+            }
+            if ($call['kind'] === 'slots') {
+                $answer = is_array($ai['answer']['slots'] ?? null) ? $ai['answer']['slots'] : [];
+                foreach ($call['texts'] as $k) $slots[$k] = GenerateSlots::clean($k, $answer[$k] ?? null);
                 continue;
             }
             $texts += is_array($ai['answer']['texts'] ?? null) ? $ai['answer']['texts'] : [];
             $imageText += is_array($ai['answer']['images'] ?? null) ? $ai['answer']['images'] : [];
         }
-        // Spec 450: an Orders page's prompts and Loop 3 Form are built for the main flow's roles (never the AI's words for
-        // the role); a prompt carries the product guide the prompts call wrote.
-        if ($plan['type'] !== BusinessType::APPOINTMENTS) {
-            $product = self::str($form, 'product_name', 120);
-            $lang = self::str($form, 'language', 20) ?: 'Taglish';
-            $facts = GenerateRoles::facts($form, self::prices($form));
-            foreach (array_intersect($plan['texts'], GenerateRoles::BUILT) as $key) {
-                if (isset($failed[$key])) continue;
-                $texts[$key] = $key === 'loop_3_form' ? GenerateRoles::loop3Form($product) : GenerateRoles::prompt($key, $product, $lang, $facts, (string) $knowledge);
+        // Spec 456 (was 450's role frames): an Orders page's messages, forms, follow-ups and Loop prompts are the house
+        // templates filled with the form's variables; the AI's words go only into the slots, and the Loop prompts are the
+        // staff's own text with only their variables replaced.
+        if ($offer) {
+            $mv = GenerateOffer::messageVars($offer, $form);
+            foreach ($plan['texts'] as $key) {
+                if (isset($failed[$key]) || !self::templated($key)) continue;
+                $texts[$key] = self::fill($key, $offer, $mv, $slots[$key] ?? []);
             }
         }
         foreach ([...$plan['texts'], ...$plan['own_texts']] as $key) {
@@ -260,8 +307,16 @@ class PageGenerate
         $photos = self::photos($form) ?: self::photos(['product_photos' => (string) ($was['product_photos'] ?? '')]);
         $folder = ImageHost::folder($this->screen->pageId($page) ?: $page);
         $missing = !$this->host->hasKey();
+        $picks = is_array($form['images'] ?? null) ? $form['images'] : [];
         foreach ([...$plan['images'], ...$plan['own_images']] as $i => $key) {
             if (isset($failed[$key])) { $row($key, 'image', '', $failed[$key]); continue; }
+            // Spec 456: the Main Flow picture and each follow-up's are the photo picked on the form, as it is; none: no row.
+            if ($orders && self::picked($key)) {
+                $pick = $picks[$key === 'picture' ? 'picture' : 'seq_' . substr($key, 8)] ?? '';
+                $pick = is_scalar($pick) ? trim((string) $pick) : '';
+                if ($pick !== '' && ctype_digit($pick) && isset($photos[(int) $pick])) $row($key, 'image', $photos[(int) $pick]);
+                continue;
+            }
             $t = is_array($imageText[$key] ?? null) ? $imageText[$key] : [];
             $name = $plan['type'] === BusinessType::APPOINTMENTS ? self::str($form, 'business_name', 120) : self::str($form, 'product_name', 120);
             $title = self::clip((string) ($t['title'] ?? ''), 60) ?: $name;
@@ -275,7 +330,64 @@ class PageGenerate
             $row($key, 'image', $up['ok'] ? $up['url'] : '', $up['ok'] ? null : 'Not uploaded: ' . $up['error']);
         }
 
-        return ['state' => 'done', 'fields' => $fields, 'cost' => $cost, 'photos_read' => $photos ? count(array_filter($photos, [PageImages::class, 'readable'])) : 0];
+        // Spec 456: the form itself (with the details the AI filled), saved with the page so the next Generate starts from it.
+        if ($offer && $want(self::INPUTS_KEY)) {
+            $row(self::INPUTS_KEY, 'text', json_encode(self::savedForm($form, $filled), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        }
+
+        return ['state' => 'done', 'fields' => $fields, 'cost' => $cost, 'photos_read' => $photos ? count(array_filter($photos, [PageImages::class, 'readable'])) : 0]
+            + ($offer ? ['details' => $filled, 'notes' => $notes, 'shipping_show' => $offer['show']] : []);
+    }
+
+    /** Spec 456: a templated field of an Orders page, filled. */
+    private static function fill(string $key, array $offer, array $mv, array $slots): string
+    {
+        if (preg_match('/^prompt_(\d)$/', $key, $m)) {
+            return GenerateTemplate::plain(GenerateTemplates::prompt($key, $offer['mode']), GenerateOffer::promptVars($offer, (int) $m[1]));
+        }
+        $v = $mv;
+        foreach ($slots as $slot => $x) $v['slot.' . $slot] = $x;
+        if (preg_match('/^seq_(\d+)$/', $key, $m)) $v['default_cta'] = GenerateTemplates::defaultCta((int) $m[1]);
+        $tpl = GenerateTemplates::get($key);
+        // Past the twenty house follow-ups (a page with more steps), the house ones in turn.
+        if ($tpl === '' && isset($m[1])) $tpl = GenerateTemplates::get('seq_' . ((((int) $m[1]) - 1) % 20 + 1));
+
+        return GenerateTemplate::render($tpl, $v, GenerateTemplates::partials());
+    }
+
+    /** Spec 456: the variables of a form for the questions (before it is valid: its own inputs only). @return array<string, string> */
+    private static function offerVars(array $form): array
+    {
+        return GenerateOffer::errors($form, Company::current()) ? GenerateOffer::inputs($form) : GenerateOffer::of($form, Company::current())['vars'];
+    }
+
+    /** Spec 456: the form as it is saved in gen_inputs: known keys only, cut to size. @return array<string, mixed> */
+    public static function savedForm(array $form, array $filled = []): array
+    {
+        $out = [];
+        foreach (['product_name' => 120, 'item_name' => 120, 'selling_points' => 2000, 'who_buys' => 1000, 'language' => 20, 'price_mode' => 20, 'regular_price' => 40, 'shipping_show' => 20] as $k => $max) {
+            $out[$k] = self::str($form, $k, $max);
+        }
+        $out['product_photos'] = self::photos($form);
+        $sub = ['current' => ['per_piece', 'min_qty', 'shipping_fee', 'offer'], 'flexible' => ['item_price', 'shipping_fee', 'quantity', 'offer'],
+            'pure' => ['promo_price', 'offer', 'bundle', 'per_piece', 'qty_rule', 'selling_line']];
+        foreach ($sub as $mode => $keys) {
+            $o = is_array($form[$mode] ?? null) ? $form[$mode] : [];
+            foreach ($keys as $k) $out[$mode][$k] = self::str($o, $k, 500);
+        }
+        $given = is_array($form['vars'] ?? null) ? $form['vars'] : [];
+        $out['vars'] = [];
+        foreach ([...array_keys(GenerateOffer::DETAILS), ...array_keys(GenerateOffer::BUSINESS)] as $k) {
+            $v = $filled[$k] ?? self::str($given, $k, GenerateOffer::MAX_VAR);
+            if ($v !== '') $out['vars'][$k] = $v;
+        }
+        $out['ai_details'] = !empty($form['ai_details']);
+        $out['images'] = [];
+        foreach (is_array($form['images'] ?? null) ? $form['images'] : [] as $k => $v) {
+            if (is_string($k) && preg_match('/^(picture|seq_\d{1,2})$/', $k)) $out['images'][$k] = is_scalar($v) ? trim((string) $v) : '';
+        }
+
+        return $out;
     }
 
     /**
@@ -312,23 +424,31 @@ class PageGenerate
      * OWN_PER_CALL at most each. Each is a plan of its own for question().
      * @return array<int, array{texts: array<int, string>, images: array<int, string>, steps: int, own: array<string, string>, own_call: bool}>
      */
-    private static function calls(array $plan): array
+    private static function calls(array $plan, array $form = []): array
     {
         $calls = [];
         $type = $plan['type'] ?? BusinessType::ORDERS;
-        // Spec 450: on an Orders page the prompts and the Loop 3 Form are not the main call's: the prompts get a call of
-        // their own (the product guide, after the others), the Loop 3 Form none.
+        // Spec 456 (was 450's prompts call): on an Orders page the house templates are not the main call's. The AI fills
+        // the slots of the messages and follow-ups in a call of its own; the forms and the Loop prompts take no AI. The
+        // picked pictures take none either. Asked on the form: the empty product details first.
         $orders = $type !== BusinessType::APPOINTMENTS;
-        $mainTexts = $orders ? array_values(array_diff($plan['texts'], GenerateRoles::BUILT)) : $plan['texts'];
-        if ($mainTexts || $plan['images']) $calls[] = ['kind' => 'main', 'texts' => $mainTexts, 'images' => $plan['images'], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => false, 'type' => $type];
+        $mainTexts = $orders ? array_values(array_filter($plan['texts'], fn ($k) => !self::templated($k))) : $plan['texts'];
+        $mainImages = $orders ? array_values(array_filter($plan['images'], fn ($k) => !self::picked($k))) : $plan['images'];
+        $slotted = $orders ? array_values(array_filter($plan['texts'], fn ($k) => GenerateSlots::specs($k) !== [])) : [];
+        $base = ['images' => [], 'steps' => $plan['steps'], 'own' => [], 'own_call' => false, 'type' => $type];
+        if ($orders && !empty($form['ai_details']) && ($slotted || array_intersect($plan['texts'], GenerateRoles::PROMPTS))) {
+            $given = GenerateOffer::inputs($form);
+            $empty = array_values(array_filter(array_keys(GenerateOffer::DETAILS), fn ($k) => trim((string) (is_array($form['vars'] ?? null) ? ($form['vars'][$k] ?? '') : '')) === ''));
+            if ($empty && $given['Item_Name'] !== '') $calls[] = ['kind' => 'details', 'texts' => [], 'detail_keys' => $empty] + $base;
+        }
+        if ($mainTexts || $mainImages) $calls[] = ['kind' => 'main', 'texts' => $mainTexts, 'images' => $mainImages, 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => false, 'type' => $type];
+        if ($slotted) $calls[] = ['kind' => 'slots', 'texts' => $slotted] + $base;
         $own = [...array_map(fn ($k) => [$k, 'texts'], $plan['own_texts']), ...array_map(fn ($k) => [$k, 'images'], $plan['own_images'])];
         foreach (array_chunk($own, self::OWN_PER_CALL) as $chunk) {
             $call = ['kind' => 'own', 'texts' => [], 'images' => [], 'steps' => $plan['steps'], 'own' => $plan['own'], 'own_call' => true, 'type' => $type];
             foreach ($chunk as [$k, $kind]) $call[$kind][] = $k;
             $calls[] = $call;
         }
-        $prompts = $orders ? array_values(array_intersect($plan['texts'], GenerateRoles::PROMPTS)) : [];
-        if ($prompts) $calls[] = ['kind' => 'prompts', 'texts' => $prompts, 'images' => [], 'steps' => $plan['steps'], 'own' => [], 'own_call' => false, 'type' => $type];
 
         return $calls;
     }
@@ -366,12 +486,25 @@ class PageGenerate
     }
 
     /** @return array{0: string, 1: string} the system and user parts of the question */
-    private function question(string $page, array $form, array $plan): array
+    private function question(string $page, array $form, array $plan, array $vars = []): array
     {
         $lang = self::str($form, 'language', 20) ?: 'Taglish';
         if (($plan['type'] ?? BusinessType::ORDERS) === BusinessType::APPOINTMENTS) return $this->bookingQuestion($form, $plan, $lang);
-        // Spec 450: the prompts call asks only for the product guide, from the page's facts.
-        if (($plan['kind'] ?? 'main') === 'prompts') return GenerateRoles::question(GenerateRoles::facts($form, self::prices($form)), $lang);
+        $vars = $vars ?: self::offerVars($form);
+        // Spec 456: the product details (the tool's autofill) and the slots of the house messages.
+        if (($plan['kind'] ?? 'main') === 'details') return GenerateSlots::detailsQuestion($form, $vars, $plan['detail_keys']);
+        if (($plan['kind'] ?? 'main') === 'slots') {
+            $t = fn (string $v, int $max = 3000) => GenerateSlots::text($v, $max) ?: '-';
+            $mode = self::str($form, 'price_mode', 20);
+
+            return GenerateSlots::question($plan['texts'], [
+                'item' => $t($vars['Item_Name'] ?? '', 120), 'selling_mode' => GenerateOffer::MODES[$mode] ?? '-', 'qty' => $t($vars['Quantity'] ?? '', 20),
+                'promo' => $t($vars['CF_BUNDLE'] ?? '', 120), 'PRODUCT_DESCRIPTION' => $t($vars['PRODUCT_DESCRIPTION'] ?? ''), 'benefits' => $t($vars['PRODUCT_BENEFITS'] ?? ''),
+                'PRODUCT_USES' => $t($vars['PRODUCT_USES'] ?? ''), 'features' => $t($vars['PRODUCT_FEATURE'] ?? ''), 'who_buys' => $t(self::str($form, 'who_buys', 1000)),
+                'language' => $lang,
+            ], $lang);
+        }
+        $offer = GenerateOffer::errors($form, Company::current()) ? null : GenerateOffer::of($form, Company::current());
         $about = [];
         foreach ($plan['texts'] as $k) {
             if (isset($plan['own'][$k])) { $about[$k] = 'the page\'s own field "' . $plan['own'][$k] . '": write what its name asks for, from the product facts; one short text'; continue; }
@@ -388,12 +521,14 @@ class PageGenerate
             . "Language: {$lang}" . ($lang === 'Taglish' ? ' (casual Filipino mixed with English, polite with po/opo)' : '') . ".\n"
             . "Write only from the product facts given; never invent claims, prices, stocks or deadlines that are not in them. Use {name} where the customer's first name fits. Keep each message under 900 characters; no markdown, no hashtags.\n"
             . "Answer with one JSON object: {\"texts\": {<field key>: <text>}, \"images\": {<field key>: {\"title\": <2 to 6 words for the picture>, \"sub\": <one short line or empty>}}} with exactly the keys asked.";
+        // Spec 456: the price as the offer has it (what the customer pays in all, by cash on delivery).
+        $b = $offer['basics'] ?? null;
         $user = "Product: " . self::str($form, 'product_name', 120) . "\n"
-            . "Price options: " . implode('; ', array_map(fn ($o) => $o[0] . ' = PHP ' . $o[1], self::prices($form))) . "\n"
-            . "Quantity per order: " . (self::str($form, 'quantity', 120) ?: '-') . "\n"
+            . "Price: " . ($b ? $b['final_pay'] . ' for ' . $b['qty_label'] . ' (COD' . ($b['free'] ? ', free shipping' : ', shipping included') . ')' : '-') . "\n"
+            . "Quantity per order: " . ($b ? $b['qty'] : '-') . "\n"
             . "Selling points: " . (self::str($form, 'selling_points', 2000) ?: '-') . "\n"
             . "Who buys: " . (self::str($form, 'who_buys', 1000) ?: '-') . "\n"
-            . "Promo: " . (self::str($form, 'promo', 1000) ?: 'none') . "\n\n"
+            . "Promo: " . (($b['promo'] ?? '') ?: 'none') . "\n\n"
             . "Texts to write:\n" . implode("\n", array_map(fn ($k, $a) => "- {$k}: {$a}", array_keys($about), $about)) . "\n\n"
             . "Pictures to word:\n" . implode("\n", array_map(fn ($k, $a) => "- {$k}: {$a}", array_keys($imgs), $imgs));
 
@@ -435,7 +570,7 @@ class PageGenerate
     }
 
     /** The product fields straight from the form (stored as the page's values); spec 424: the business of an Appointments page. @return array<string, string> */
-    private function inputs(array $form, string $type = BusinessType::ORDERS): array
+    private function inputs(array $form, string $type = BusinessType::ORDERS, ?array $offer = null): array
     {
         if ($type === BusinessType::APPOINTMENTS) {
             return array_filter([
@@ -447,19 +582,19 @@ class PageGenerate
                 'selling_points' => self::str($form, 'selling_points', 2000),
             ], fn ($v) => $v !== '');
         }
-        $prices = self::prices($form);
+        $offer ??= GenerateOffer::of($form, Company::current());
 
         return array_filter([
             'product_name' => self::str($form, 'product_name', 120),
-            // Spec 450: the amount first ("₱499 - 1 box / ₱899 - 2 boxes"), the shape ShopDetails::price and the content
-            // check read: the whole field is the first option's amount (SHOP DETAILS, the order's COD), each part its own.
-            'price' => implode(' / ', array_map(fn ($o) => '₱' . $o[1] . ' - ' . $o[0], $prices)),
-            'quantity' => self::str($form, 'quantity', 120),
+            // Spec 450's shape, amount first, read by ShopDetails::price (SHOP DETAILS, the order's COD). Spec 456: one
+            // amount, what the customer pays in all ("₱198 - 2 PCS PROMO"), the same as the Loop 3 total.
+            'price' => $offer['price'],
+            'quantity' => $offer['quantity'],
             'item_name_in_jnt_dashboard' => self::str($form, 'item_name', 120),
             'product_photos' => implode("\n", self::photos($form)),
             'selling_points' => self::str($form, 'selling_points', 2000),
             'who_buys' => self::str($form, 'who_buys', 1000),
-            'promo' => self::str($form, 'promo', 1000),
+            'promo' => $offer['vars']['CF_BUNDLE'],
         ], fn ($v) => $v !== '');
     }
 

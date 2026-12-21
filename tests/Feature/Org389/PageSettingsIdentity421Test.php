@@ -92,16 +92,20 @@ class PageSettingsIdentity421Test extends Org389TestCase
         });
         config(['services.image_host.key' => null]);
         $ceo = $this->person('likha', 'CEO');
-        $form = ['product_name' => 'Luna Serum', 'prices' => [['label' => '1 bottle', 'price' => '399']], 'language' => 'Taglish'];
+        // Spec 456: an Orders form has a price mode (was: price options).
+        $form = ['product_name' => 'Luna Serum', 'price_mode' => 'current', 'current' => ['per_piece' => '399', 'min_qty' => '1', 'shipping_fee' => '80'], 'language' => 'Taglish'];
 
         $start = $this->ps('POST', 'generate', ['page' => '5001', 'form' => $form], $ceo);
         $this->assertSame(200, $start['status']);
         $token = $start['body']['token'];
         $done = $this->ps('GET', 'generate-status', ['token' => $token], $ceo);
         $this->assertSame('done', $done['body']['state']);
+        // Spec 456: the Main Flow is the house template (was: the AI's text); the made pictures (after order) say why.
         $main = collect($done['body']['fields'])->firstWhere('key', 'main_flow');
-        $this->assertSame(['Hello po {name}!', 'Bago {name}'], [$main['was'], $main['new']]);
-        $this->assertSame('Not uploaded: Image Host key missing', collect($done['body']['fields'])->firstWhere('key', 'picture')['error']);
+        $this->assertSame('Hello po {name}!', $main['was']);
+        $this->assertStringContainsString('PANALONG-PANALO', $main['new']);
+        $this->assertSame('Bago {name}', collect($done['body']['fields'])->firstWhere('key', 'comment_pm')['new']);
+        $this->assertSame('Not uploaded: Image Host key missing', collect($done['body']['fields'])->firstWhere('key', 'after_order_img_1')['error']);
         // Not saved; another person (even of the same company) cannot read it.
         $this->assertSame('Hello po {name}!', DB::table('page_settings')->where('page_name', 'Luna Skin')->where('key', 'main_flow')->where('active', true)->value('value'));
         $this->assertSame(404, $this->ps('GET', 'generate-status', ['token' => $token], $this->person('likha', 'CEO', 'ceo2@example.test'))['status']);

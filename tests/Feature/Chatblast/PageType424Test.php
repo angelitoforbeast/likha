@@ -257,10 +257,11 @@ class PageType424Test extends ChatblastTestCase
     {
         $this->actingAs($this->user());
         app(ChatbotFields::class)->add('Clinic Note', 'appointments');
-        $form = ['product_name' => 'Kape', 'prices' => [['label' => '1 pack', 'price' => '399']], 'language' => 'Taglish'];
+        // Spec 456: an Orders form has a price mode (was: price options).
+        $form = ['product_name' => 'Kape', 'price_mode' => 'current', 'current' => ['per_piece' => '399', 'min_qty' => '1', 'shipping_fee' => '0'], 'language' => 'Taglish'];
         $token = $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $form])->assertOk()->json('token');
         $f = collect($this->getJson('/chatbot/pages-api/generate-status?token=' . $token)->json('fields'))->keyBy('key');
-        $this->assertStringContainsString('Price options: 1 pack = PHP 399', $this->asked[0]['user']);
+        $this->assertStringContainsString('Price: ₱399 for 1 PC (COD, shipping included)', $this->asked[0]['user']);
         $this->assertArrayNotHasKey('clinic_note', $f->all());
         $this->assertArrayNotHasKey('gen_business_name', $f->all());
         $this->assertSame('Kape', $f['product_name']['new']);

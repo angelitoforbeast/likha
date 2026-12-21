@@ -29,7 +29,7 @@ class ChatbotFields
      * or Sheets column, so pasted Sheets columns never shift. A column a company added itself with "+ Column" (e.g.
      * Promo) stays its column, as before.
      */
-    public const INPUT_KEYS = ['product_name', 'selling_points', 'who_buys', 'product_photos', 'promo', ...self::APPOINTMENT_INPUTS];
+    public const INPUT_KEYS = ['product_name', 'selling_points', 'who_buys', 'product_photos', 'promo', 'gen_inputs', ...self::APPOINTMENT_INPUTS];
     /**
      * Spec 424: the Generate inputs of an Appointments page (editor fields only, like INPUT_KEYS). Amendment 424-1: under the
      * reserved prefix GEN_PREFIX, which no "+ Column" name can make (add() refuses it), so a company's own column (e.g.
@@ -38,7 +38,7 @@ class ChatbotFields
     public const GEN_PREFIX = 'gen_';
     public const APPOINTMENT_INPUTS = ['gen_business_name', 'gen_business_services', 'gen_business_location', 'gen_business_hours'];
     /** Spec 424: what each field is used for (the page type), Orders, Appointments or Both (every other built-in field). */
-    public const ORDERS_ONLY = ['price', 'quantity', 'item_name_in_jnt_dashboard', 'shop_details', 'product_name', 'who_buys', 'promo'];
+    public const ORDERS_ONLY = ['price', 'quantity', 'item_name_in_jnt_dashboard', 'shop_details', 'product_name', 'who_buys', 'promo', 'gen_inputs'];
     public const USED_FOR = ['orders' => 'Orders', 'appointments' => 'Appointments', 'both' => 'Both'];
     /**
      * Spec 424: app_settings JSON {key: orders|appointments} of the columns added with "+ Column" (absent: both).

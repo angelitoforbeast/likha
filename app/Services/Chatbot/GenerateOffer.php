@@ -278,7 +278,11 @@ final class GenerateOffer
             elseif ($n < 3) $v['Shipping_Fee'] = $v['DELIVERY_FEE_MESSAGE'];
         }
         $out = [];
-        foreach (GenerateTemplates::loopKeys('prompt_' . $n) as $k) $out[$k] = GenerateRoles::clean((string) ($v[$k] ?? ''));
+        foreach (GenerateTemplates::loopKeys('prompt_' . $n) as $k) {
+            $x = GenerateRoles::clean((string) ($v[$k] ?? ''));
+            // Only the product details may run over lines: a name, price or rule cannot add a line of its own to the prompt.
+            $out[$k] = isset(self::DETAILS[$k]) ? $x : trim((string) preg_replace('/\s+/u', ' ', $x));
+        }
 
         return $out;
     }

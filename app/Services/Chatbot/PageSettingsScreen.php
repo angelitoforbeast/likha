@@ -46,7 +46,7 @@ class PageSettingsScreen
         'main_flow' => 'Main flow', 'main_flow_2' => 'Main flow 2', 'fill_up_form' => 'Fill-up form', 'loop_3_form' => 'Loop 3 form',
         'comment_pm' => 'Comment PM', 'selling_points' => 'Selling points', 'who_buys' => 'Who buys', 'product_photos' => 'Product photos',
         'promo' => 'Promo', 'shop_details' => 'Shop details', 'product_name' => 'Product name',
-        'gen_business_name' => 'Business name', 'gen_business_services' => 'Services', 'gen_business_location' => 'Location', 'gen_business_hours' => 'Hours',
+        'gen_inputs' => 'Generate inputs', 'gen_business_name' => 'Business name', 'gen_business_services' => 'Services', 'gen_business_location' => 'Location', 'gen_business_hours' => 'Hours',
     ];
 
     /** Spec 424: the tabs of an Appointments page (the same groups, its own words). */
@@ -72,6 +72,8 @@ class PageSettingsScreen
         'selling_points' => 'One per line. Used by Generate and the AI replies.',
         'who_buys' => 'Who the product is for. Used by Generate.',
         'promo' => 'The promo running now. Used by Generate.',
+        // Spec 456: the form of the last Generate (price mode, shipping fee step, product details, photo picks).
+        'gen_inputs' => 'The last Generate form of this page, saved with Save. Generate starts from it.',
         'gen_business_name' => 'The business as customers know it. Used by Generate.',
         'gen_business_services' => 'One per line: name - minutes - price. Used by Generate.',
         'gen_business_location' => 'The address or branch customers go to. Used by Generate.',

@@ -157,7 +157,7 @@ class PageSettingsApi
         $only = null;
         if (isset($params['only'])) {
             $plan = app(PageGenerate::class)->plan($page, null);
-            $known = array_merge($plan['texts'], $plan['images'], $plan['own_texts'], $plan['own_images'], ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'product_photos', 'selling_points', 'who_buys', 'promo', ...\App\Services\ChatbotFields::APPOINTMENT_INPUTS]);
+            $known = array_merge($plan['texts'], $plan['images'], $plan['own_texts'], $plan['own_images'], ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'product_photos', 'selling_points', 'who_buys', 'promo', PageGenerate::INPUTS_KEY, ...\App\Services\ChatbotFields::APPOINTMENT_INPUTS]);
             $only = is_array($params['only']) ? array_values(array_filter($params['only'], fn ($k) => is_string($k) && in_array($k, $known, true))) : [];
             if (!$only || count($only) > 60) return [422, ['error' => 'Pick a field that Generate writes.']];
         }
