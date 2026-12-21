@@ -47,5 +47,11 @@
         <env name="VAPID_PUBLIC_KEY" value=""/>
         <env name="VAPID_PRIVATE_KEY" value=""/>
         <env name="GATEWAY_FORCE_IPV4" value="false"/>
+        <!-- Spec 454: no server Meta app in tests even if the .env has one; the Meta tests set it (config). No typing call. -->
+        <env name="META_APP_ID" value=""/>
+        <env name="META_APP_SECRET" value=""/>
+        <env name="META_VERIFY_TOKEN" value=""/>
+        <env name="META_LOGIN_CONFIG_ID" value=""/>
+        <env name="META_TYPING" value="false"/>
     </php>
 </phpunit>

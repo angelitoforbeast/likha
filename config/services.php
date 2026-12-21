@@ -57,6 +57,29 @@ return [
         'data_health_at' => env('META_ADS_DATA_HEALTH_AT') ?: '12:00',
     ],
 
+    // Spec 454: the server's own Meta app, for pages whose chatbot.provider is meta (the site talks to Meta itself, no
+    // bot in between). One app per server; every company connects its pages through it. No app id or secret = off: the
+    // webhook answers 403 and no page uses meta. Part E: the platform admins' screen stores the same values in
+    // app_settings (Meta\MetaApp); these env values are the fallback.
+    'meta_app' => [
+        'app_id'          => env('META_APP_ID', ''),
+        'app_secret'      => env('META_APP_SECRET', ''),
+        'verify_token'    => env('META_VERIFY_TOKEN', ''),
+        'graph_version'   => env('META_GRAPH_VERSION') ?: 'v26.0',
+        'login_config_id' => env('META_LOGIN_CONFIG_ID', ''),
+        // "typing…" while the bot thinks (sender_action typing_on), once per customer per 15 s.
+        'typing'          => (bool) env('META_TYPING', true),
+        // The webhook's body limit (bytes) and the per-IP limit of failed signature checks per minute.
+        'max_body_bytes'  => 5 * 1024 * 1024,
+        'failed_verifications_per_minute' => 60,
+        // The per-page send limit: at most this many sends in any window of this many ms (cache-based, per page).
+        'page_sends_per_window' => max(1, (int) (env('META_PAGE_SENDS') ?: 40)),
+        'page_window_ms'  => max(1, (int) (env('META_PAGE_WINDOW_MS') ?: 1100)),
+        // A rate-limited (or never-reached) send is tried again after these waits (seconds), at most send_max_attempts in all.
+        'send_backoff'    => [2, 10, 30, 60],
+        'send_max_attempts' => 5,
+    ],
+
     // /ads_manager/payment/reconcile: vision model na bumabasa ng screenshot ng card statement (OPENAI_API_KEY),
     // at ang pdftotext binary para sa PDF (smalot/pdfparser kung wala).
     'card_statement' => [

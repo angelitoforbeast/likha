@@ -12,8 +12,13 @@ Route::post('/automation/macro-import', [AutomationController::class, 'macroImpo
 // naiwang GET ang block.
 Route::match(['get', 'post'], '/botcake/chat', [BotcakeChatController::class, 'receive'])->middleware('throttle:botcake-chat');
 
+// Spec 454: the server's own Meta app webhook (no session or CSRF). GET: Meta's handshake (verify token); POST: signed
+// with the app secret (VerifyMetaSignature, 403 without an app or a valid signature).
+Route::get('/meta/webhook', [\App\Http\Controllers\MetaWebhookController::class, 'verify']);
+Route::post('/meta/webhook', [\App\Http\Controllers\MetaWebhookController::class, 'receive'])->middleware(\App\Http\Middleware\VerifyMetaSignature::class);
+
 // Mga event ng Forbeast Gateway (pinirmahan ng webhook secret ng page, o ng GATEWAY_WEBHOOK_SECRET; walang session o CSRF).
-Route::post('/gateway/events', [\App\Http\Controllers\GatewayEventController::class, 'receive']);
+Route::post('/gateway/events',[\App\Http\Controllers\GatewayEventController::class, 'receive']);
 // Ang mga event ng pangalawang gateway (incepxionbot): sariling path, sinusuri ng sariling mga secret lang nito.
 Route::post('/gateway/events/{gateway}', [\App\Http\Controllers\GatewayEventController::class, 'receive'])->whereIn('gateway', [\App\Services\Chatbot\Gateways::INCEPXIONBOT]);
 // Ang mga botfield ng page, binabasa at pinapalitan mula sa Forbeast (pinirmahan ng webhook secret ng page lang, may timestamp).
