@@ -85,7 +85,12 @@ class MetaConnectTest extends MetaTestCase
         // A callback without the session's state is refused, and nothing is asked of Meta.
         Http::fake();
         $this->get('/meta/pages/callback?code=x&state=forged')->assertRedirect('/meta/pages')->assertSessionHas('error');
+        // Cancelled in the Facebook dialog (no code): a clear message, nothing stored.
+        parse_str((string) parse_url((string) $this->get('/meta/pages/connect')->headers->get('Location'), PHP_URL_QUERY), $q2);
+        $this->get('/meta/pages/callback?' . http_build_query(['error' => 'access_denied', 'state' => $q2['state']]))
+            ->assertSessionHas('error', 'Facebook sign-in was cancelled.');
         Http::assertNothingSent();
+        $this->assertSame(0, PageSetting::count());
     }
 
     public function test_S_454_02_3_connecting_subscribes_the_app_and_writes_the_page_rows(): void
