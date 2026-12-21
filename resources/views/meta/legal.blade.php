@@ -32,11 +32,7 @@
 @else
   <h1>Data deletion status</h1>
   <p>Confirmation code: <code>{{ $code }}</code></p>
-  @if ($done)
-    <p>This request was received and carried out on {{ \Illuminate\Support\Carbon::parse($done)->timezone('Asia/Manila')->format('M j, Y g:i A') }} (Manila time): the page access you gave was removed.</p>
-  @else
-    <p>No request with this code is known.</p>
-  @endif
+  <p>This request was received and carried out on {{ \Illuminate\Support\Carbon::parse($done)->timezone('Asia/Manila')->format('M j, Y g:i A') }} (Manila time): the page access you gave was removed.</p>
 @endif
 </body>
 </html>

@@ -220,7 +220,8 @@ class MetaConnectTest extends MetaTestCase
         $this->assertSame(url('/meta/data-deletion/' . $one['confirmation_code']), $one['url']);
         $this->assertNull(app(PageSettings::class)->get('Page Uno', 'meta', 'token'));
         $this->get('/meta/data-deletion/' . $one['confirmation_code'])->assertOk()->assertSee('carried out');
-        $this->get('/meta/data-deletion/0123456789abcdef0123')->assertOk()->assertSee('No request with this code is known.');
+        $this->get('/meta/data-deletion/0123456789abcdef0123')->assertNotFound();
+        $this->get('/meta/data-deletion/not-a-code')->assertNotFound();
         $this->post('/api/meta/data-deletion', ['signed_request' => 'x.y'])->assertForbidden();
         Log::shouldNotHaveReceived('info', [\Mockery::any(), \Mockery::on(fn ($c) => str_contains(json_encode($c), self::FB_USER))]);
     }
