@@ -1,0 +1,341 @@
+<?php
+
+namespace App\Services\Chatbot;
+
+use App\Support\Company;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+/**
+ * Spec 456: the offer of a Generate form (its price mode) as the staff tool's variables, so every text, the Loop 3 Form
+ * total and the order's COD amount (the Price field, SHOP DETAILS) agree.
+ *
+ * Price modes (the tool's Selling Mode): Current Setup (price per piece + minimum quantity + shipping fee), Flexible Offer
+ * (item price for the whole offer + quantity + shipping fee, total = item price + shipping fee), Pure Selling (the final
+ * promo price, FREE SHIPPING, a selling line). The tool's values() and deriveExcelBasics(), written here.
+ *
+ * Amendments 456-1..3: where the shipping fee amount first shows is picked per Generate (SHOW): Main Flow, Loop 1, Loop 2
+ * or Loop 3; from that point on every part states it, and the Loop 3 Form TOTAL always does. A company may pick any of
+ * the four only when its setting `company.<slug>.generate.shipping_display` is "later" (Likha and Incepxion, written by a
+ * data-only migration; the platform admin can change it); every other company is fixed to Main Flow.
+ */
+final class GenerateOffer
+{
+    public const MODES = ['current' => 'Current Setup', 'flexible' => 'Flexible Offer', 'pure' => 'Pure Selling'];
+    public const SHOW = ['main_flow' => 'Main Flow', 'loop_1' => 'Loop 1', 'loop_2' => 'Loop 2', 'loop_3' => 'Loop 3'];
+    /** The step of each choice: a prompt N states the fee when its step is at least the choice's; a message only at 0. */
+    private const STEP = ['main_flow' => 0, 'loop_1' => 1, 'loop_2' => 2, 'loop_3' => 3];
+
+    public const SETTING = 'generate.shipping_display';
+    public const LATER = 'later';
+    public const UPFRONT = 'upfront';
+    public const DISPLAYS = [self::UPFRONT => 'Main Flow only (the fee shows at once)', self::LATER => 'Any step (Main Flow, Loop 1, Loop 2 or Loop 3)'];
+
+    /**
+     * The tool's master inputs that are the business's own rules and persona: key => [label, group, default]. The defaults
+     * are the tool's (its manual defaults and its review defaults); the person checks them on the form.
+     */
+    public const BUSINESS = [
+        'DELIVERY_ADDRESS_TYPE' => ['Delivery address label', 'Order & customer', 'complete delivery address'],
+        'ORDER_CHANNEL' => ['Order channel', 'Order & customer', 'Messenger'],
+        'REQUIRED_CONTACT_FIELD' => ['Required contact field', 'Order & customer', 'active cellphone number'],
+        'PAYMENT_METHOD' => ['Payment method', 'Payment & delivery', 'Cash on Delivery (COD)'],
+        'PAYMENT_METHOD_MESSAGE' => ['Payment method message', 'Payment & delivery', 'Cash on Delivery (COD) po tayo.'],
+        'PAYMENT_METHOD_SHORT' => ['Payment method short', 'Payment & delivery', 'COD'],
+        'DELIVERY_FEE_MESSAGE' => ['Delivery fee message (when the fee amount is not shown yet)', 'Payment & delivery', 'Plus Express Delivery fee lang po.'],
+        'DELIVERY_TIMEFRAME' => ['Delivery timeframe', 'Payment & delivery', '3–7 days'],
+        'DELIVERY_COVERAGE' => ['Delivery coverage', 'Payment & delivery', 'nationwide'],
+        'DELIVERY_AREA_RESPONSE' => ['Delivery area reply', 'Payment & delivery', 'Yes po, nationwide ang delivery natin. 😊'],
+        'COURIER_NAME' => ['Courier name', 'Payment & delivery', 'J&T Express'],
+        'WARRANTY_OFFER' => ['Warranty offer', 'Warranty & policies', 'FREE Lifetime Warranty'],
+        'WARRANTY_CLAIM' => ['Warranty claim', 'Warranty & policies', 'kahit masira, papalitan agad'],
+        'WARRANTY_RESPONSE' => ['Warranty reply', 'Warranty & policies', 'Kahit masira, papalitan agad—no worries!'],
+        'REFUND_RETURN_POLICY' => ['Refund / return policy', 'Warranty & policies', 'Strictly no refunds and returns.'],
+        'OPEN_POLICY_NAME' => ['Open parcel policy name', 'Warranty & policies', 'No Open Policy'],
+        'OPEN_BEFORE_PAYMENT_RULE' => ['Open before payment rule', 'Warranty & policies', 'Hindi po available ang open-before-payment.'],
+        'OPEN_BEFORE_PAYMENT_POLICY' => ['Open before payment policy', 'Warranty & policies', 'Courier policy po na kailangang ma-settle muna ang parcel bago ito buksan.'],
+        'PREORDER_OPTION' => ['Pre-order rule', 'Warranty & policies', 'Pre-order is available for the next restock.'],
+        'LEGITIMACY_RESPONSE' => ['Legitimacy / scam reply', 'Warranty & policies', 'Legit po ang order at may tracking support para ma-monitor ninyo ang parcel. 😊'],
+        'LOYALTY_REWARD_RESPONSE' => ['Loyalty reward reply', 'Rewards & offers', 'For every purchase, may chance kayo sa monthly raffle! Keep niyo lang po waybills niyo.'],
+        'SPECIAL_OFFER_RESPONSE' => ['Special offer reply', 'Rewards & offers', 'Naka-promo po ngayon! Para sa inyo, may freebie din po kami.'],
+        'PROMO_LIMITATION' => ['Promo quantity limitation', 'Rewards & offers', 'I-offer lang ang active promo/bundle na naka-set para sa product. Huwag gumawa ng custom quantity pricing.'],
+        'STOCK_URGENCY' => ['Stock / promo urgency', 'Rewards & offers', 'limited lang ang promo stocks habang available'],
+        'ASSISTANT_NAME' => ['Assistant name', 'Bot persona & language', 'Mae'],
+        'ASSISTANT_ROLE' => ['Assistant role', 'Bot persona & language', 'sales assistant'],
+        'LANGUAGE_STYLE' => ['Language style', 'Bot persona & language', 'Natural Taglish, mostly Tagalog'],
+        'PRIMARY_LANGUAGE' => ['Primary language', 'Bot persona & language', 'Tagalog'],
+        'MAX_REPLY_WORDS' => ['Max reply words', 'Bot persona & language', '30'],
+        'SHORT_REPLY_WORDS' => ['Short reply words', 'Bot persona & language', '20'],
+    ];
+
+    /** The product details (the tool's AI-autofill fields): typed, or filled by the AI from the product when empty. */
+    public const DETAILS = [
+        'PRODUCT_DESCRIPTION' => 'Product description',
+        'PRODUCT_USES' => 'Product uses',
+        'PRODUCT_BENEFITS' => 'Product benefits',
+        'PRODUCT_BENEFITS_RESPONSE' => 'Why choose the product (reply)',
+        'PRODUCT_FEATURE' => 'Product feature',
+        'PRODUCT_FEATURE_RESPONSE' => 'Product feature reply',
+        'PRODUCT_SPECS' => 'Product specs',
+        'PRODUCT_VALUE_RESPONSE' => 'Product value reply',
+        'EFFECTIVENESS_RESPONSE' => 'Effectiveness reply',
+        'EFFECTIVENESS_DURABILITY_RESPONSE' => 'Effectiveness / durability reply',
+        'PERSONAL_RECOMMENDATION_RESPONSE' => 'Personal recommendation reply',
+        'FEEDBACK_RESPONSE' => 'Customer feedback reply',
+        'VARIANT_TYPE' => 'Variant type',
+        'QUALITY_AUTHENTICITY_ASSURANCE' => 'Quality assurance (English)',
+        'QUALITY_AUTHENTICITY_ASSURANCE_TAGALOG' => 'Quality assurance (Tagalog)',
+    ];
+
+    public const MAX_VAR = 3000;
+
+    // ---- The company's choices (amendments 456-1..3) ----
+
+    public static function settingKey(string $co): string
+    {
+        return 'company.' . $co . '.' . self::SETTING;
+    }
+
+    /** later or upfront (no row: upfront). */
+    public static function display(?string $co = null): string
+    {
+        $co ??= Company::current();
+        try {
+            $v = mb_strtolower(trim((string) DB::table('app_settings')->where('key', self::settingKey($co))->value('value')));
+        } catch (Throwable) {
+            $v = '';
+        }
+
+        return $v === self::LATER ? self::LATER : self::UPFRONT;
+    }
+
+    /** @return array<string, string> the choices the company may pick */
+    public static function choices(?string $co = null): array
+    {
+        return self::display($co) === self::LATER ? self::SHOW : ['main_flow' => self::SHOW['main_flow']];
+    }
+
+    public static function defaultShow(?string $co = null): string
+    {
+        return self::display($co) === self::LATER ? 'loop_3' : 'main_flow';
+    }
+
+    /** The platform admin's change. @return ?string the refusal, or null when saved */
+    public static function setDisplay(string $co, mixed $value): ?string
+    {
+        $value = is_string($value) ? mb_strtolower(trim($value)) : '';
+        if (!isset(self::DISPLAYS[$value])) return 'Shipping fee: pick ' . implode(' or ', self::DISPLAYS) . '.';
+        $key = self::settingKey($co);
+        DB::table('app_settings')->updateOrInsert(['key' => $key], ['value' => $value, 'updated_at' => now()]
+            + (DB::table('app_settings')->where('key', $key)->exists() ? [] : ['created_at' => now()]));
+
+        return null;
+    }
+
+    // ---- The form ----
+
+    /** The errors of the offer part of a form (empty when fine). @return array<string, string> */
+    public static function errors(array $form, ?string $co = null): array
+    {
+        $e = [];
+        $mode = self::str($form, 'price_mode');
+        if (!isset(self::MODES[$mode])) return ['price_mode' => 'Pick a price mode: Current Setup, Flexible Offer or Pure Selling.'];
+        $o = is_array($form[$mode] ?? null) ? $form[$mode] : [];
+        if ($mode === 'current') {
+            if (self::amount($o['per_piece'] ?? null) === null) $e['per_piece'] = 'Type the price per piece (0 or more).';
+            if (self::whole($o['min_qty'] ?? null) === null) $e['min_qty'] = 'Type the minimum quantity: a whole number of at least 1.';
+            if (self::amount($o['shipping_fee'] ?? null) === null) $e['shipping_fee'] = 'Type the shipping fee (0 or more).';
+        } elseif ($mode === 'flexible') {
+            // The tool's own message (flexibleReady).
+            if (self::amount($o['item_price'] ?? null) === null || self::amount($o['shipping_fee'] ?? null) === null || self::whole($o['quantity'] ?? null) === null) {
+                $e['flexible'] = 'Enter item price and shipping fee (0 or higher), and a whole quantity of at least 1.';
+            }
+        } else {
+            if (!preg_match('/\d/', self::str($o, 'promo_price'))) $e['promo_price'] = 'Type the promo price (what the customer pays).';
+        }
+        $show = self::str($form, 'shipping_show');
+        if ($show !== '' && !isset(self::SHOW[$show])) $e['shipping_show'] = 'Pick where the shipping fee first shows.';
+        elseif ($show !== '' && !isset(self::choices($co)[$show])) $e['shipping_show'] = 'This company shows the shipping fee in the Main Flow: the fee cannot be held back to a later step.';
+
+        return $e;
+    }
+
+    /**
+     * The offer of a valid form: its mode, where the fee shows, the tool's variables (values()), its basics
+     * (deriveExcelBasics()) and the Price and Quantity fields.
+     * @return array{mode: string, show: string, vars: array<string, string>, basics: array<string, mixed>, price: string, quantity: string}
+     */
+    public static function of(array $form, ?string $co = null): array
+    {
+        $mode = self::str($form, 'price_mode');
+        $show = self::str($form, 'shipping_show') ?: self::defaultShow($co);
+        $o = is_array($form[$mode] ?? null) ? $form[$mode] : [];
+        $v = self::inputs($form);
+        if ($mode === 'current') {
+            $pp = (float) self::amount($o['per_piece'] ?? null);
+            $q = (int) self::whole($o['min_qty'] ?? null);
+            $ship = (float) self::amount($o['shipping_fee'] ?? null);
+            $bundle = $q . ' ' . ($q === 1 ? 'pc' : 'pcs');
+            $v['CF_BUNDLE'] = self::clip(self::str($o, 'offer'), 120) ?: mb_strtoupper($bundle) . ' PROMO';
+            $v['BUNDLE_QTY'] = $bundle;
+            $v['Quantity'] = (string) $q;
+            $v['LowerPrice'] = self::peso($pp);
+            $v['PRICE_PER_PIECE'] = self::peso($pp);
+            $v['F_PRICING'] = self::peso($pp * $q);
+            $v['PRICING'] = self::peso($pp * $q) . ' for ' . $bundle;
+            $v['Upload_Price'] = self::peso($pp * $q + $ship);
+            $v['Shipping_Fee'] = 'Shipping Fee: ' . self::peso($ship);
+        } elseif ($mode === 'flexible') {
+            // values() in Flexible Offer.
+            $item = (float) self::amount($o['item_price'] ?? null);
+            $ship = (float) self::amount($o['shipping_fee'] ?? null);
+            $q = (int) self::whole($o['quantity'] ?? null);
+            $bundle = $q . ' ' . ($q === 1 ? 'pc' : 'pcs');
+            $v['CF_BUNDLE'] = self::clip(self::str($o, 'offer'), 120) ?: mb_strtoupper($bundle) . ' PROMO';
+            $v['BUNDLE_QTY'] = $bundle;
+            $v['Quantity'] = (string) $q;
+            $v['PRICING'] = self::peso($item);
+            $v['F_PRICING'] = self::peso($item);
+            $v['Upload_Price'] = self::peso($item + $ship);
+            $v['Shipping_Fee'] = 'Shipping Fee: ' . self::peso($ship);
+            $v['LowerPrice'] = '';
+            $v['PRICE_PER_PIECE'] = '';
+        } else {
+            // values() in Pure Selling (pureConfig()).
+            $offer = self::clip(self::str($o, 'offer'), 120);
+            $raw = self::clip(self::str($o, 'promo_price'), 40);
+            $price = preg_match('/^\s*(?:₱|php|p)?\s*([\d,]+(?:\.\d+)?)\s*$/iu', $raw, $m) ? self::peso((float) str_replace(',', '', $m[1])) : $raw;
+            $bundle = self::clip(self::str($o, 'bundle'), 120);
+            $perPiece = self::clip(self::str($o, 'per_piece'), 40);
+            $qtyRule = self::clip(self::str($o, 'qty_rule'), 500);
+            $line = self::clip(self::str($o, 'selling_line'), 500)
+                ?: trim((string) preg_replace('/\s+/u', ' ', implode(' ', array_filter([$offer, $price !== '' ? 'for ' . $price : '', 'FREE SHIPPING po.']))));
+            $v['CF_BUNDLE'] = $offer;
+            $v['PRICING'] = $v['F_PRICING'] = $v['Upload_Price'] = $v['LowerPrice'] = $price;
+            $v['BUNDLE_QTY'] = $bundle;
+            $v['Quantity'] = preg_match('/\d+/', $bundle, $m) ? $m[0] : '';
+            $v['PRICE_PER_PIECE'] = $perPiece;
+            if ($qtyRule !== '') $v['PROMO_LIMITATION'] = $qtyRule;
+            $v['Shipping_Fee'] = 'FREE SHIPPING';
+            $v['DELIVERY_FEE_MESSAGE'] = 'FREE SHIPPING po.';
+            $v['PURE_SELLING_LINE'] = $line;
+            $v['PURE_QTY_RULE'] = $qtyRule !== '' ? $qtyRule : 'Available only under the ' . ($offer !== '' ? $offer : 'selected') . ' promo.';
+        }
+        $v += ['PURE_SELLING_LINE' => '', 'PURE_QTY_RULE' => ''];
+        $b = self::basics($v, $mode, $mode === 'pure' ? ['offer' => $v['CF_BUNDLE'], 'price' => $v['PRICING'], 'per_piece' => $v['PRICE_PER_PIECE']] : []);
+
+        return ['mode' => $mode, 'show' => $show, 'vars' => $v, 'basics' => $b,
+            // The order's COD amount: what the customer pays in all; the list reads "₱198 - 2 PCS PROMO".
+            'price' => $b['final_pay'] . ($v['CF_BUNDLE'] !== '' ? ' - ' . str_replace('/', '-', $v['CF_BUNDLE']) : ''),
+            'quantity' => (string) $b['qty']];
+    }
+
+    /** deriveExcelBasics() of the tool. @return array<string, mixed> */
+    private static function basics(array $v, string $mode, array $p): array
+    {
+        $pure = $mode === 'pure';
+        $item = $v['Item_Name'] !== '' ? $v['Item_Name'] : 'PRODUCT';
+        $raw = $v['BUNDLE_QTY'] ?: $v['Quantity'];
+        $qty = preg_match('/\d+(?:\.\d+)?/', $raw, $m) ? $m[0] : $raw;
+        $qty = $qty !== '' ? $qty : '1';
+        $sub = $pure ? ($p['price'] ?: $v['F_PRICING'] ?: $v['PRICING']) : ($v['F_PRICING'] ?: $v['PRICING'] ?: $v['LowerPrice']);
+        $final = $pure ? ($p['price'] ?: $sub) : ($v['Upload_Price'] ?: $sub);
+        $shippingRaw = $pure ? 'FREE' : ($v['Shipping_Fee'] ?: $v['DELIVERY_FEE_MESSAGE']);
+        $free = $pure || preg_match('/\bfree\b|libre/i', $shippingRaw);
+        $ship = self::money($shippingRaw);
+        $subN = self::money($sub);
+        $finalN = self::money($final);
+        if (!$free && ($ship === null || $ship == 0) && $subN !== null && $finalN !== null && $finalN > $subN) $ship = $finalN - $subN;
+        $display = $free ? 'FREE' : ($ship !== null ? self::peso($ship) . ' Shipping Fee' : ($shippingRaw ?: 'Plus Express Delivery'));
+
+        return ['item' => $item, 'qty' => $qty, 'qty_label' => $qty === '1' ? '1 PC' : $qty . ' PCS', 'promo' => $pure ? ($p['offer'] ?: $v['CF_BUNDLE']) : $v['CF_BUNDLE'],
+            'promo_subtotal' => $sub, 'final_pay' => $final, 'per_piece' => $mode === 'flexible' ? '' : ($v['LowerPrice'] ?: $v['PRICE_PER_PIECE'] ?: ($p['per_piece'] ?? '')),
+            'shipping' => $display, 'shipping_fee' => $free || $ship === null ? '' : self::peso($ship), 'free' => (bool) $free, 'paid' => !$free];
+    }
+
+    /** The variables of the messages (Main Flow, Main Flow 2, the forms, the follow-ups). @return array<string, mixed> */
+    public static function messageVars(array $offer, array $form): array
+    {
+        $b = $offer['basics'];
+
+        return $b + ['regular_price' => self::clip(self::str($form, 'regular_price'), 40),
+            // Amendments 456-1..3: the amount next to the price at once, only when the fee shows from the Main Flow.
+            'fee_shown' => $b['paid'] && $b['shipping_fee'] !== '' && $offer['show'] === 'main_flow'];
+    }
+
+    /**
+     * The variables of prompt N (1..3): the tool's values, with the fee stated from the chosen step on. Before it, the
+     * Delivery fee message stands for the fee (Loop 1's price answers) and for Shipping_Fee (Loop 2's).
+     * @return array<string, string>
+     */
+    public static function promptVars(array $offer, int $n): array
+    {
+        $v = $offer['vars'];
+        $b = $offer['basics'];
+        if ($b['paid'] && $b['shipping_fee'] !== '') {
+            $states = $n >= self::STEP[$offer['show']];
+            if ($states) $v['DELIVERY_FEE_MESSAGE'] = 'Plus ' . $b['shipping_fee'] . ' shipping fee po.';
+            elseif ($n < 3) $v['Shipping_Fee'] = $v['DELIVERY_FEE_MESSAGE'];
+        }
+        $out = [];
+        foreach (GenerateTemplates::loopKeys('prompt_' . $n) as $k) $out[$k] = GenerateRoles::clean((string) ($v[$k] ?? ''));
+
+        return $out;
+    }
+
+    /** The form's own variables: the product, the details and the business rules (defaults where empty). @return array<string, string> */
+    public static function inputs(array $form): array
+    {
+        $given = is_array($form['vars'] ?? null) ? $form['vars'] : [];
+        $v = ['Item_Name' => self::clip(self::str($form, 'product_name'), 120)];
+        foreach (self::DETAILS as $k => $_) $v[$k] = self::clip(is_scalar($given[$k] ?? null) ? (string) $given[$k] : '', self::MAX_VAR);
+        // The page's selling points stand for the benefits when none are typed.
+        if ($v['PRODUCT_BENEFITS'] === '') $v['PRODUCT_BENEFITS'] = self::clip(self::str($form, 'selling_points'), self::MAX_VAR);
+        foreach (self::BUSINESS as $k => [, , $default]) {
+            $x = is_scalar($given[$k] ?? null) ? trim((string) $given[$k]) : '';
+            $v[$k] = self::clip($x !== '' ? $x : $default, self::MAX_VAR);
+        }
+
+        return $v;
+    }
+
+    // ---- Helpers (the tool's peso() and moneyNumber()) ----
+
+    /** ₱ with thousands commas and at most two decimals, no trailing zeros ("₱1,999.5"). */
+    public static function peso(float $n): string
+    {
+        $s = number_format(round($n, 2), 2, '.', ',');
+
+        return '₱' . (str_contains($s, '.') ? rtrim(rtrim($s, '0'), '.') : $s);
+    }
+
+    public static function money(string $x): ?float
+    {
+        return preg_match('/-?\d+(?:\.\d+)?/', str_replace(',', '', $x), $m) ? (float) $m[0] : null;
+    }
+
+    private static function amount(mixed $v): ?float
+    {
+        $s = is_scalar($v) ? trim(str_replace([',', '₱'], '', (string) $v)) : '';
+        if ($s === '' || !is_numeric($s) || (float) $s < 0) return null;
+
+        return (float) $s;
+    }
+
+    private static function whole(mixed $v): ?int
+    {
+        $s = is_scalar($v) ? trim((string) $v) : '';
+
+        return ctype_digit($s) && (int) $s >= 1 && (int) $s <= 100000 ? (int) $s : null;
+    }
+
+    private static function str(array $a, string $k): string
+    {
+        return is_scalar($a[$k] ?? null) ? trim(str_replace("\r\n", "\n", (string) $a[$k])) : '';
+    }
+
+    private static function clip(string $v, int $max): string
+    {
+        return mb_substr(trim($v), 0, $max);
+    }
+}
