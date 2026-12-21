@@ -164,6 +164,13 @@ Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Ht
         Route::post('/templates/reset', 'resetTemplate')->middleware('throttle:60,1')->name('templates.reset');
         Route::get('/history', 'history')->name('history');
     });
+// Spec 454 part E: the server's own Meta app values, for the platform admins (403 for everyone else signed in), on the
+// platform's own host only (as the other platform screens).
+Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', 'allowed_ip'])->prefix('platform/meta-app')->name('platform.meta-app')
+    ->controller(\App\Http\Controllers\PlatformMetaAppController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'save')->middleware('throttle:30,1')->name('.save');
+    });
 // Spec 454: the public pages the server's Meta app links to (privacy policy, data deletion, a deletion request's status).
 Route::view('/privacy', 'meta.legal', ['kind' => 'privacy', 'code' => null, 'done' => null])->name('meta.privacy');
 Route::view('/data-deletion', 'meta.legal', ['kind' => 'deletion', 'code' => null, 'done' => null])->name('meta.data-deletion');
