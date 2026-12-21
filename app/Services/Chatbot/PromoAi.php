@@ -363,6 +363,30 @@ TXT;
             'checks' => self::checks($amt, $cod, $a['stages']), 'at' => $at];
     }
 
+    /**
+     * Spec 457: the pricing check of every page of the viewer's company (pageKey => pricing()), for /owner/private: one
+     * read of the stored analyses and PRICE botfields, never an AI call. A page with no row is not in the answer.
+     * @return array<string, array>
+     */
+    public static function pricingByPage(): array
+    {
+        if (!Schema::hasTable('page_settings')) return [];
+        $settings = app(PageSettings::class);
+        $rows = \App\Support\Company::scope(\App\Models\PageSetting::query(), 'page_name')->where('active', true)
+            ->where(fn ($q) => $q->where(fn ($a) => $a->where('provider', self::PROVIDER)->where('key', self::KEY))
+                ->orWhere(fn ($b) => $b->where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'price')))
+            ->orderBy('id')->get(['id', 'page_name', 'provider', 'key', 'value', 'is_secret']);
+        $by = [];
+        foreach ($rows as $r) $by[$settings->pageKey((string) $r->page_name)][$r->provider . '.' . $r->key] = (string) $r->plainValue();
+        $out = [];
+        foreach ($by as $key => $v) {
+            $a = isset($v[self::PROVIDER . '.' . self::KEY]) ? json_decode($v[self::PROVIDER . '.' . self::KEY], true) : null;
+            $out[$key] = self::pricing(is_array($a) ? $a : null, $v[\App\Services\ChatbotFields::PROVIDER . '.price'] ?? '');
+        }
+
+        return $out;
+    }
+
     /** The page's COD from its PRICE botfield, as the order reads it (ShopDetails::price), or null. */
     public static function cod(?string $price): ?float
     {

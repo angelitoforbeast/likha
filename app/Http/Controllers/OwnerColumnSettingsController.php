@@ -206,9 +206,9 @@ class OwnerColumnSettingsController extends Controller
     /**
      * New columns that a saved order gets right after the catalog column before them (like CEO_COLUMNS), not at the end:
      * the video views (spec 244) belong next to Link clicks, their rates (spec 246) next to the video views, and the
-     * Page Summary's Adspent (1D) (spec 386) next to Adspent.
+     * Page Summary's Adspent (1D) (spec 386) next to Adspent, and its Pricing (AI) (spec 457) next to Promo.
      */
-    private const PLACED_AFTER_PREVIOUS = ['video_plays_3s', 'video_thruplays', 'video_p50', 'hook_rate', 'hold_rate', 'hold_rate_50', 'adspent_1d'];
+    private const PLACED_AFTER_PREVIOUS = ['video_plays_3s', 'video_thruplays', 'video_p50', 'hook_rate', 'hold_rate', 'hold_rate_50', 'adspent_1d', 'pricing_ai'];
 
     /**
      * Default visibility per column when nothing has been saved yet.
@@ -226,7 +226,7 @@ class OwnerColumnSettingsController extends Controller
             'proj_pct_1d', 'proj_pct_3d', 'proj_pct_7d',
             'proj_prof_1d', 'proj_prof_1d_m', 'proj_prof_1d_mira', 'proj_prof_3d', 'proj_prof_7d',
             'jnt_rts', 'jnt_del', 'jnt_transit',
-            'rts_set', 'mira_rts', 'analyst_rts', 'analyst_rts_acc', 'promo', 'price', 'item_val', 'item_val_ceo', 'ship', 'cod_fee', 'hold', 'action', 'claude_action', 'claude_reason', 'ceo_action', 'ceo_reason',
+            'rts_set', 'mira_rts', 'analyst_rts', 'analyst_rts_acc', 'promo', 'pricing_ai', 'price', 'item_val', 'item_val_ceo', 'ship', 'cod_fee', 'hold', 'action', 'claude_action', 'claude_reason', 'ceo_action', 'ceo_reason',
             'stock', 'incoming', 'units_per_day', 'doi', 'order_qty', 'lifecycle',
         ],
         'campaigns' => [

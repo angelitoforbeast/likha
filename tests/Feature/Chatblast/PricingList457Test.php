@@ -156,5 +156,13 @@ class PricingList457Test extends ChatblastTestCase
         $this->assertSame(['Shop L'], array_keys($rows));
         $this->assertSame('318', $rows['Shop L']['pricing']['total']['text']);
         $this->assertStringNotContainsString('999', $this->getJson('/chatbot/pages-api/list')->getContent());
+
+        // /owner/private's read (PromoAi::pricingByPage) is the current company's pages only, too.
+        $likha = Company::runAs('likha', fn () => PromoAi::pricingByPage());
+        $this->assertSame([$this->s()->pageKey('Shop L')], array_keys($likha));
+        $this->assertSame('318', $likha[$this->s()->pageKey('Shop L')]['total']['text']);
+        $incepxion = Company::runAs('incepxion', fn () => PromoAi::pricingByPage());
+        $this->assertSame([$this->s()->pageKey('Shop I')], array_keys($incepxion));
+        $this->assertSame('999', $incepxion[$this->s()->pageKey('Shop I')]['total']['text']);
     }
 }

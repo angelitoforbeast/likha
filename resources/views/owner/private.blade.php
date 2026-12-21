@@ -1164,6 +1164,16 @@
                     </span>
                   </template>
 
+                  <!-- pricing_ai (spec 457) — the stored pricing check of the page's Promo (AI) analysis; read only, red = a check -->
+                  <template x-if="col.id==='pricing_ai'">
+                    <div style="font-size:11px;line-height:1.35;text-align:left;">
+                      <template x-for="(l, i) in pricingLines(row.pricing_ai)" :key="i">
+                        <div :title="l.title || null" x-text="l.text"
+                             :style="l.tone === 'red' ? 'color:#b91c1c;font-weight:600;' : (l.tone === 'muted' ? 'color:#94a3b8;' : 'color:#374151;')"></div>
+                      </template>
+                    </div>
+                  </template>
+
                   <!-- price — mode COD, read-only -->
                   <template x-if="col.id==='price'">
                     <span>
@@ -3020,6 +3030,25 @@
         return procRate * (df * (price * (1 - F) - Number(iv)) - SF) - target * price;
       },
 
+      // Spec 457: the lines of the Pricing (AI) cell from row.pricing_ai (PromoAi::pricing on the site), as the Page
+      // settings list draws them: each amount with its quote as the hover, the first stage, the red checks, the time.
+      pricingLines(pr){
+        pr = pr || { status: 'none' };
+        if (pr.status === 'failed') {
+          return [{ text: pr.text || 'Analysis failed', tone: 'red', title: pr.error || '' }].concat(pr.at ? [{ text: 'Tried ' + pr.at, tone: 'muted', title: '' }] : []);
+        }
+        if (pr.status !== 'ok') return [{ text: pr.text || 'Not analysed yet', tone: 'muted', title: '' }];
+        const out = [];
+        [['price', 'Price'], ['sf', 'SF'], ['misc_fee', 'Misc'], ['total', 'Total']].forEach(function (k) {
+          const a = pr[k[0]] || {}, text = a.text || '—', q = a.quote || '';
+          out.push({ text: k[1] + ' ' + text, tone: '', title: q ? (/^\(.*\)$/.test(q) ? q : '"' + q + '"') : (text === '—' ? 'Not stated' : 'No quote') });
+        });
+        out.push({ text: 'First shown: ' + (pr.first_shown_label || 'Not shown'), tone: '', title: 'The first of Main flow, Loop 1, Loop 2 and Loop 3 that states the SF or a misc fee amount' });
+        (pr.checks || []).forEach(function (c) { out.push({ text: c, tone: 'red', title: '' }); });
+        if (pr.at) out.push({ text: 'Analysed ' + pr.at, tone: 'muted', title: '' });
+        return out;
+      },
+
       // Resolve the numeric value the conditional-formatting rules should
       // evaluate against, per column type. Centralized so the inline :style
       // expression stays simple (parens-balanced).
@@ -3063,6 +3092,7 @@
                                      ? (row.projected_profit / row.orders) : null;
           case 'adspent':       return row.adspent;
           case 'adspent_1d':    return row.adspent_last_day;
+          case 'pricing_ai':    return row.pricing_ai_checks;
           case 'orders':        return row.orders;
           case 'orders_1d':     return row.orders_last_day;
           case 'proceed':       return row.proceed_orders;

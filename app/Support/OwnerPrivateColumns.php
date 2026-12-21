@@ -72,6 +72,9 @@ final class OwnerPrivateColumns
         ['id' => 'rts_gap_ratio', 'label' => 'RTS Gap ÷ Error', 'sort' => 'rts_gap_ratio', 'align' => 'center', 'minw' => 90],
         ['id' => 'mira_rts_matched', 'label' => 'Projected RTS Orders', 'sort' => 'mira_rts_matched', 'align' => 'center', 'minw' => 90],
         ['id' => 'promo', 'label' => 'Promo', 'sort' => 'promo', 'align' => 'center', 'minw' => 90],
+        // Spec 457: the stored pricing check of the page's Promo (AI) analysis (price, SF, misc fee, total, first shown,
+        // the red checks); sorts by the number of red checks.
+        ['id' => 'pricing_ai', 'label' => 'Pricing (AI)', 'sort' => 'pricing_ai_checks', 'align' => 'left', 'minw' => 150],
         ['id' => 'price', 'label' => 'Price', 'sort' => 'price', 'align' => 'center', 'minw' => 85],
         ['id' => 'item_val', 'label' => 'Item Val.', 'sort' => 'item_value', 'align' => 'center', 'minw' => 80],
         ['id' => 'item_val_ceo', 'label' => 'Item Val. (CEO)', 'sort' => 'item_value_ceo', 'align' => 'center', 'minw' => 90],

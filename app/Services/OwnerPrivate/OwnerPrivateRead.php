@@ -3119,7 +3119,26 @@ class OwnerPrivateRead
         // hit = no heavy table was read for this answer (every day came from SummaryDays' cache).
         $cacheState = $bypassCache ? 'refresh' : ($loaded['computed'] > 0 ? 'miss' : 'hit');
 
-        return response()->json($this->withDaysRunning($payload) + ['_cache' => $cacheState]);
+        return response()->json($this->withPricing($this->withDaysRunning($payload)) + ['_cache' => $cacheState]);
+    }
+
+    /**
+     * Spec 457: the Pricing (AI) column per page row: the stored pricing check of the page's Promo (AI) analysis
+     * (PromoAi::pricing), and the number of red checks to sort by (null when there is no usable result). One read for every
+     * row, the viewer's company only, never an AI call; added when the response goes out, like withDaysRunning.
+     */
+    private function withPricing(array $payload): array
+    {
+        if (empty($payload['rows'])) return $payload;
+        $by = \App\Services\Chatbot\PromoAi::pricingByPage();
+        $settings = app(\App\Services\PageSettings::class);
+        foreach ($payload['rows'] as $i => $row) {
+            if (!is_array($row)) continue;
+            $p = $by[$settings->pageKey((string) ($row['page_name'] ?? ''))] ?? \App\Services\Chatbot\PromoAi::pricing(null, null);
+            $payload['rows'][$i]['pricing_ai'] = $p;
+            $payload['rows'][$i]['pricing_ai_checks'] = $p['status'] === 'ok' ? count($p['checks']) : null;
+        }
+        return $payload;
     }
 
     /**

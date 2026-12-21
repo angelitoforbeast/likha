@@ -308,7 +308,9 @@ abstract class SummaryDaysTestCase extends MacroOutputTestCase
             // rts_basis (spec 358) is a display tag that did not exist when the fixtures were written;
             // it changes no number, so the old payloads are compared without it. adspent_last_day (spec 386) is a new
             // field too: the 1D day's spend, already inside the fixtures' PROF(1D); AdspentOneDayTest checks it.
-            if (!array_is_list($out)) unset($out['rts_basis'], $out['adspent_last_day']);
+            // pricing_ai and pricing_ai_checks (spec 457) are added when the answer goes out, from the stored Promo (AI)
+            // analysis, not computed from these days; PricingColumn457Test checks them.
+            if (!array_is_list($out)) unset($out['rts_basis'], $out['adspent_last_day'], $out['pricing_ai'], $out['pricing_ai_checks']);
             if (!array_is_list($out)) ksort($out);
 
             return $out;
