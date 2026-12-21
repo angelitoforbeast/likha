@@ -279,6 +279,76 @@ class MetaSendTest extends MetaTestCase
         $this->assertSame('resumed', DB::table('botcake_send_requests')->value('status')); // finished, and the run went on
     }
 
+    public function test_S_454_06_8_a_rate_limited_meta_page_never_holds_up_a_gateway_page_in_the_same_pool(): void
+    {
+        config(['services.botcake.async_sends' => true, 'services.gateway.url' => 'https://gw.example.test', 'services.gateway.key' => 'gw_test_key_1q2w3e4r',
+            'services.gateway.timeout' => 10, 'services.gateway.failover.enabled' => false]);
+        $calls = [];
+        $pool = new BotcakeSendPool(function (\Psr\Http\Message\RequestInterface $req) use (&$calls) {
+            $calls[] = ['url' => (string) $req->getUri(), 'at' => $this->clock->now()];
+            return new \GuzzleHttp\Promise\Promise();
+        }, $this->clock);
+        $this->assertTrue($pool->start());
+        $pool->beat();
+        Http::fake([self::SEND => self::metaError(4, null, 400, 'Application request limit reached'), 'https://gw.example.test/*' => Http::response(['status' => 'queued'], 202)]);
+        // Page Uno: queued while on Botcake, then moved to meta (Meta answers "rate limited" every time).
+        $this->greeting();
+        $this->page('Page Uno', '1001');
+        app(PageSettings::class)->set('Page Uno', 'chatbot', 'provider', 'botcake', false, null, true);
+        $this->runFlow();
+        app(PageSettings::class)->set('Page Uno', 'chatbot', 'provider', 'meta', false, null, true);
+        // Page Dos: a gateway page with a reply waiting in the same pool.
+        $this->page('Page Dos', '1002');
+        app(PageSettings::class)->set('Page Dos', 'forbeast', 'token', 'fbp_test_token_1002', true, null, true);
+        app(PageSettings::class)->set('Page Dos', 'forbeast', 'token_status', 'ok', false, null, true);
+        app(PageSettings::class)->set('Page Dos', 'chatbot', 'provider', 'gateway');
+        DB::table('page_settings')->where('page_name', 'Page Dos')->where('provider', 'chatbot')->update(['created_at' => now()->subHours(3)]);
+        $this->greeting('Page Dos');
+        $dos = BotcakeChat::create(['page_id' => '1002', 'page_name' => 'Page Dos', 'psid' => self::PSID, 'name' => 'Ben Reyes', 'message' => 'Hi',
+            'payload' => ['source' => 'gateway'], 'received_at' => now()]);
+        app(ChatbotRunner::class)->handle($dos->id);
+        $this->assertSame(2, DB::table('botcake_send_requests')->where('status', 'pending')->count());
+        $start = $this->clock->now();
+
+        $pool->tick();
+        $pool->tick();
+
+        // The gateway reply went out at once; the meta try was made once and handed back, with no wait in the loop.
+        $gw = array_values(array_filter($calls, fn ($c) => str_starts_with($c['url'], 'https://gw.example.test/')));
+        $this->assertCount(1, $gw);
+        $this->assertSame($start, $gw[0]['at']);
+        $this->assertCount(1, $this->sends());
+        $this->assertSame([], $this->clock->sleeps);
+        Sleep::assertNeverSlept();
+        $this->assertSame(0, ChatbotReply::where('page_id', '1001')->count()); // not finished: waiting in its lane
+
+        // Each try after its backoff (2, 10, 30, 60 s); after the 5th the reply fails with Meta's reason.
+        foreach ([2, 10, 30, 60] as $wait) {
+            $this->clock->time += $wait - 0.5;
+            $pool->tick();
+            $this->clock->time += 0.5;
+            $pool->tick();
+        }
+        $this->assertCount(5, $this->sends());
+        $r = ChatbotReply::where('page_id', '1001')->sole();
+        $this->assertSame(['failed', 'meta'], [$r->status, $r->via]);
+        $this->assertStringContainsString('(#4)', (string) $r->error);
+        Sleep::assertNeverSlept();
+    }
+
+    public function test_S_454_08_9_one_send_never_waits_more_than_the_cap_in_all(): void
+    {
+        config(['services.meta_app.send_max_wait_seconds' => 40]);
+        Http::fake([self::SEND => self::metaError(613, null, 400, 'Calls to this api have exceeded the rate limit')]);
+
+        $o = app(MetaProvider::class)->send('Page Uno', '1001', self::PSID, [['type' => 'text', 'text' => 'Hi']], 'likha-cap-1');
+
+        Sleep::assertSlept(fn ($d) => true, 2); // 2 s then 10 s; the next (30 s) would pass 40 s in all
+        $this->assertSame('failed', $o['status']);
+        $this->assertStringContainsString('gave up: Meta asked to wait longer than 40 s in one send', $o['error']);
+        $this->assertCount(3, $this->sends());
+    }
+
     public function test_S_454_09_1_the_echo_delivery_and_read_of_a_direct_send_mark_its_reply(): void
     {
         Http::fake([self::SEND => Http::response(self::ok('m_life1'))]);

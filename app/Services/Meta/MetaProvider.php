@@ -41,6 +41,12 @@ class MetaProvider implements MessagingProvider
 
     private bool $once = false;
 
+    /** Spec 454 review: a send pool's mode, one try and no waits; a send Meta asks to wait for comes back with `retry`. */
+    private bool $handBack = false;
+
+    /** Seconds this send() has waited so far (retry and slot waits), against services.meta_app.send_max_wait_seconds. */
+    private float $waited = 0.0;
+
     public function __construct(private GraphClient $graph, private MetaPages $pages, private PageSendLimiter $limiter)
     {
     }
@@ -49,6 +55,20 @@ class MetaProvider implements MessagingProvider
     public function once(bool $once = true): static
     {
         $this->once = $once;
+
+        return $this;
+    }
+
+    /**
+     * For the send pools: one try, no slot or retry wait in the loop. A send stopped by the page's send limit or by a
+     * retryable Meta answer (rate limit, 5xx, never reached Meta) comes back with `retry` ('slot' or 'meta') and `wait`
+     * (seconds, for 'slot'); the pool hands the ticket back with a delay and sends again with the same client ref (the
+     * messages Meta already took are never sent twice).
+     */
+    public function handBack(bool $on = true): static
+    {
+        $this->handBack = $on;
+        $this->once = $on || $this->once;
 
         return $this;
     }
@@ -79,6 +99,7 @@ class MetaProvider implements MessagingProvider
         }
 
         $ids = [];
+        $this->waited = 0.0;
         foreach ($built as $i => $b) {
             $doneKey = 'meta-send:done:'.sha1($clientRef.':'.$i);
             $known = Cache::get($doneKey);
@@ -87,6 +108,10 @@ class MetaProvider implements MessagingProvider
                 continue;
             }
             $r = $this->one($app, $pageName, $metaPageId, $token, $psid, $b, $type);
+            if (isset($r['slot'])) {
+                // Pool mode: the page's send limit is full; nothing went out for this message.
+                return ['status' => 'failed', 'error' => null, 'http' => null, 'retry' => 'slot', 'wait' => $r['slot'], 'message_ids' => $ids];
+            }
             if (isset($r['mid'])) {
                 $ids[] = $r['mid'];
                 Cache::put($doneKey, $r['mid'], self::DONE_SECONDS);
@@ -103,6 +128,8 @@ class MetaProvider implements MessagingProvider
             $reason = SendFailure::reason($e->metaCode, $e->metaSubcode);
             if ($reason === SendFailure::RECONNECT_PAGE) $this->pages->rejected($pageName, $token);
             $o = ['status' => $ids === [] ? 'failed' : 'partial', 'error' => self::said($reason, $e), 'http' => $e->httpStatus];
+            if ($this->handBack && $e->isRetryable()) $o['retry'] = 'meta';
+            if (!empty($r['capped'])) $o['error'] .= '; gave up: Meta asked to wait longer than ' . self::maxWait() . ' s in one send';
             if (($raw = self::raw($e)) !== null) $o['raw'] = $raw;
 
             return $this->done($clientRef, $o, $ids);
@@ -122,7 +149,11 @@ class MetaProvider implements MessagingProvider
         $backoff = (array) config('services.meta_app.send_backoff', [2, 10, 30, 60]);
         $max = $this->once ? 1 : max(1, (int) config('services.meta_app.send_max_attempts', 5));
         for ($attempt = 1; ; $attempt++) {
-            $this->slot($metaPageId);
+            if ($this->handBack) {
+                if (($wait = $this->limiter->acquire($metaPageId)) > 0) return ['slot' => $wait / 1000];
+            } else {
+                $this->slot($metaPageId);
+            }
             try {
                 return ['mid' => ReusableAttachments::send($this->graph, $app, $metaPageId, $token, $psid, $b['message'], $b['timeout'], $type)];
             } catch (GraphException $e) {
@@ -130,6 +161,12 @@ class MetaProvider implements MessagingProvider
                     return ['error' => $e];
                 }
                 $wait = (int) ($backoff[min($attempt - 1, count($backoff) - 1)] ?? 60);
+                if ($this->waited + $wait > self::maxWait()) {
+                    Log::warning('Meta send: wait cap reached', ['page' => $pageName, 'attempt' => $attempt, 'waited_s' => $this->waited, 'code' => $e->metaCode]);
+
+                    return ['error' => $e, 'capped' => true];
+                }
+                $this->waited += $wait;
                 Log::info('Meta send: trying again', ['page' => $pageName, 'attempt' => $attempt, 'wait_s' => $wait, 'code' => $e->metaCode, 'network' => $e->network]);
                 Sleep::for($wait)->seconds();
             } catch (Throwable $e) {
@@ -144,11 +181,18 @@ class MetaProvider implements MessagingProvider
     private function slot(string $metaPageId): void
     {
         $waited = 0;
-        while (($wait = $this->limiter->acquire($metaPageId)) > 0 && $waited < self::MAX_SLOT_WAIT_MS) {
+        while (($wait = $this->limiter->acquire($metaPageId)) > 0 && $waited < self::MAX_SLOT_WAIT_MS && $this->waited + $wait / 1000 <= self::maxWait()) {
             $wait = min($wait, self::MAX_SLOT_WAIT_MS - $waited);
             Sleep::for($wait)->milliseconds();
             $waited += $wait;
+            $this->waited += $wait / 1000;
         }
+    }
+
+    /** services.meta_app.send_max_wait_seconds: the most one send waits in all. */
+    public static function maxWait(): int
+    {
+        return max(0, (int) config('services.meta_app.send_max_wait_seconds', 120));
     }
 
     /** The words of a failure: Meta's reason as the bot says it, and Meta's code ("(#551)", read by CustomerReach). */

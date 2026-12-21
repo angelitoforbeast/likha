@@ -81,6 +81,9 @@ return [
         // A rate-limited (or never-reached) send is tried again after these waits (seconds), at most send_max_attempts in all.
         'send_backoff'    => [2, 10, 30, 60],
         'send_max_attempts' => 5,
+        // The most one send may wait in all (retry and slot waits), so a flow run (RunChatbotFlow, 280 s) is never killed:
+        // past it the send stops as failed, with the reason.
+        'send_max_wait_seconds' => 120,
     ],
 
     // /ads_manager/payment/reconcile: vision model na bumabasa ng screenshot ng card statement (OPENAI_API_KEY),
