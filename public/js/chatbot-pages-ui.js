@@ -310,6 +310,45 @@
     show();
   }
 
+  // Spec 458: the history of a page's Pricing (AI) analysis (read only: no Restore). The link goes under the pricing
+  // cell of a page that has a stored analysis (its `pricing.at`); the dialog lists the runs newest first, each with the
+  // 457 cell's lines (lines = CbPagesList.pricingLines) and the stage quotes on expand.
+  function pricingHistoryLink(p) {
+    if (!p || !p.pricing || !p.pricing.at) return '';
+    return '<button type="button" data-pricing-history="' + esc(p.page) + '" aria-label="History of the pricing analysis of ' + esc(p.page) + '" class="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-blue-700 hover:underline">' + ic(D.hist, 'w-3.5 h-3.5') + 'History</button>';
+  }
+
+  var TONE = {red: 'font-medium text-red-700', amber: 'text-amber-800', muted: 'text-gray-400'};
+  function pricingHistoryHtml(entries, lines) {
+    lines = lines || (root.CbPagesList && root.CbPagesList.pricingLines);
+    if (!entries.length) return '<p class="p-6 text-gray-500">No analysis yet.</p>';
+    return '<div class="divide-y divide-gray-100">' + entries.map(function (e) {
+      var pr = e.pricing || {}, st = e.stages || [];
+      return '<div class="grid grid-cols-1 sm:grid-cols-[190px_1fr] gap-2 sm:gap-4 px-6 py-3"><div>'
+        + '<div class="flex items-center gap-2 text-[13px] font-medium text-gray-900">Analysed ' + esc(e.analysed_at || pr.at || '-') + (e.current ? '<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">Current</span>' : '') + '</div>'
+        + '<div class="text-xs text-gray-400">' + esc(e.by || 'Analysis run') + (e.saved_at ? ' · saved ' + esc(e.saved_at) : '') + (e.model ? ' · ' + esc(e.model) : '') + '</div></div>'
+        + '<div class="min-w-0 text-[13px] leading-[1.45]">' + lines(pr).map(function (l) {
+          return '<div class="break-words ' + (TONE[l.tone] || 'text-gray-700') + '"' + (l.title ? ' title="' + esc(l.title) + '"' : '') + '>' + esc(l.text) + '</div>';
+        }).join('')
+        + (pr.status === 'failed' && pr.error ? '<div class="text-xs text-gray-500">' + esc(pr.error) + '</div>' : '')
+        + (st.length ? '<details class="mt-1.5"><summary class="cursor-pointer text-xs font-medium text-gray-500">Stage quotes</summary><div class="mt-1 space-y-1">' + st.map(function (s) {
+          return '<div class="text-xs"><span class="font-medium text-gray-700">' + esc(s.label) + ':</span> ' + (s.quote ? '<span class="text-gray-800">' + esc(s.quote) + '</span>' : '<span class="text-gray-400">No quote</span>')
+            + (s.source ? '<span class="text-gray-400"> · from ' + esc(s.source) + '</span>' : '') + '</div>';
+        }).join('') + '</div></details>' : '')
+        + '</div></div>';
+    }).join('') + '</div>';
+  }
+
+  function pricingHistoryDialog(api, p, lines) {
+    var d = dialog(dialogHead(ic(D.hist, 'w-5 h-5'), 'Pricing (AI) history', p.page + ' · every analysis run, newest first') + '<div data-body class="flex-1 min-h-0 overflow-y-auto p-0 text-sm"><p class="p-6 text-gray-500">Loading…</p></div>', {width: 'max-w-[900px]', height: 'h-[80vh]'});
+    api('pricing-history', 'GET', {page: p.page_id || p.page}).then(function (r) {
+      var body = d.box.querySelector('[data-body]');
+      if (!r.ok) { body.innerHTML = '<p class="p-6 text-red-600">' + esc(r.data.error || 'The history could not be loaded.') + '</p>'; return; }
+      body.innerHTML = pricingHistoryHtml(r.data.entries || [], lines)
+        + (r.data.entries && r.data.entries.length >= (r.data.limit || 50) ? '<p class="px-6 py-3 text-xs text-gray-400">The latest ' + (r.data.limit || 50) + ' runs.</p>' : '');
+    });
+  }
+
   /**
    * Amendment 421-4: work(item, i) for every item, at most opts.concurrency (2) at once and at most opts.perMinute (100)
    * started a minute, under the bot's limit of 120 calls a minute for one person; opts.progress(done, total) after each.
@@ -425,7 +464,8 @@
     return out;
   }
 
-  root.CbUi = {previewDialog: previewDialog, historyDialog: historyDialog, previewHtml: previewHtml, historyHtml: historyHtml, esc: esc, ic: ic, D: D, fb: fb, btn: btn, avatar: avatar, botPill: botPill, statusCell: statusCell, SEV: SEV, sw: sw, cbx: cbx,
+  root.CbUi = {previewDialog: previewDialog, historyDialog: historyDialog, previewHtml: previewHtml, historyHtml: historyHtml,
+    pricingHistoryLink: pricingHistoryLink, pricingHistoryHtml: pricingHistoryHtml, pricingHistoryDialog: pricingHistoryDialog,esc: esc, ic: ic, D: D, fb: fb, btn: btn, avatar: avatar, botPill: botPill, statusCell: statusCell, SEV: SEV, sw: sw, cbx: cbx,
     ago: ago, plural: plural, makeApi: makeApi, dialog: dialog, dialogHead: dialogHead, toast: toast, copyText: copyText, menu: menu,
     closeMenus: closeMenus, diff: diff, diffHtml: diffHtml, isImageUrl: isImageUrl, pool: pool,
     hit: hit, hitPath: hitPath, fitHeight: fitHeight, fit: fit, FILTERS: FILTERS, filterQuery: filterQuery, filterRead: filterRead};

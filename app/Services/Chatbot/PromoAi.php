@@ -374,6 +374,50 @@ TXT;
             'checks' => self::checks($amt, $cod, (string) $price), 'warnings' => $differs === null ? [] : [$differs], 'at' => $at];
     }
 
+    /** Spec 458: the most analysis runs one history read shows (newest first). */
+    public const HISTORY_LIMIT = 50;
+    /** Spec 458: the PRICE versions read to find the COD of each run's time (newest first, at or before the newest run). */
+    public const HISTORY_PRICES = 200;
+
+    /**
+     * Spec 458: the history of the page's analysis, newest first: every stored run (one page_settings row each, the
+     * active one is "current"), at most HISTORY_LIMIT, with the pricing lines as the 457 cell shows them (pricing(),
+     * checked against the PRICE botfield of that run's time) and each stage's quote. Read only: no Restore, no AI call.
+     * Two bounded reads (the runs, then the PRICE versions up to the newest run). $page: a listed page (the caller's
+     * PageSettingsScreen::find, so the viewer's company only).
+     */
+    public static function history(string $page): array
+    {
+        $settings = app(PageSettings::class);
+        $rows = $settings->pageQuery($page)->where('provider', self::PROVIDER)->where('key', self::KEY)
+            ->orderByDesc('id')->limit(self::HISTORY_LIMIT)->get(['id', 'page_name', 'provider', 'key', 'value', 'is_secret', 'active', 'created_at']);
+        $prices = $rows->isEmpty() ? collect() : $settings->pageQuery($page)->where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'price')
+            ->where('id', '<', (int) $rows->first()->id)->orderByDesc('id')->limit(self::HISTORY_PRICES)
+            ->get(['id', 'page_name', 'provider', 'key', 'value', 'is_secret', 'active', 'replaced_at']);
+
+        return ['page' => $page, 'limit' => self::HISTORY_LIMIT, 'entries' => $rows->map(function ($r) use ($prices) {
+            $a = json_decode((string) $r->plainValue(), true);
+            $a = is_array($a) ? $a : null;
+            // The PRICE of the run's time: the newest version written before the run and not cleared or replaced before it.
+            $price = $prices->first(fn ($p) => $p->id < $r->id && ($p->active || $p->replaced_at === null || $r->created_at === null || $p->replaced_at->gte($r->created_at)));
+            $stages = [];
+            if (is_array($a['stages'] ?? null) && ($a['status'] ?? '') === 'ok') {
+                foreach (PromoStages::STAGES as $key => $label) {
+                    $s = $a['stages'][$key] ?? null;
+                    if (!is_array($s) || ($s['mark'] ?? 'empty') === 'empty') continue;
+                    $stages[] = ['key' => $key, 'label' => $label, 'mark' => (string) ($s['mark'] ?? ''), 'quote' => (string) ($s['quote'] ?? ''),
+                        'source' => (string) ($s['source'] ?? ''), 'price' => $s['price'] ?? null, 'sf' => $s['sf'] ?? null,
+                        'misc_fee' => $s['misc_fee'] ?? null, 'total' => $s['total'] ?? null];
+                }
+            }
+
+            return ['id' => (int) $r->id, 'current' => (bool) $r->active, 'analysed_at' => (string) ($a['at'] ?? ''),
+                'saved_at' => $r->created_at?->timezone('Asia/Manila')->format('Y-m-d H:i'), 'by' => 'Analysis run',
+                'model' => isset($a['model']) ? (string) $a['model'] : null,
+                'pricing' => self::pricing($a, $price ? (string) $price->plainValue() : ''), 'stages' => $stages];
+        })->values()->all()];
+    }
+
     /**
      * Spec 457: the pricing check of every page of the viewer's company (pageKey => pricing()), for /owner/private: one
      * read of the stored analyses and PRICE botfields, never an AI call. A page with no row is not in the answer.

@@ -302,7 +302,7 @@
       + '<span role="cell" class="flex min-w-0 items-start gap-1.5 text-[13px] ' + (p.flow ? 'text-gray-700' : 'text-gray-400') + '">' + (p.flow ? '<span class="mt-0.5 text-gray-400">' + ic(D.flow, 'w-3.5 h-3.5') + '</span><span class="line-clamp-2 break-words" title="' + esc(p.flow) + '">' + esc(p.flow) + '</span>' : 'None') + '</span>'
       + '<span role="cell" class="min-w-0">' + U.statusCell(p.status, p.active) + '</span>'
       + '<div role="cell" class="min-w-0">' + product(p) + '</div>'
-      + '<div role="cell" class="min-w-0">' + pricingCell(p.pricing) + '</div>'
+      + '<div role="cell" class="min-w-0">' + pricingCell(p.pricing) + U.pricingHistoryLink(p) + '</div>'
       + '<div role="cell" class="text-right">' + (p.today ? '<div class="text-[14px] font-semibold tabular-nums text-gray-900">' + p.today + '</div><div class="ml-auto mt-1 h-1 w-14 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-emerald-400" style="width:' + pct + '%"></div></div>' : '<span class="text-[14px] text-gray-300">0</span>') + '</div>'
       + '<div role="cell" class="min-w-0 text-[13px] text-gray-700">' + (ed.at ? esc(U.ago(ed.at)) + '<div class="truncate text-xs text-gray-400">by ' + esc(ed.by) + '</div>' : '<span class="text-gray-400">-</span>') + '</div>'
       + '<div role="cell" class="flex items-center justify-end">'
@@ -329,8 +329,8 @@
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Product</div><div class="truncate text-gray-800">' + esc((p.product || {}).price || (p.product || {}).name || 'Not set') + '</div></div>'
       + '<div><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Chats today</div><div class="font-semibold tabular-nums ' + (p.today ? 'text-gray-900' : 'text-gray-300') + '">' + (p.today || 0) + '</div></div>'
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Last edited</div><div class="truncate text-gray-700">' + (ed.at ? esc(U.ago(ed.at)) + ' <span class="text-gray-400">by ' + esc(ed.by) + '</span>' : '-') + '</div></div>'
-      + '<div class="col-span-2 min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Pricing (AI)</div>' + pricingCell(p.pricing) + '</div>'
       + '</a>'
+      + '<div class="mt-2.5 min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Pricing (AI)</div>' + pricingCell(p.pricing) + U.pricingHistoryLink(p) + '</div>'
       + '<div class="mt-3 flex gap-2"><button type="button" data-copy="' + esc(p.page) + '" class="' + U.btn.ghost + ' flex-1 justify-center">' + ic(D.copy) + 'Copy values</button>'
       + '<button type="button" data-more="' + esc(p.page) + '" aria-haspopup="menu" aria-label="More for ' + esc(p.page) + '" class="' + U.btn.ghost + ' px-2.5">' + ic(D.dots) + '</button></div>'
       + '</div>';
@@ -617,6 +617,7 @@
       return;
     }
     if ((x = U.hit(root, t, '[data-select]'))) { var n = x.dataset.select; if (st.selected.has(n)) st.selected.delete(n); else st.selected.add(n); render(); return; }
+    if ((x = U.hit(root, t, '[data-pricing-history]'))) { e.preventDefault(); U.pricingHistoryDialog(api, byName(x.dataset.pricingHistory), pricingLines); return; }
     if ((x = U.hit(root, t, '[data-copy]'))) { copyRows([byName(x.dataset.copy)]); return; }
     if ((x = U.hit(root, t, '[data-more]'))) { more(x, byName(x.dataset.more)); return; }
     if (U.hit(root, t, 'a, button, input, select, textarea')) return;

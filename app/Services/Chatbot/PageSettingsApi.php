@@ -29,6 +29,8 @@ class PageSettingsApi
         'save' => 'POST', 'active' => 'POST', 'provider' => 'POST', 'cells' => 'POST', 'column' => 'POST',
         'upload' => 'POST', 'generate' => 'POST', 'generate-estimate' => 'POST', 'generate-status' => 'GET',
         'paste-map' => 'POST',
+        // Spec 458: the history of the page's Pricing (AI) analysis (read only).
+        'pricing-history' => 'GET',
     ];
 
     /** Spec 427: Paste a row asks the AI per person at most this many times a minute (the old grid's paste-map throttle). */
@@ -70,6 +72,7 @@ class PageSettingsApi
                 'cells' => $this->old('cells', ['changes' => $params['changes'] ?? null, 'blanks_empty' => !empty($params['blanks_empty'])], 'POST'),
                 'column' => $this->old('column', ['name' => self::str($params, 'name', 100), 'used_for' => self::str($params, 'used_for', 20), 'change' => !empty($params['change'])], 'POST'),
                 'ad-groups' => $this->adGroups($params),
+                'pricing-history' => $this->withPage($params, fn (string $p) => [200, PromoAi::history($p)]),
                 'paste-map' => $this->pasteMap($params),
                 'upload' => $this->withPage($params, fn (string $p) => $this->upload($p, $params)),
                 'generate' => $this->withPage($params, fn (string $p) => $this->generate($p, $params)),
