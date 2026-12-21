@@ -1,0 +1,31 @@
+{
+    "main_flow": {
+        "hook": "Init na init na ba kayo kahit nasa bahay?",
+        "product_hook": "Lamig agad kahit saan ka pa",
+        "benefits": ["Tahimik ang ikot, hindi nakakaistorbo sa tulog", "Rechargeable, tumatagal buong gabi sa isang charge", "Maliit at magaan, kasya sa bag", "Tatlong lakas ng hangin, pili ka lang", "May clip, pwedeng ikabit sa stroller o mesa"],
+        "closing": "Presko na ang bawat araw mo"
+    },
+    "main_flow_2": {
+        "body": "Ang Rechargeable Mini Fan ay maliit pero malakas ang hangin. Dalhin sa opisina, sa biyahe o sa kwarto, at i-charge lang gamit ang USB cable kapag ubos na."
+    },
+    "seq_1": {"hook": "Pawis na pawis ka na ba sa biyahe?", "intro": "Hindi mo na kailangang magtiis sa init habang naghihintay ng jeep o nakapila.", "product_line": "Rechargeable Mini Fan, kasama mo kahit saan", "bullets": ["Kasya sa bulsa o bag", "Isang pindot lang, may hangin na", "Tahimik ang ikot"], "cta": "Order na po kayo"},
+    "seq_2": {"hook": "Sino dito ang hirap makatulog dahil sa init?", "intro": "Ganito rin kami dati: gising nang hatinggabi, basa ang unan. Ngayon, may mini fan na sa tabi ng kama.", "product_line": "Tahimik na hangin buong gabi", "bullets": ["Hindi maingay", "Tumatagal hanggang umaga"], "cta": "Subukan niyo na po"},
+    "seq_3": {"hook": "Ang daming dahilan para maging presko!", "intro": "Isang fan, kumpleto na ang kailangan mo.", "product_line": "Rechargeable Mini Fan", "bullets": ["Tahimik ang ikot", "Rechargeable gamit ang USB", "Tatlong lakas ng hangin", "May clip para sa stroller o mesa"], "cta": "Kunin na po"},
+    "seq_4": {"hook": "Isang pindot lang, presko ka na!", "intro": "I-charge gamit ang USB, pindutin ang button, at piliin ang lakas ng hangin na gusto mo.", "product_line": "Madaling gamitin", "bullets": ["Magaan hawakan", "Madaling i-charge", "Hindi maingay"], "cta": "Mag-order na po"},
+    "seq_5": {"hook": "Brownout sa gitna ng mainit na hapon?", "intro": "Dito papasok ang mini fan mo: rechargeable kaya tuloy ang hangin kahit walang kuryente.", "product_line": "Ang sagot: Rechargeable Mini Fan", "bullets": ["Tuloy kahit walang kuryente", "Ilang oras sa isang charge"], "cta": "Order na po"},
+    "seq_6": {"hook": "Isang fan, ang daming gamit!", "intro": "Mula sa mesa sa opisina hanggang sa stroller ni baby, ito na ang kasama mo.", "product_line": "Pang-bahay, pang-opisina, pang-biyahe", "bullets": ["Sa mesa habang nagtatrabaho", "Sa stroller ni baby", "Sa kotse kapag mainit", "Sa camping o outing"], "cta": "Kunin na po"},
+    "seq_7": {"hook": "Bakit ang daming bumibili nito ngayon?", "intro": "Kasi praktikal: maliit, magaan, rechargeable, at sakto sa mainit na panahon natin. Isang beses mo lang i-charge, buong araw na ang presko.", "product_line": "Presko kahit tag-init", "bullets": ["Magaan dalhin", "Madaling i-charge"], "cta": "Mag-order na po"},
+    "seq_8": {"hook": "Tatlong hakbang lang para presko ka na", "intro": "Ganito lang po kadali gamitin.", "product_line": "Madaling gamitin kahit ng bata", "bullets": ["I-charge gamit ang USB", "Pindutin ang button", "Pumili ng lakas ng hangin"], "cta": "Order na po"},
+    "seq_9": {"hook": "Sawa ka na ba sa mainit na kwarto?", "intro": "Ang dating pawisan na hapon, presko na ngayon. Ilagay lang sa tabi mo at ramdam agad ang ginhawa.", "product_line": "Ginhawa sa isang pindot", "bullets": [], "cta": "Kunin na po"},
+    "seq_10": {"hook": "Checklist ng fan na sulit", "intro": "Lahat ng hinahanap mo, nandito na.", "product_line": "Kumpleto na sa isang fan", "bullets": ["Rechargeable", "Tatlong lakas ng hangin", "May clip", "Tahimik", "Magaan"], "cta": "Order na po"},
+    "seq_11": {"hook": "Presko. Tahimik. Rechargeable.", "intro": "Sulit na sulit.", "product_line": "Habang naka-promo pa", "bullets": ["Maliit", "Malakas ang hangin", "Kasya sa bag", "Pang-buong araw"], "cta": "Habol na po"},
+    "seq_12": {"hook": "Saan mo ito dadalhin?", "intro": "Halos kahit saan, basta kailangan mo ng presko.", "product_line": "Kasama mo sa bawat lakad", "bullets": ["Sa kwarto", "Sa opisina", "Sa sasakyan", "Sa biyahe"], "cta": "Mag-order na po"},
+    "seq_13": {"hook": "Handa ka na ba sa susunod na brownout?", "intro": "Mas mabuti nang handa bago pa uminit ulit.", "product_line": "Laging handa sa init", "bullets": ["Tuloy kahit walang kuryente", "Ilang oras sa isang charge"], "cta": "Kunin na po"},
+    "seq_14": {"hook": "Malakas ba talaga ang hangin nito?", "intro": "Opo! Tatlong lakas ang pwede ninyong piliin, mula mahina hanggang malakas.", "product_line": "Sagot sa tanong niyo", "bullets": ["Tatlong lakas ng hangin", "Tahimik kahit malakas"], "cta": "Order na po kayo"},
+    "seq_15": {"hook": "Hindi lang ito basta fan", "intro": "Marami nang nagpalit sa mini fan na ito para sa araw-araw.", "product_line": "Sulit na sulit", "bullets": ["Praktikal sa araw-araw", "Rechargeable", "Tahimik", "Pang-buong pamilya"], "cta": "Kunin na po"},
+    "seq_16": {"hook": "Akala namin maliit lang ang hangin nito", "intro": "Nagulat kami: ramdam na ramdam ang hangin kahit nasa kabilang dulo ng mesa.", "product_line": "Maliit pero malakas", "bullets": ["Ramdam agad", "Magaan sa kamay", "Hindi maingay"], "cta": "Subukan niyo na po"},
+    "seq_17": {"hook": "Araw-araw na kasama sa trabaho at bahay", "intro": "Paggising, sa biyahe, sa opisina, hanggang sa pagtulog: isang fan lang ang kailangan.", "product_line": "Kasama sa buong araw", "bullets": ["Umaga hanggang gabi", "Isang charge, buong araw", "Kasya sa bag"], "cta": "Order na po"},
+    "seq_18": {"hook": "Kwento ng isang nanay na laging nasa biyahe", "intro": "Si Ate Liza, laging may dalang mini fan para kay baby sa jeep. Presko si baby, kalmado rin si Mommy.", "product_line": "Para kay baby at sa'yo", "bullets": ["Ligtas ikabit sa stroller", "Tahimik para kay baby"], "cta": "Kunin na po"},
+    "seq_19": {"hook": "Pagod na sa init? Ito ang ginhawa mo", "intro": "Ang init ng hapon ay hindi na problema. Isang pindot lang, presko ka na ulit.", "product_line": "Ginhawa agad sa init", "bullets": ["Presko agad", "Tahimik", "Rechargeable"], "cta": "Order na po"},
+    "seq_20": {"hook": "Presko. Maliit. Rechargeable.", "intro": "Huling paalala na po ito.", "product_line": "Rechargeable Mini Fan", "bullets": [], "cta": "Order na po"}
+}

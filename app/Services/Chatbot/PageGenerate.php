@@ -342,8 +342,8 @@ class PageGenerate
             + ($offer ? ['details' => $filled, 'notes' => $notes, 'shipping_show' => $offer['show']] : []);
     }
 
-    /** Spec 456: a templated field of an Orders page, filled. */
-    private static function fill(string $key, array $offer, array $mv, array $slots): string
+    /** Spec 456: a templated field of an Orders page, filled (public: the 456 samples render with it). */
+    public static function fill(string $key, array $offer, array $mv, array $slots): string
     {
         if (preg_match('/^prompt_(\d)$/', $key, $m)) {
             return GenerateOffer::prompt($offer, (int) $m[1]);

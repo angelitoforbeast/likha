@@ -78,6 +78,7 @@ final class GenerateSlots
             }
             $text = is_scalar($v) ? (string) $v : '';
             $text = $kind === 'line' ? self::line($text, $chars) : self::text($text, $chars);
+            if ($kind === 'line' && $n > 0) $text = self::words($text, $n);
             $out[$slot] = $text !== '' && !self::forbidden($text) ? $text : '';
         }
 
@@ -87,6 +88,24 @@ final class GenerateSlots
     public static function forbidden(string $text): bool
     {
         return (bool) preg_match(self::FORBIDDEN, $text);
+    }
+
+    /** Words that cannot end a line cut short ("… NASA LOOB NG"). */
+    private const DANGLING = ['ng', 'nang', 'sa', 'na', 'ang', 'mga', 'at', 'ay', 'o', 'ni', 'kay', 'para', 'kung', 'kasi', 'pero', 'dahil',
+        'the', 'a', 'an', 'and', 'or', 'of', 'to', 'for', 'with', 'in', 'on'];
+
+    /**
+     * Amendment 456-4 (5): a line slot cut at its word limit here (the template would cut it at the same count), ending on
+     * a whole word that can close a line: no dangling "ng", "sa", "and"… and no trailing comma.
+     */
+    public static function words(string $text, int $max): string
+    {
+        $w = preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (count($w) <= $max) return trim($text);
+        $w = array_slice($w, 0, $max);
+        while (count($w) > 1 && in_array(mb_strtolower(rtrim((string) end($w), ',;:—–-')), self::DANGLING, true)) array_pop($w);
+
+        return rtrim(implode(' ', $w), ',;:—–- ');
     }
 
     /** One line: no markdown, no {{variables}}, spaces collapsed, cut at $max characters. */

@@ -314,6 +314,9 @@ final class GenerateOffer
             // the message is sent (as before 456); they stay as written.
             'first_name' => '{{first_name}}', 'CXD' => '{{CXD}}',
             'regular_price' => self::clip(self::str($form, 'regular_price'), 40),
+            // Amendment 456-4 (5): the Main Flow's "% OFF" and crossed-out price only for a real discount, its percent from
+            // the regular price and the offer's own (was the tool's fixed "70% OFF", shown even without a regular price).
+            'discount' => self::discount(self::str($form, 'regular_price'), (string) $b['promo_subtotal']),
             // Amendments 456-1..3: the amount next to the price at once, only when the fee shows from the Main Flow.
             'fee_shown' => $b['paid'] && $b['shipping_fee'] !== '' && $offer['show'] === 'main_flow'];
     }
@@ -343,6 +346,16 @@ final class GenerateOffer
         if (array_key_exists('RAFFLE_ENTRY_POINT', $out)) $out['RAFFLE_ENTRY_POINT'] = preg_match('/raffle/i', (string) ($v['LOYALTY_REWARD_RESPONSE'] ?? '')) ? ' and raffle entry' : '';
 
         return $out;
+    }
+
+    /** The whole percent off of a regular price (at least 1), or '' when it is not above the offer's price. */
+    public static function discount(string $regular, string $price): string
+    {
+        $r = self::money($regular);
+        $p = self::money($price);
+        if ($r === null || $p === null || $p <= 0 || $r <= $p) return '';
+
+        return (string) max(1, (int) round((1 - $p / $r) * 100));
     }
 
     /**

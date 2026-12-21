@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Chatblast;
 
+use App\Services\Chatbot\GenerateOffer;
 use App\Services\Chatbot\GenerateTemplate;
 use App\Services\Chatbot\GenerateTemplates;
 use Tests\TestCase;
@@ -46,8 +47,11 @@ class PageGenerate456TemplateTest extends TestCase
         $lines[] = (self::emo($hook) ? '' : '😱 ') . self::sans(self::up($hook));
         $lines[] = '';
         $lines[] = 'PANALONG-PANALO KA SA PROMO NA ’TO!';
-        $lines[] = '🔥 70% OFF TODAY ONLY 🔥';
-        if ($reg) $lines[] = '❌ ' . self::strike('Price Before: ' . $reg) . ' ❌';
+        // Amendment 456-4 (5): the tool's fixed "70% OFF" is the real discount, and both lines only when there is one.
+        if ($off = GenerateOffer::discount((string) $reg, $b['promoSubtotal'])) {
+            $lines[] = '🔥 ' . $off . '% OFF TODAY ONLY 🔥';
+            $lines[] = '❌ ' . self::strike('Price Before: ' . $reg) . ' ❌';
+        }
         $lines[] = '';
         if ($b['paid']) {
             $lines[] = '👉 ' . self::serif('NOW: ' . $b['promoSubtotal'] . ' LANG, ' . $q . ' NA!');
@@ -81,7 +85,7 @@ class PageGenerate456TemplateTest extends TestCase
         $promo = $b['promo'];
         $body = ($parts['body'] ?? '') !== '' ? $parts['body'] : $b['item'] . ' para sa mas convenient at practical na paggamit.';
         $first = self::sans('Hello po!') . ' 😊 Naka-PROMO po ngayon ang ' . $b['item'] . '! 🔥';
-        if ($b['paid'] && $b['perPiece']) $first = self::sans('Hello po!') . ' 👋 Naka-special PROMO ngayon ang ' . $b['item'] . '! ' . $b['perPiece'] . ' bawat isa, minimum ' . $b['qty'] . 'PCS po ang order.';
+        if ($b['paid'] && $b['perPiece']) $first = self::sans('Hello po!') . ' 👋 Naka-special PROMO ngayon ang ' . $b['item'] . '! ' . $b['perPiece'] . ' bawat isa, minimum ' . $b['qty'] . ' PCS po ang order.'; // 456-4 (5): "2 PCS", not "2PCS"
         elseif ($promo) $first = self::sans('Hello po!') . ' 😊 Naka-PROMO po ngayon ang ' . $b['item'] . '! ' . self::sans(self::up($promo)) . ' 🔥';
 
         return $first . "\n\n" . $body;
@@ -91,7 +95,7 @@ class PageGenerate456TemplateTest extends TestCase
     {
         if (!$b['paid']) return "✅ 𝐎𝐑𝐃𝐄𝐑 𝐂𝐎𝐍𝐅𝐈𝐑𝐌𝐄𝐃!\n\nSalamat po sa inyong order! 🎉\nYour order is now being processed. Hintayin na lamang po ang aming shipping update shortly. 😊\n\n📦 𝐎𝐑𝐃𝐄𝐑 𝐃𝐄𝐓𝐀𝐈𝐋𝐒\nPromo Price: {$b['promoSubtotal']}\nShipping Fee: FREE\nHandling Fee: FREE\nInsurance Fee: FREE\n\n💰 𝐓𝐎𝐓𝐀𝐋: {$b['finalPay']}\n\n🎁 𝐆𝐨𝐨𝐝 𝐧𝐞𝐰𝐬 𝐩𝐨!\n✅ Sagot na po namin ang Shipping Fee\n✅ FREE Handling Fee\n✅ FREE Insurance Fee\n\nIf you have any questions, feel free to send us a message and we’ll gladly assist you. 😊";
 
-        return "✅ Order Confirmed!\nSalamat po! Your order is now being processed hintayin lang ang shipping update namin shortly. 😊\n\nOrder Details 📦\nPromo Price: {$b['promoSubtotal']}" . ($b['shipping'] && $b['shipping'] !== 'FREE' ? ' + ' . $b['shipping'] : '') . "\nHandling Fee: FREE\nInsurance Fee: FREE\nTOTAL: {$b['finalPay']}\n\n🎁 𝐆𝐨𝐨𝐝 𝐧𝐞𝐰𝐬 𝐩𝐨!\n✅ Sagot na po namin ang ibang babayaran\n\nIf you have any questions, feel free to send us a message and we’ll gladly assist you.";
+        return "✅ Order Confirmed!\nSalamat po! Your order is now being processed. Hintayin lang ang shipping update namin shortly. 😊\n\nOrder Details 📦\nPromo Price: {$b['promoSubtotal']}" . ($b['shipping'] && $b['shipping'] !== 'FREE' ? ' + ' . $b['shipping'] : '') . "\nHandling Fee: FREE\nInsurance Fee: FREE\nTOTAL: {$b['finalPay']}\n\n🎁 𝐆𝐨𝐨𝐝 𝐧𝐞𝐰𝐬 𝐩𝐨!\n✅ Sagot na po namin ang ibang babayaran\n\nIf you have any questions, feel free to send us a message and we’ll gladly assist you.";
     }
 
     private static function sequence(array $part, array $b, int $n): string
@@ -146,6 +150,7 @@ class PageGenerate456TemplateTest extends TestCase
         $v = ['item' => $b['item'], 'qty' => $b['qty'], 'qty_label' => self::qtyLabel($b), 'promo' => $b['promo'], 'promo_subtotal' => $b['promoSubtotal'],
             'final_pay' => $b['finalPay'], 'per_piece' => $b['perPiece'], 'shipping' => $b['shipping'], 'shipping_fee' => $b['paid'] ? '₱80' : '',
             'paid' => $b['paid'], 'free' => !$b['paid'], 'regular_price' => $b['reg'], 'fee_shown' => false,
+            'discount' => GenerateOffer::discount((string) $b['reg'], $b['promoSubtotal']),
             'default_cta' => $n ? GenerateTemplates::defaultCta($n) : ''];
         foreach ($slots as $k => $x) $v['slot.' . $k] = $x;
 
