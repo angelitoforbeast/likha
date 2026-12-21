@@ -62,8 +62,8 @@ Rules, per stage:
   "" when the stage says nothing about price or shipping.
 Rules, pricing (the main offer, over all the stages):
 - price, sf, misc_fee, total: as above, for what the customer is told to pay for the main offer. "amount" is a plain number in
-  pesos, 0 for FREE, or null when no stage states it; "quote" is the one sentence it came from, copied exactly, at most 300
-  characters, "" when the amount is null.
+  pesos (0 for a free sf or misc_fee), or null when no stage states it; "quote" is the one sentence it came from, copied exactly,
+  at most 300 characters, "" when the amount is null.
 Do not invent numbers.
 TXT;
 
@@ -255,7 +255,7 @@ TXT;
 
     /**
      * Spec 457: the whole AI answer checked: the stages (clean()) and the pricing object (cleanPricing()). null when either
-     * is off, so a partial answer is the analysis failed state, never half a result.
+     * is off, so a malformed answer is the analysis failed state, never half a result (a left-out amount is unknown, not off).
      * @return array{stages: array, pricing: array}|null
      */
     public static function parse(mixed $a, array $asked): ?array
@@ -267,19 +267,22 @@ TXT;
     }
 
     /**
-     * Spec 457: the "pricing" object of the answer: every amount of AMOUNTS present as {amount, quote}; amount a plain
-     * number in range, "FREE" = 0, or null; quote text. null when anything is off.
+     * Spec 457: the "pricing" object of the answer: each amount of AMOUNTS as {amount, quote}; amount a plain number in
+     * range, "FREE" = 0 for the SF and the misc fee (null for the price and the total), or null; quote text.
+     * Amendment 457-1: a block, amount or entry that is left out (or null) is unknown (amount null), never a failure;
+     * null only when a type is wrong (the block or an entry not an object, an amount as text, a quote not text).
      * @return array<string, array{amount: ?float, quote: string}>|null
      */
     public static function cleanPricing(mixed $p): ?array
     {
+        if ($p === null) $p = [];
         if (!is_array($p)) return null;
         $out = [];
         foreach (array_keys(self::AMOUNTS) as $key) {
-            $x = $p[$key] ?? null;
-            if (!is_array($x) || !array_key_exists('amount', $x)) return null;
+            $x = $p[$key] ?? [];
+            if (!is_array($x)) return null;
             $ok = true;
-            $amount = self::number($x['amount'], $ok);
+            $amount = self::number($x['amount'] ?? null, $ok, self::FREE_IS_ZERO[$key] ?? false);
             $quote = $x['quote'] ?? '';
             if (!$ok || !(is_string($quote) || $quote === null)) return null;
             $out[$key] = ['amount' => $amount, 'quote' => mb_substr(trim(preg_replace('/\s+/u', ' ', (string) $quote)), 0, self::MAX_QUOTE)];
@@ -288,11 +291,17 @@ TXT;
         return $out;
     }
 
-    /** A plain peso amount in range, "FREE" = 0, null or '' = null; anything else sets $ok false. */
-    private static function number(mixed $v, bool &$ok): ?float
+    /** Amendment 457-1: the amounts that "FREE" / "libre" makes 0; for the others (price, total) it says no amount. */
+    private const FREE_IS_ZERO = ['sf' => true, 'misc_fee' => true];
+
+    /**
+     * A plain peso amount in range, null or '' = null; "FREE" / "libre" = 0 when $free (SF, misc fee), else null;
+     * anything else sets $ok false.
+     */
+    private static function number(mixed $v, bool &$ok, bool $free = true): ?float
     {
         if ($v === null || $v === '') return null;
-        if (is_string($v) && strcasecmp(trim($v), 'free') === 0) return 0.0;
+        if (is_string($v) && in_array(mb_strtolower(trim($v)), ['free', 'libre'], true)) return $free ? 0.0 : null;
         if ((is_int($v) || is_float($v) || (is_string($v) && is_numeric(trim($v)))) && (float) $v >= 0 && (float) $v < 10000000) return round((float) $v, 2);
         $ok = false;
 
@@ -358,9 +367,11 @@ TXT;
         }
         $first = isset(self::FIRST_SHOWN[$p['first_shown'] ?? '']) ? $p['first_shown'] : 'none';
         $cod = self::cod($price);
+        $differs = self::differs($a['stages']);
 
+        // checks: the red lines (counted for the sort); warnings: the amber stage-to-stage line (amendment 457-1).
         return $out + ['first_shown' => $first, 'first_shown_label' => self::firstShownLabel($first), 'cod' => $cod,
-            'checks' => self::checks($amt, $cod, $a['stages']), 'at' => $at];
+            'checks' => self::checks($amt, $cod, (string) $price), 'warnings' => $differs === null ? [] : [$differs], 'at' => $at];
     }
 
     /**
@@ -370,12 +381,18 @@ TXT;
      */
     public static function pricingByPage(): array
     {
-        if (!Schema::hasTable('page_settings')) return [];
         $settings = app(PageSettings::class);
-        $rows = \App\Support\Company::scope(\App\Models\PageSetting::query(), 'page_name')->where('active', true)
-            ->where(fn ($q) => $q->where(fn ($a) => $a->where('provider', self::PROVIDER)->where('key', self::KEY))
-                ->orWhere(fn ($b) => $b->where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'price')))
-            ->orderBy('id')->get(['id', 'page_name', 'provider', 'key', 'value', 'is_secret']);
+        // Amendment 457-1: no schema check on the page load; only when the read fails is it asked whether the table is
+        // there at all (a database without page_settings, as in some tests, has no pricing; any other error is thrown).
+        try {
+            $rows = \App\Support\Company::scope(\App\Models\PageSetting::query(), 'page_name')->where('active', true)
+                ->where(fn ($q) => $q->where(fn ($a) => $a->where('provider', self::PROVIDER)->where('key', self::KEY))
+                    ->orWhere(fn ($b) => $b->where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'price')))
+                ->orderBy('id')->get(['id', 'page_name', 'provider', 'key', 'value', 'is_secret']);
+        } catch (\Illuminate\Database\QueryException $e) {
+            if (!Schema::hasTable('page_settings')) return [];
+            throw $e;
+        }
         $by = [];
         foreach ($rows as $r) $by[$settings->pageKey((string) $r->page_name)][$r->provider . '.' . $r->key] = (string) $r->plainValue();
         $out = [];
@@ -387,31 +404,58 @@ TXT;
         return $out;
     }
 
-    /** The page's COD from its PRICE botfield, as the order reads it (ShopDetails::price), or null. */
+    /**
+     * The page's COD from its PRICE botfield exactly as the order reads it: the PRICE line of SHOP DETAILS
+     * (ShopDetails::build: the first line of the botfield, then ShopDetails::price), or null when it has none.
+     */
     public static function cod(?string $price): ?float
     {
-        $c = ShopDetails::price((string) $price);
+        if (trim((string) $price) === '') return null;
+        if (!preg_match('/^PRICE: ₱([\d,]+(?:\.\d+)?)$/mu', ShopDetails::build('', ['price' => (string) $price]), $m)) return null;
 
-        return $c === '' ? null : (float) str_replace([',', '₱'], '', $c);
+        return (float) str_replace(',', '', $m[1]);
     }
 
     /**
-     * Spec 457: the red lines, in this order: the total (stated, else price + SF + misc) is not the page's COD; price + SF
-     * + misc is not the stated total; different totals or prices in different stages (differs()). Read only.
+     * Amendment 457-1: the PRICE botfield's first line starts with a label ("1 box - 499", "2 PCS ₱899"), so the order's
+     * COD is the label's number. The amount first ("₱499 - 1 box", "499 pesos") is not a label. Returns the example to
+     * show ("₱499 - 1 box"), or null.
+     */
+    public static function priceLabel(string $price): ?string
+    {
+        $line = trim(preg_split('/\R/u', trim($price))[0]);
+        $v = trim(preg_replace('/^\s*(₱|PHP|P)/iu', '', $line));
+        // A leading number followed by a word (not pesos) and another number later on the line.
+        if (!preg_match('/^\d[\d,]*(?:\.\d+)?\s*(?!(?:pesos?|php|only)\b)[a-z]/iu', $v) || !preg_match('/^\d[\d,.]*\D+\d/u', $v)) return null;
+        // The example: the amount at the end (after a dash, colon or peso sign) first, then the label.
+        if (preg_match('/^(.*?[^\d\s,.])\s*(?:[-–—:=|\/]\s*(?:₱|PHP|P)?|₱|PHP\b|P(?=\s*\d))\s*(\d[\d,]*(?:\.\d+)?)\s*(?:pesos?|php)?\s*$/iu', $line, $m)) {
+            return '₱' . $m[2] . ' - ' . rtrim($m[1], " \t-–—:=|/");
+        }
+
+        return '₱499 - 1 box';
+    }
+
+    /**
+     * Spec 457: the red lines, in this order: the total (stated, else the computed price + SF + misc, labelled so) is not
+     * the page's COD, or the PRICE starts with a label so the order's COD is the label's number; price + SF + misc is not
+     * the stated total. Read only. (The stage-to-stage line is a warning since amendment 457-1: pricing()'s warnings.)
      * @param array<string, ?float> $amt
      * @return array<int, string>
      */
-    public static function checks(array $amt, ?float $cod, array $stages): array
+    public static function checks(array $amt, ?float $cod, string $price = ''): array
     {
         $out = [];
         $sum = $amt['price'] !== null && $amt['sf'] !== null ? $amt['price'] + $amt['sf'] + ($amt['misc_fee'] ?? 0.0) : null;
         $total = $amt['total'] ?? $sum;
-        if ($cod !== null && $total !== null && abs($total - $cod) >= 0.01) $out[] = 'Total ' . self::peso($total) . ' ≠ COD ' . self::peso($cod);
+        $label = $cod !== null ? self::priceLabel($price) : null;
+        if ($label !== null) {
+            $out[] = "PRICE starts with a label: the order's COD reads ₱" . self::peso($cod) . '. Put the amount first, e.g. ' . $label . '.';
+        } elseif ($cod !== null && $total !== null && abs($total - $cod) >= 0.01) {
+            $out[] = ($amt['total'] !== null ? 'Total ' . self::peso($total) : 'Computed total ' . self::peso($total) . ' (no total stated)') . ' ≠ COD ' . self::peso($cod);
+        }
         if ($sum !== null && $amt['total'] !== null && abs($sum - $amt['total']) >= 0.01) {
             $out[] = 'Price + SF' . ($amt['misc_fee'] !== null ? ' + Misc' : '') . ' = ' . self::peso($sum) . ' ≠ Total ' . self::peso($amt['total']);
         }
-        $differs = self::differs($stages);
-        if ($differs !== null) $out[] = $differs;
 
         return $out;
     }
@@ -427,23 +471,26 @@ TXT;
     }
 
     /**
-     * The AI answer checked: every asked stage present, numbers plain and in range (or null), sf_shown a boolean, quote
-     * text. null when anything is off (stored as an analysis failed state, never guessed). Spec 457: misc_fee too (absent = null).
+     * The AI answer checked: numbers plain and in range (or null), sf_shown a boolean, quote text. null when a type is off
+     * (stored as an analysis failed state, never guessed). Spec 457: misc_fee too (absent = null). Amendment 457-1: a stage
+     * or a field that is left out states nothing (null amounts, sf_shown false); "FREE" is 0 only for sf and misc_fee.
      * @return array<string, array{price: ?float, sf: ?float, total: ?float, sf_shown: bool, quote: string, misc_fee: ?float}>|null
      */
     public static function clean(mixed $a, array $asked): ?array
     {
         $list = is_array($a) ? ($a['stages'] ?? null) : null;
         if (!is_array($list)) return null;
-        $num = fn ($v, bool &$ok) => self::number($v, $ok);
         $out = [];
         foreach ($asked as $key) {
-            $s = $list[$key] ?? null;
+            // Amendment 457-1: a stage that is left out (or null) states nothing; a stage that is not an object fails.
+            $s = $list[$key] ?? [];
             if (!is_array($s)) return null;
             $ok = true;
-            // Spec 457: misc_fee (a stage that leaves it out states none); "FREE" = 0 for every amount.
-            [$price, $sf, $total, $misc] = [$num($s['price'] ?? null, $ok), $num($s['sf'] ?? null, $ok), $num($s['total'] ?? null, $ok), $num($s['misc_fee'] ?? null, $ok)];
-            $shown = $s['sf_shown'] ?? null;
+            // Spec 457: misc_fee (a stage that leaves it out states none); "FREE" = 0 for the SF and misc fee only.
+            [$price, $sf, $total, $misc] = [self::number($s['price'] ?? null, $ok, false), self::number($s['sf'] ?? null, $ok),
+                self::number($s['total'] ?? null, $ok, false), self::number($s['misc_fee'] ?? null, $ok)];
+            // Left out = not shown.
+            $shown = $s['sf_shown'] ?? false;
             if ($shown === 'true' || $shown === 'false') $shown = $shown === 'true';
             $quote = $s['quote'] ?? '';
             if (!$ok || !is_bool($shown) || !(is_string($quote) || $quote === null)) return null;

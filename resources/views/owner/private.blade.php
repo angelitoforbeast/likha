@@ -1169,7 +1169,7 @@
                     <div style="font-size:11px;line-height:1.35;text-align:left;">
                       <template x-for="(l, i) in pricingLines(row.pricing_ai)" :key="i">
                         <div :title="l.title || null" x-text="l.text"
-                             :style="l.tone === 'red' ? 'color:#b91c1c;font-weight:600;' : (l.tone === 'muted' ? 'color:#94a3b8;' : 'color:#374151;')"></div>
+                             :style="l.tone === 'red' ? 'color:#b91c1c;font-weight:600;' : (l.tone === 'amber' ? 'color:#b45309;' : (l.tone === 'muted' ? 'color:#94a3b8;' : 'color:#374151;'))"></div>
                       </template>
                     </div>
                   </template>
@@ -3045,6 +3045,8 @@
         });
         out.push({ text: 'First shown: ' + (pr.first_shown_label || 'Not shown'), tone: '', title: 'The first of Main flow, Loop 1, Loop 2 and Loop 3 that states the SF or a misc fee amount' });
         (pr.checks || []).forEach(function (c) { out.push({ text: c, tone: 'red', title: '' }); });
+        // Amendment 457-1: the stage-to-stage line is a warning (amber), not a red check, and not counted in the sort.
+        (pr.warnings || []).forEach(function (w) { out.push({ text: w, tone: 'amber', title: 'Different amounts in different stages (per piece and bundle prices can both be right)' }); });
         if (pr.at) out.push({ text: 'Analysed ' + pr.at, tone: 'muted', title: '' });
         return out;
       },

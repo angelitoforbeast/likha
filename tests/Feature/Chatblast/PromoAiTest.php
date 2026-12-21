@@ -233,21 +233,29 @@ class PromoAiTest extends ChatblastTestCase
     public function test_S_377_4_a_bad_answer_is_an_analysis_failed_state_and_clean_refuses_bad_shapes(): void
     {
         $this->fullPage();
-        $this->answer = ['stages' => ['ad' => ['price' => 199]]];
+        // Amendment 457-1: a wrong type fails (stages left out are no longer a failure: see the omitted case below).
+        $this->answer = ['stages' => ['ad' => ['price' => '₱199']]];
         $this->assertSame('saved', app(PromoAi::class)->run('Page Uno'));
         $view = PromoAi::view(app(PromoAi::class)->stored('Page Uno'));
         $this->assertSame(['failed', null, 'The AI answer was not in the expected shape.'], [$view['status'], $view['rank'], $view['error']]);
         $this->assertSame(0, DB::table('chatbot_content_answers')->count(), 'a bad answer is not reused');
+        // Only the ad answered: the other stages state nothing; the page is analysed, not failed.
+        $this->answer = ['stages' => ['ad' => ['price' => 199]]];
+        app(PromoAi::class)->run('Page Uno', 'force');
+        $this->assertSame('ok', PromoAi::view(app(PromoAi::class)->stored('Page Uno'))['status']);
+        DB::table('chatbot_content_answers')->delete();
 
         $this->answer = 'not json at all';
-        app(PromoAi::class)->run('Page Uno');
+        app(PromoAi::class)->run('Page Uno', 'force');
         $this->assertSame('The AI did not answer.', PromoAi::view(app(PromoAi::class)->stored('Page Uno'))['error']);
 
         $ok = ['price' => '199', 'sf' => null, 'total' => 298.5, 'sf_shown' => 'true', 'quote' => "  a\n quote "];
         // Spec 457: each stage also carries its misc fee (null when the stage states none).
         $this->assertSame(['x' => ['price' => 199.0, 'sf' => null, 'total' => 298.5, 'sf_shown' => true, 'quote' => 'a quote', 'misc_fee' => null]], PromoAi::clean(['stages' => ['x' => $ok]], ['x']));
+        // Amendment 457-1: a stage that is left out states nothing (it is no longer a failure); wrong types still fail.
+        $this->assertSame(['x' => ['price' => null, 'sf' => null, 'total' => null, 'sf_shown' => false, 'quote' => '', 'misc_fee' => null]], PromoAi::clean(['stages' => []], ['x']));
         foreach ([
-            'missing stage' => ['stages' => []],
+            'stage not an object' => ['stages' => ['x' => 'cheap']],
             'no stages' => ['x' => $ok],
             'text price' => ['stages' => ['x' => ['price' => '₱199'] + $ok]],
             'negative' => ['stages' => ['x' => ['sf' => -5] + $ok]],

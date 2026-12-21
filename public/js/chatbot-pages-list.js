@@ -23,6 +23,8 @@
     });
     out.push({text: 'First shown: ' + (pr.first_shown_label || 'Not shown'), tone: '', title: 'The first of Main flow, Loop 1, Loop 2 and Loop 3 that states the SF or a misc fee amount'});
     (pr.checks || []).forEach(function (c) { out.push({text: c, tone: 'red', title: ''}); });
+    // Amendment 457-1: the stage-to-stage line is a warning (amber), not a red check.
+    (pr.warnings || []).forEach(function (w) { out.push({text: w, tone: 'amber', title: 'Different amounts in different stages (per piece and bundle prices can both be right)'}); });
     if (pr.at) out.push({text: 'Analysed ' + pr.at, tone: 'muted', title: ''});
     return out;
   }
@@ -280,7 +282,7 @@
   // Spec 457: the pricing check cell (read only; red lines are the checks, the hover of an amount is its quote).
   function pricingCell(pr) {
     return '<div class="min-w-0 text-[12px] leading-[1.35]">' + pricingLines(pr).map(function (l) {
-      return '<div class="break-words ' + (l.tone === 'red' ? 'font-medium text-red-700' : l.tone === 'muted' ? 'text-gray-400' : 'text-gray-700') + '"' + (l.title ? ' title="' + esc(l.title) + '"' : '') + '>' + esc(l.text) + '</div>';
+      return '<div class="break-words ' + (l.tone === 'red' ? 'font-medium text-red-700' : l.tone === 'amber' ? 'text-amber-800' : l.tone === 'muted' ? 'text-gray-400' : 'text-gray-700') + '"' + (l.title ? ' title="' + esc(l.title) + '"' : '') + '>' + esc(l.text) + '</div>';
     }).join('') + '</div>';
   }
   function maxToday() { return Math.max(1, Math.max.apply(null, st.data.pages.map(function (p) { return p.today || 0; }))); }

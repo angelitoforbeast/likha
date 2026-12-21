@@ -110,13 +110,15 @@ class PricingColumn457Test extends OwnerPrivateTestCase
     }
 
     /** The stored Promo (AI) analysis of $page with the spec 457 pricing, and its PRICE botfield. */
-    private function analysed(string $page, float $total, string $cod): void
+    private function analysed(string $page, float $total, string $cod, ?float $loop3 = null): void
     {
         $s = app(PageSettings::class);
         $a = fn ($v, $q = '') => ['amount' => $v, 'quote' => $q];
         $s->set($page, 'chatbot', 'price', $cod);
+        $stages = ['loop_1' => ['mark' => 'sf', 'price' => 500, 'sf' => 99, 'misc_fee' => null, 'total' => $total, 'quote' => '', 'source' => '']];
+        if ($loop3 !== null) $stages['loop_3'] = ['mark' => 'sf', 'price' => null, 'sf' => null, 'misc_fee' => null, 'total' => $loop3, 'quote' => '', 'source' => ''];
         $s->set($page, PromoAi::PROVIDER, PromoAi::KEY, json_encode(['v' => PromoAi::VERSION, 'status' => 'ok', 'at' => '2026-10-09 03:10', 'first' => 'loop_1',
-            'stages' => ['loop_1' => ['mark' => 'sf', 'price' => 500, 'sf' => 99, 'misc_fee' => null, 'total' => $total, 'quote' => '', 'source' => '']],
+            'stages' => $stages,
             'pricing' => ['price' => $a(500, 'Only 500!'), 'sf' => $a(99), 'misc_fee' => $a(null), 'total' => $a($total), 'first_shown' => 'loop_1']]), false, null, true, 'auto');
     }
 
@@ -139,10 +141,12 @@ class PricingColumn457Test extends OwnerPrivateTestCase
         $this->page('Pahina Alpha', '1 x Zorblat Lamp');
         $this->page('Pahina Beta', '1 x Quillex Fan');
         $this->page('Pahina Gamma', '1 x Brindle Cup');
-        $this->analysed('Pahina Alpha', 599, '599');
+        $this->analysed('Pahina Alpha', 599, '599', 1099);
         $this->analysed('Pahina Beta', 599, '649');
 
         $rows = $this->rows();
+        // Amendment 457-1: a different total in another stage is an amber warning, not counted in the sort.
+        $this->assertSame(['Price differs: Loop 1 599 / Loop 3 1099'], $rows['pahina alpha']['pricing_ai']['warnings']);
         $a = $rows['pahina alpha'];
         $this->assertSame(['ok', '500', '99', '—', '599', 'Loop 1', [], 0], [$a['pricing_ai']['status'], $a['pricing_ai']['price']['text'], $a['pricing_ai']['sf']['text'],
             $a['pricing_ai']['misc_fee']['text'], $a['pricing_ai']['total']['text'], $a['pricing_ai']['first_shown_label'], $a['pricing_ai']['checks'], $a['pricing_ai_checks']]);
@@ -180,6 +184,13 @@ class PricingColumn457Test extends OwnerPrivateTestCase
         [$four, $pricing4, $reads4] = $count();
 
         $this->assertSame([1, 1], [$pricing1, $pricing4], 'one pricing read for every row');
+        // Amendment 457-1: the pricing read is one query, with no schema check before it.
+        $sql = [];
+        DB::listen(function ($q) use (&$sql) { $sql[] = $q->sql; });
+        PromoAi::pricingByPage();
+        app('events')->forget(\Illuminate\Database\Events\QueryExecuted::class);
+        $this->assertCount(1, $sql);
+        $this->assertStringContainsString('"is_secret" from "page_settings"', $sql[0]);
         $this->assertSame($reads1, $reads4, 'no page_settings read per row');
         fwrite(STDERR, "\n[457 speed] /owner/private/item-summary: 1 page {$one} queries ({$reads1} page_settings), 4 pages {$four} queries ({$reads4} page_settings)\n");
     }
@@ -237,7 +248,7 @@ class PricingColumn457Test extends OwnerPrivateTestCase
         $this->assertNotFalse($a);
         $amt = fn ($text, $quote = '') => ['text' => $text, 'quote' => $quote];
         $ok = ['status' => 'ok', 'price' => $amt('500', 'Only 500!'), 'sf' => $amt('99'), 'misc_fee' => $amt('—'), 'total' => $amt('599'),
-            'first_shown_label' => 'Loop 1', 'checks' => ['Total 599 ≠ COD 649'], 'at' => '2026-10-09 03:10'];
+            'first_shown_label' => 'Loop 1', 'checks' => ['Total 599 ≠ COD 649'], 'warnings' => ['Price differs: Loop 1 599 / Loop 3 1099'], 'at' => '2026-10-09 03:10'];
         $js = "const o = {\n  " . substr($html, $a, $b - $a) . "\n  },\n};\n"
             . 'console.log(JSON.stringify([o.pricingLines(' . json_encode($ok, JSON_UNESCAPED_UNICODE) . "), o.pricingLines(null), o.pricingLines({status: 'failed', text: 'Analysis failed', at: 'x'})]));\n";
         $file = tempnam(sys_get_temp_dir(), 'spec457') . '.cjs';
@@ -247,8 +258,9 @@ class PricingColumn457Test extends OwnerPrivateTestCase
         @unlink($file);
         $this->assertTrue($p->isSuccessful(), $p->getErrorOutput());
         [$lines, $none, $failed] = json_decode($p->getOutput(), true);
-        $this->assertSame(['Price 500', 'SF 99', 'Misc —', 'Total 599', 'First shown: Loop 1', 'Total 599 ≠ COD 649', 'Analysed 2026-10-09 03:10'], array_column($lines, 'text'));
-        $this->assertSame(['"Only 500!"', 'red'], [$lines[0]['title'], $lines[5]['tone']]);
+        $this->assertSame(['Price 500', 'SF 99', 'Misc —', 'Total 599', 'First shown: Loop 1', 'Total 599 ≠ COD 649', 'Price differs: Loop 1 599 / Loop 3 1099', 'Analysed 2026-10-09 03:10'], array_column($lines, 'text'));
+        $this->assertSame(['"Only 500!"', 'red', 'amber'], [$lines[0]['title'], $lines[5]['tone'], $lines[6]['tone']]);
+        $this->assertStringContainsString("l.tone === 'amber' ? 'color:#b45309;'", $html);
         $this->assertSame(['Not analysed yet'], array_column($none, 'text'));
         $this->assertSame(['Analysis failed', 'Tried x'], array_column($failed, 'text'));
     }

@@ -127,6 +127,10 @@ class PricingList457Test extends ChatblastTestCase
         $this->assertSame(['"Only 199!"', 'No quote', 'Not stated', '"Total 199"'], array_slice(array_column($lines, 'title'), 0, 4), 'the hover shows the quote');
         $this->assertSame(PromoAi::NO_QUOTE, $call('pricingLines', [['sf' => $amt('99', PromoAi::NO_QUOTE)] + $ok])[1]['title']);
         $this->assertSame('red', $lines[5]['tone']);
+        // Amendment 457-1: the stage-to-stage line is amber, after the red checks.
+        $warned = $call('pricingLines', [['warnings' => ['Price differs: Loop 1 199 / Loop 3 549']] + $ok]);
+        $this->assertSame([['Total 199 ≠ COD 249', 'red'], ['Price differs: Loop 1 199 / Loop 3 549', 'amber'], ['Analysed 2026-12-22 03:10', 'muted']],
+            array_map(fn ($l) => [$l['text'], $l['tone']], array_slice($warned, 5)));
         $this->assertSame(['Not analysed yet'], array_column($call('pricingLines', [['status' => 'none', 'text' => 'Not analysed yet']]), 'text'));
         $failed = $call('pricingLines', [['status' => 'failed', 'text' => 'Analysis failed', 'error' => 'The AI did not answer.', 'at' => '2026-12-22 03:10']]);
         $this->assertSame([['Analysis failed', 'red'], ['Tried 2026-12-22 03:10', 'muted']], array_map(fn ($l) => [$l['text'], $l['tone']], $failed));
@@ -136,6 +140,7 @@ class PricingList457Test extends ChatblastTestCase
         $src = (string) file_get_contents($root . '/public/js/chatbot-pages-list.js');
         $this->assertSame(3, substr_count($src, 'Pricing (AI)'), 'header, phone card, and the help text');
         $this->assertStringContainsString('pricingCell(p.pricing)', $src);
+        $this->assertStringContainsString("l.tone === 'amber' ? 'text-amber-800'", $src);
         preg_match("/var COLS = 'grid grid-cols-\\[([^\\]]+)\\]/", $src, $m);
         $this->assertCount(12, explode('_', $m[1]));
     }

@@ -144,17 +144,20 @@ class PricingCheck457Test extends ChatblastTestCase
         $this->assertSame('Total is 318 with shipping.', $view['total']['quote']);
     }
 
-    public function test_457_2_a_bad_or_partial_answer_is_the_analysis_failed_state(): void
+    public function test_457_2_a_malformed_answer_is_the_analysis_failed_state(): void
     {
+        // Amendment 457-1: only malformed JSON or wrong types fail; a missing amount is unknown (test_457_7).
+        $answer = self::answer();
+        $answer['stages']['loop_2'] = 'Total 318';
         foreach ([
-            'no pricing block' => array_diff_key(self::answer(), ['pricing' => true]),
             'pricing not an object' => ['pricing' => 'cheap'] + self::answer(),
-            'an amount missing' => ['pricing' => array_diff_key(self::answer()['pricing'], ['misc_fee' => true])] + self::answer(),
             'amount as text' => self::answer([], ['total' => self::amount('₱318')]),
             'negative amount' => self::answer([], ['sf' => self::amount(-5)]),
             'amount not an object' => self::answer([], ['price' => 199]),
             'quote not text' => self::answer([], ['price' => ['amount' => 199, 'quote' => ['x']]]),
             'stage misc fee as text' => self::answer(['loop_1' => self::stage(199, 99, 318, true, 'x', 'twenty')]),
+            'stage not an object' => $answer,
+            'no stages' => array_diff_key(self::answer(), ['stages' => true]),
             'cut JSON' => substr(json_encode(self::answer()), 0, 120),
         ] as $why => $bad) {
             $this->answer = $bad;
@@ -165,7 +168,59 @@ class PricingCheck457Test extends ChatblastTestCase
             $this->assertSame('2026-12-22 10:00', $view['at'], $why);
         }
         $this->assertSame(0, DB::table('chatbot_content_answers')->count(), 'a bad answer is not logged for reuse');
-        $this->assertNull(PromoAi::cleanPricing(null));
+        $this->assertNull(PromoAi::cleanPricing('cheap'));
+    }
+
+    public function test_457_7_a_missing_amount_or_stage_is_unknown_not_a_failure(): void
+    {
+        $nulls = ['price' => ['amount' => null, 'quote' => ''], 'sf' => ['amount' => null, 'quote' => ''],
+            'misc_fee' => ['amount' => null, 'quote' => ''], 'total' => ['amount' => null, 'quote' => '']];
+        $this->assertSame($nulls, PromoAi::cleanPricing(null), 'no pricing block');
+        $this->assertSame($nulls, PromoAi::cleanPricing([]));
+        $this->assertSame(['amount' => 99.0, 'quote' => 'q'], PromoAi::cleanPricing(['sf' => self::amount(99, 'q'), 'total' => null, 'price' => ['quote' => 'x']])['sf']);
+        $this->assertSame(['amount' => null, 'quote' => 'x'], PromoAi::cleanPricing(['price' => ['quote' => 'x']])['price'], 'an entry without its amount');
+        $this->assertSame(['amount' => null, 'quote' => ''], PromoAi::cleanPricing(['total' => null])['total'], 'an entry that is null');
+        // Per stage: a missing stage, amount or sf_shown is unknown (null, not shown).
+        $this->assertSame(['x' => ['price' => null, 'sf' => null, 'total' => null, 'sf_shown' => false, 'quote' => '', 'misc_fee' => null]],
+            PromoAi::clean(['stages' => []], ['x']));
+        $this->assertSame(['price' => 199.0, 'sf' => null, 'total' => null, 'sf_shown' => false, 'quote' => '', 'misc_fee' => null],
+            PromoAi::clean(['stages' => ['x' => ['price' => 199]]], ['x'])['x']);
+
+        // Stored as ok: the page is not asked again every day.
+        $answer = self::answer();
+        unset($answer['pricing']['misc_fee'], $answer['stages']['loop_3'], $answer['stages']['loop_2']['sf_shown']);
+        $this->answer = $answer;
+        $stored = $this->run457();
+        $this->assertSame('ok', $stored['status']);
+        $view = PromoAi::pricing($stored, '318');
+        $this->assertSame(['ok', '199', '99', '—', '318', 'Loop 1'], [$view['status'], $view['price']['text'], $view['sf']['text'], $view['misc_fee']['text'], $view['total']['text'], $view['first_shown_label']]);
+        // The whole pricing block left out: every amount unknown, still ok.
+        $this->answer = array_diff_key(self::answer(), ['pricing' => true]);
+        $view = PromoAi::pricing($this->run457(), '318');
+        $this->assertSame(['ok', '—', '—', '—', '—', []], [$view['status'], $view['price']['text'], $view['sf']['text'], $view['misc_fee']['text'], $view['total']['text'], $view['checks']]);
+        $this->assertSame('skipped', app(PromoAi::class)->run('Page Uno', 'daily'), 'and not asked again');
+    }
+
+    public function test_457_8_the_cod_is_read_as_the_order_reads_it(): void
+    {
+        // The first line only, as SHOP DETAILS (and so the order) reads the PRICE botfield.
+        $this->assertSame(499.0, PromoAi::cod("₱499\n2 PCS ₱899"));
+        foreach (["₱499\n2 PCS ₱899", '₱1,299.50', 'PHP 1,299', '198', "  ₱ 499 \r\n₱899", '1 box - 499', 'FREE', '', 'Promo 199'] as $price) {
+            preg_match('/^PRICE: ₱([\d,.]+)$/mu', \App\Services\Chatbot\ShopDetails::build('P', ['price' => $price]), $m);
+            $this->assertSame(isset($m[1]) ? (float) str_replace(',', '', $m[1]) : null, PromoAi::cod($price), json_encode($price));
+        }
+        $view = fn (string $cod) => PromoAi::pricing(['status' => 'ok', 'at' => 'x', 'stages' => ['loop_1' => ['price' => 499.0, 'sf' => 0.0, 'misc_fee' => null, 'total' => 499.0]],
+            'pricing' => ['price' => self::amount(499), 'sf' => self::amount(0), 'misc_fee' => self::amount(null), 'total' => self::amount(499), 'first_shown' => 'loop_1']], $cod)['checks'];
+        $this->assertSame([], $view("₱499\n2 PCS ₱899"), 'no false red from the second line');
+
+        // A PRICE that starts with a label: still red, saying why.
+        $this->assertSame(["PRICE starts with a label: the order's COD reads ₱1. Put the amount first, e.g. ₱499 - 1 box."], $view('1 box - 499'));
+        $this->assertSame(["PRICE starts with a label: the order's COD reads ₱2. Put the amount first, e.g. ₱899 - 2 PCS."], $view('2 PCS ₱899'));
+        $this->assertSame(["PRICE starts with a label: the order's COD reads ₱3. Put the amount first, e.g. ₱499 - 1 box."], $view('3 sets for the price of 2'));
+        // The amount first is not a label.
+        $this->assertSame([], $view('₱499 - 1 box'));
+        $this->assertSame([], $view('499 pesos'));
+        $this->assertSame(['Total 499 ≠ COD 599'], $view('599 - 1 box'));
     }
 
     public function test_457_3_free_is_zero_and_the_misc_fee_is_every_other_charge(): void
@@ -173,9 +228,17 @@ class PricingCheck457Test extends ChatblastTestCase
         $this->assertSame(['price' => ['amount' => 199.0, 'quote' => 'a'], 'sf' => ['amount' => 0.0, 'quote' => 'Free shipping!'],
             'misc_fee' => ['amount' => 0.0, 'quote' => ''], 'total' => ['amount' => null, 'quote' => '']],
             PromoAi::cleanPricing(['price' => self::amount('199', 'a'), 'sf' => self::amount('FREE', 'Free shipping!'), 'misc_fee' => self::amount('free'), 'total' => ['amount' => null]]));
-        // A stage's SF "free" is 0 too; a misc fee the stage does not state is null.
+        // Amendment 457-1: "FREE" / "libre" is 0 only for the SF and the misc fee; a free price or total is unknown (null).
+        $this->assertSame([null, 0.0, 0.0, null], array_column(PromoAi::cleanPricing(['price' => self::amount('FREE'), 'sf' => self::amount('Libre'),
+            'misc_fee' => self::amount('libre'), 'total' => self::amount('free')]), 'amount'));
+        // A stage's SF "free" is 0 too; a misc fee the stage does not state is null; its price or total "free" is null.
         $stages = PromoAi::clean(['stages' => ['x' => ['price' => 199, 'sf' => 'Free', 'total' => null, 'sf_shown' => true, 'quote' => 'q']]], ['x']);
         $this->assertSame(['price' => 199.0, 'sf' => 0.0, 'total' => null, 'sf_shown' => true, 'quote' => 'q', 'misc_fee' => null], $stages['x']);
+        $stages = PromoAi::clean(['stages' => ['x' => ['price' => 'FREE', 'sf' => 'libre', 'total' => 'libre', 'misc_fee' => 'Free', 'sf_shown' => true, 'quote' => 'q']]], ['x']);
+        $this->assertSame([null, 0.0, null, 0.0], [$stages['x']['price'], $stages['x']['sf'], $stages['x']['total'], $stages['x']['misc_fee']]);
+        // So a "FREE" total gives no "Total 0 ≠ COD 499".
+        $free = PromoAi::pricing(['status' => 'ok', 'at' => 'x', 'stages' => [], 'pricing' => PromoAi::cleanPricing(['price' => self::amount(499), 'total' => self::amount('FREE')]) + ['first_shown' => 'none']], '499');
+        $this->assertSame([], $free['checks']);
 
         $this->values('Page Uno', ['prompt_1' => 'Only 199, FREE shipping, COD fee 15.', 'price' => '214']);
         $quiet = ['loop_2' => self::stage(null, null, null, false, ''), 'loop_3' => self::stage(null, null, null, false, '')];
@@ -208,8 +271,10 @@ class PricingCheck457Test extends ChatblastTestCase
 
     public function test_457_5_each_red_check(): void
     {
-        $view = fn (array $stages, array $pricing, string $cod) => PromoAi::pricing(['status' => 'ok', 'at' => '2026-12-22 10:00', 'stages' => $stages,
-            'pricing' => $pricing + ['first_shown' => 'loop_1']], $cod)['checks'];
+        $full = fn (array $stages, array $pricing, string $cod) => PromoAi::pricing(['status' => 'ok', 'at' => '2026-12-22 10:00', 'stages' => $stages,
+            'pricing' => $pricing + ['first_shown' => 'loop_1']], $cod);
+        $view = fn (array $stages, array $pricing, string $cod) => $full($stages, $pricing, $cod)['checks'];
+        $warn = fn (array $stages, array $pricing, string $cod) => $full($stages, $pricing, $cod)['warnings'];
         $st = fn ($price, $sf, $total, $misc = null) => ['mark' => 'sf', 'price' => $price, 'sf' => $sf, 'misc_fee' => $misc, 'total' => $total, 'quote' => '', 'source' => ''];
         $p = fn ($price, $sf, $misc, $total) => ['price' => self::amount($price), 'sf' => self::amount($sf), 'misc_fee' => self::amount($misc), 'total' => self::amount($total)];
 
@@ -217,16 +282,20 @@ class PricingCheck457Test extends ChatblastTestCase
         $this->assertSame([], $view(['loop_1' => $st(199, 99, 318, 20)], $p(199, 99, 20, 318), '₱318'));
         // Total ≠ the page's COD (SHOP DETAILS PRICE).
         $this->assertSame(['Total 318 ≠ COD 299'], $view(['loop_1' => $st(199, 99, 318, 20)], $p(199, 99, 20, 318), '299'));
-        // No total stated: price + SF + misc is the total compared with the COD.
-        $this->assertSame(['Total 318 ≠ COD 299'], $view(['loop_1' => $st(199, 99, null, 20)], $p(199, 99, 20, null), '299'));
+        // No total stated: price + SF + misc is the total compared with the COD, labelled as computed (amendment 457-1).
+        $this->assertSame(['Computed total 318 (no total stated) ≠ COD 299'], $view(['loop_1' => $st(199, 99, null, 20)], $p(199, 99, 20, null), '299'));
         // price + SF + misc ≠ total.
         $this->assertSame(['Price + SF + Misc = 318 ≠ Total 300'], $view(['loop_1' => $st(199, 99, 300, 20)], $p(199, 99, 20, 300), '300'));
         $this->assertSame(['Price + SF = 298 ≠ Total 300'], $view(['loop_1' => $st(199, 99, 300)], $p(199, 99, null, 300), '300'));
-        // Different totals in different stages (spec 377's line, the misc fee counted in a stage's total).
-        $this->assertSame(['Price differs: Loop 1 318 / Loop 3 299'], $view(['loop_1' => $st(199, 99, null, 20), 'loop_3' => $st(null, null, 299)], $p(199, 99, 20, 318), '318'));
-        // All three at once, in this order.
-        $this->assertSame(['Total 300 ≠ COD 250', 'Price + SF = 298 ≠ Total 300', 'Price differs: Loop 1 300 / Loop 2 299'],
+        // Different totals in different stages (spec 377's line, the misc fee counted in a stage's total): a warning
+        // (amber), not a red check (amendment 457-1: per-piece and bundle prices in different stages are normal).
+        $this->assertSame([], $view(['loop_1' => $st(199, 99, null, 20), 'loop_3' => $st(null, null, 299)], $p(199, 99, 20, 318), '318'));
+        $this->assertSame(['Price differs: Loop 1 318 / Loop 3 299'], $warn(['loop_1' => $st(199, 99, null, 20), 'loop_3' => $st(null, null, 299)], $p(199, 99, 20, 318), '318'));
+        // All three at once: the two red checks in this order, the stage line as the warning.
+        $this->assertSame(['Total 300 ≠ COD 250', 'Price + SF = 298 ≠ Total 300'],
             $view(['loop_1' => $st(199, 99, 300), 'loop_2' => $st(null, null, 299)], $p(199, 99, null, 300), '250'));
+        $this->assertSame(['Price differs: Loop 1 300 / Loop 2 299'], $warn(['loop_1' => $st(199, 99, 300), 'loop_2' => $st(null, null, 299)], $p(199, 99, null, 300), '250'));
+        $this->assertSame([], $warn(['loop_1' => $st(199, 99, 318, 20)], $p(199, 99, 20, 318), '₱318'));
         // No COD on the page (or not a number): no COD line.
         $this->assertSame([], $view(['loop_1' => $st(199, 99, 298)], $p(199, 99, null, 298), ''));
         $this->assertSame([], $view(['loop_1' => $st(199, 99, 298)], $p(199, 99, null, 298), 'FREE'));
