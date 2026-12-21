@@ -100,5 +100,39 @@
       </section>
     @endforeach
     @if ($errors->has('default') && !isset($rows[$openType ?? '']))<div class="d-msg d-msg-err" role="alert">{{ $errors->first('default') }}</div>@endif
+
+    {{-- Spec 456: the house templates of Generate (one set for every company). An edit is a row of the platform's own
+         settings page over the repo's data file; Reset goes back to the file's text and keeps the edit as history. --}}
+    <section class="d-card" id="generate-templates" data-generate-templates>
+      <div class="d-head">
+        <div style="flex:1;min-width:220px"><div class="d-title">Generate templates</div>
+          <div class="d-sub">The fixed texts Generate fills for Orders pages: the messages, follow-ups and Loop prompts. One set for every company. The Loop prompts are the staff's own text: Generate replaces only their variables, written @{{NAME}}.</div></div>
+      </div>
+      <div class="d-body">
+        @if ($errors->has('template'))<div class="d-msg d-msg-err" role="alert">{{ $errors->first('template') }}</div>@endif
+        <div class="d-acts">
+          @foreach ($templates['groups'] as $group => $names)
+            <span class="d-help" style="flex-basis:100%;font-weight:600;color:#334155">{{ $group }}</span>
+            @foreach ($names as $name)
+              <a class="d-btn {{ $templates['open'] === $name ? 'd-ok' : 'd-light' }}" href="{{ url('/platform/page-defaults?template=' . rawurlencode($name)) }}#generate-templates">{{ \App\Services\Chatbot\GenerateTemplates::label($name) }}@if (isset($templates['saved'][$name])) <span class="d-pill d-later" style="margin-left:6px">Edited</span>@endif</a>
+            @endforeach
+          @endforeach
+        </div>
+        @if ($templates['open'] !== null)
+          @php $name = $templates['open']; @endphp
+          <form method="POST" action="{{ url('/platform/page-defaults/templates') }}" class="d-form" style="flex-direction:column;align-items:stretch" data-template-form="{{ $name }}">@csrf
+            <input type="hidden" name="name" value="{{ $name }}">
+            <label>{{ \App\Services\Chatbot\GenerateTemplates::label($name) }} <span class="d-help">{{ isset($templates['saved'][$name]) ? 'Edited on this site.' : 'The house text from the data file.' }}</span>
+              <textarea name="text" rows="18" style="border:1px solid #d1d5db;border-radius:6px;padding:8px;font:12.5px/1.5 ui-monospace,monospace;background:#fff;width:100%">{{ old('text', $templates['text']) }}</textarea></label>
+            <div class="d-acts">
+              <button class="d-btn d-ok" type="submit">Save</button>
+              @if (isset($templates['saved'][$name]))<button class="d-btn d-no" type="submit" formaction="{{ url('/platform/page-defaults/templates/reset') }}" onclick="return confirm('Go back to the house text? This edit is kept in the history.');">Reset to the house text</button>@endif
+              <span class="d-help">{{ $templates['help'] }} Pages change only when someone generates and saves them.</span>
+            </div>
+          </form>
+        @endif
+      </div>
+    </section>
   </div>
 </x-layout>
+

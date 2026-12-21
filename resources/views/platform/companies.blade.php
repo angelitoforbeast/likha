@@ -135,7 +135,7 @@
     <section class="p-card">
       <div class="p-head"><div class="p-title">Companies</div><div class="p-sub">The companies of this site. The business type is the type of every page without its own Type; only platform admins change it.</div></div>
       <div class="p-scroll"><table class="p-table">
-        <thead><tr><th>Company</th><th>Key</th><th>State</th><th>Industry</th><th>Business type</th><th>Owner account</th></tr></thead>
+        <thead><tr><th>Company</th><th>Key</th><th>State</th><th>Industry</th><th>Business type</th><th>Shipping fee in Generate</th><th>Owner account</th></tr></thead>
         <tbody>
         @foreach ($companies as $c)
           <tr>
@@ -148,6 +148,15 @@
               <form method="POST" action="{{ url('/platform/companies/' . rawurlencode($c['slug']) . '/business-type') }}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" data-business-type-form="{{ $c['slug'] }}">@csrf
                 <select name="business_type" aria-label="Business type of {{ $c['name'] }}" style="border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;font-size:12px;background:#fff">
                   @foreach ($types as $value => $label)<option value="{{ $value }}" @selected(($c['business_type'] ?? 'orders') === $value)>{{ $label }}</option>@endforeach
+                </select>
+                <button class="p-btn p-light" type="submit">Change</button>
+              </form>
+            </td>
+            <td data-label="Shipping fee in Generate">
+              {{-- Spec 456 (amendments 456-1..3): where Generate may first show the shipping fee amount, the platform admins' choice. --}}
+              <form method="POST" action="{{ url('/platform/companies/' . rawurlencode($c['slug']) . '/shipping-display') }}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" data-shipping-display-form="{{ $c['slug'] }}">@csrf
+                <select name="shipping_display" aria-label="Shipping fee in Generate of {{ $c['name'] }}" style="border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;font-size:12px;background:#fff">
+                  @foreach (\App\Services\Chatbot\GenerateOffer::DISPLAYS as $value => $label)<option value="{{ $value }}" @selected(\App\Services\Chatbot\GenerateOffer::display($c['slug']) === $value)>{{ $label }}</option>@endforeach
                 </select>
                 <button class="p-btn p-light" type="submit">Change</button>
               </form>

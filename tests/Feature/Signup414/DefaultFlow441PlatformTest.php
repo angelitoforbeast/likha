@@ -137,7 +137,9 @@ class DefaultFlow441PlatformTest extends Signup414TestCase
         $this->assertEquals($before, DB::table('page_settings')->orderBy('id')->get()->map(fn ($r) => (array) $r)->all());
         $this->assertSame(0, ChatbotFlow::where('name', GenericBookingFlow::NAME)->count());
         $uris = collect(Route::getRoutes()->getRoutes())->filter(fn ($r) => str_contains($r->uri(), 'page-default'))->map(fn ($r) => $r->uri())->values()->all();
-        $this->assertSame(['platform/page-defaults', 'platform/page-defaults', 'platform/page-defaults/remove', 'platform/page-defaults/generic-booking-flow', 'platform/page-defaults/history'], $uris);
+        // Spec 456 adds the Generate templates' Save and Reset (same middleware: tested in PlatformGenerate456Test).
+        $this->assertSame(['platform/page-defaults', 'platform/page-defaults', 'platform/page-defaults/remove', 'platform/page-defaults/generic-booking-flow',
+            'platform/page-defaults/templates', 'platform/page-defaults/templates/reset', 'platform/page-defaults/history'], $uris);
     }
 
     public function test_amendment_441_1_the_default_flow_screen_answers_on_incepxion_pro_only(): void

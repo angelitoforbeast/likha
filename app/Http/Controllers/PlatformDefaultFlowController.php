@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Bookings\GenericBookingFlow;
 use App\Services\Chatbot\DefaultFlows;
+use App\Services\Chatbot\GenerateTemplates;
 use App\Support\PageType;
 use App\Support\PlatformAdmins;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ class PlatformDefaultFlowController extends Controller
         return isset(PageType::TYPES[$v]) ? $v : array_key_first(PageType::TYPES);
     }
 
-    public function index()
+    public function index(Request $request)
     {
         $this->admin();
         $versions = DefaultFlows::versions();
@@ -56,7 +57,43 @@ class PlatformDefaultFlowController extends Controller
         return view('platform.page-defaults', [
             'rows' => $rows, 'choices' => $choices, 'today' => DefaultFlows::today(),
             'generic' => $generic ? ['id' => (int) $generic->id, 'name' => (string) $generic->name] : null,
+            'templates' => $this->templates($request->query('template', session('template'))),
         ]);
+    }
+
+    /** Spec 456: the Generate templates section: the entries by group, the edited ones, the one open (with its text). */
+    private function templates(mixed $open): array
+    {
+        $entries = GenerateTemplates::entries();
+        $open = is_string($open) && isset($entries[$open]) ? $open : null;
+
+        return ['groups' => GenerateTemplates::groups(), 'saved' => GenerateTemplates::saved(), 'open' => $open, 'text' => $open === null ? '' : $entries[$open],
+            'help' => $open !== null && (str_starts_with($open, 'prompt_') || str_starts_with($open, 'ai.'))
+                ? 'Variables are written {{NAME}} and only those are replaced.'
+                : 'Variables: {{item}}, {{final_pay}}, {{slot.hook}}. Blocks: {{#if paid}} … {{#else}} … {{/if}}, {{#f upper|bold_sans}} … {{/f}}; parts: {{>price}}.'];
+    }
+
+    /** Spec 456: Save of a Generate template (the house text again, or an empty one, resets it). */
+    public function saveTemplate(Request $request)
+    {
+        $admin = $this->admin();
+        $name = (string) $request->input('name', '');
+        $error = GenerateTemplates::save($name, $request->input('text'), $admin);
+        $back = '/platform/page-defaults?template=' . rawurlencode($name) . '#generate-templates';
+        if ($error !== null) return redirect($back)->withErrors(['template' => $error])->withInput($request->only(['text']));
+
+        return redirect($back)->with('success', 'Generate template saved: ' . GenerateTemplates::label($name) . '. Pages change only when someone generates and saves them.');
+    }
+
+    public function resetTemplate(Request $request)
+    {
+        $admin = $this->admin();
+        $name = (string) $request->input('name', '');
+        $error = GenerateTemplates::reset($name, $admin);
+        $back = '/platform/page-defaults?template=' . rawurlencode($name) . '#generate-templates';
+        if ($error !== null) return redirect($back)->withErrors(['template' => $error]);
+
+        return redirect($back)->with('success', 'Generate template back to the house text: ' . GenerateTemplates::label($name) . '.');
     }
 
     public function save(Request $request)

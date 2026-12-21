@@ -113,7 +113,9 @@ final class GenerateTemplates
         if (!isset($file[$name])) return 'Pick a template.';
         $text = is_string($text) ? str_replace(["\r\n", "\r"], "\n", $text) : '';
         if (mb_strlen($text) > self::MAX) return 'At most ' . number_format(self::MAX) . ' characters.';
-        if (trim($text) === '' || $text === $file[$name]) return self::reset($name, $by);
+        // A form post loses the text's last newline (the site trims every input): the file's text up to its trailing
+        // white space is the file's text.
+        if (trim($text) === '' || rtrim($text) === rtrim($file[$name])) return self::reset($name, $by);
         if (!str_starts_with($name, 'prompt_') && !str_starts_with($name, 'ai.') && ($p = GenerateTemplate::problem($text)) !== null) return 'The template cannot be read: ' . $p;
         $key = self::key($name);
         DB::transaction(function () use ($key, $text, $by) {

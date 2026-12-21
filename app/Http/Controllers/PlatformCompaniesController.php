@@ -101,6 +101,22 @@ class PlatformCompaniesController extends Controller
         return redirect('/platform/companies')->with('success', 'Business type of ' . $company['name'] . ': ' . BusinessType::label($slug) . '.');
     }
 
+    /**
+     * Spec 456 (amendments 456-1..3): a platform admin sets where Generate may first show the shipping fee for a company
+     * of this server: the Main Flow only, or any step (Main Flow, Loop 1, Loop 2, Loop 3).
+     */
+    public function shippingDisplay(Request $request, string $slug)
+    {
+        $admin = $this->admin();
+        $company = CompanySignup::company($slug);
+        if ($company === null) abort(404);
+        if ($e = \App\Services\Chatbot\GenerateOffer::setDisplay($slug, $request->input('shipping_display'))) return back()->withErrors(['shipping_display' => $e]);
+        Log::notice('COMPANY_GENERATE_SHIPPING_DISPLAY_CHANGED', ['company' => $slug, 'value' => \App\Services\Chatbot\GenerateOffer::display($slug), 'by' => $admin]);
+
+        return redirect('/platform/companies')->with('success', 'Shipping fee in Generate of ' . $company['name'] . ': '
+            . \App\Services\Chatbot\GenerateOffer::DISPLAYS[\App\Services\Chatbot\GenerateOffer::display($slug)] . '.');
+    }
+
     public function logo(int $id)
     {
         $this->admin();

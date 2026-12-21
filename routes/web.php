@@ -146,6 +146,8 @@ Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Ht
         Route::get('/{id}/logo', 'logo')->whereNumber('id')->name('logo');
         // Spec 436: the platform admins change a company's business type (nobody else can).
         Route::post('/{slug}/business-type', 'businessType')->where('slug', '[a-z0-9][a-z0-9_-]{0,63}')->middleware('throttle:30,1')->name('business-type');
+        // Spec 456: where Generate may first show the shipping fee (Main Flow only, or any step), per company.
+        Route::post('/{slug}/shipping-display', 'shippingDisplay')->where('slug', '[a-z0-9][a-z0-9_-]{0,63}')->middleware('throttle:30,1')->name('shipping-display');
         Route::post('/admins', 'addAdmin')->middleware('throttle:30,1')->name('admins.add');
         Route::post('/admins/{id}/remove', 'removeAdmin')->whereNumber('id')->middleware('throttle:30,1')->name('admins.remove');
     });
@@ -157,6 +159,9 @@ Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Ht
         Route::post('/', 'save')->middleware('throttle:60,1')->name('save');
         Route::post('/remove', 'remove')->middleware('throttle:60,1')->name('remove');
         Route::post('/generic-booking-flow', 'genericBookingFlow')->middleware('throttle:10,1')->name('generic-booking-flow');
+        // Spec 456: the Generate templates (one set for every company): an edit, or back to the house text.
+        Route::post('/templates', 'saveTemplate')->middleware('throttle:60,1')->name('templates.save');
+        Route::post('/templates/reset', 'resetTemplate')->middleware('throttle:60,1')->name('templates.reset');
         Route::get('/history', 'history')->name('history');
     });
 Route::middleware(['auth', 'allowed_ip'])->group(function () {
