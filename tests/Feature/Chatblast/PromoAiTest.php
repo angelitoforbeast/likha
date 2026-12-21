@@ -155,8 +155,12 @@ class PromoAiTest extends ChatblastTestCase
             'loop_2' => $s(null, null, 299, true, 'Total is 299 with shipping.'),
             'loop_3' => $s(null, null, null, false, ''),
             'loop_3_form' => $s(199, 99, 298, true, 'Your order is confirmed: 199 + SF 99 = 298.'),
-        ], $over)];
+        ], $over), 'pricing' => self::PRICING];
     }
+
+    /** Spec 457: the answer's pricing object (the same single question now asks for it; without it the answer is failed). */
+    private const PRICING = ['price' => ['amount' => 199, 'quote' => ''], 'sf' => ['amount' => 99, 'quote' => ''],
+        'misc_fee' => ['amount' => null, 'quote' => ''], 'total' => ['amount' => 298, 'quote' => '']];
 
     private function aiCalls(): int
     {
@@ -240,7 +244,8 @@ class PromoAiTest extends ChatblastTestCase
         $this->assertSame('The AI did not answer.', PromoAi::view(app(PromoAi::class)->stored('Page Uno'))['error']);
 
         $ok = ['price' => '199', 'sf' => null, 'total' => 298.5, 'sf_shown' => 'true', 'quote' => "  a\n quote "];
-        $this->assertSame(['x' => ['price' => 199.0, 'sf' => null, 'total' => 298.5, 'sf_shown' => true, 'quote' => 'a quote']], PromoAi::clean(['stages' => ['x' => $ok]], ['x']));
+        // Spec 457: each stage also carries its misc fee (null when the stage states none).
+        $this->assertSame(['x' => ['price' => 199.0, 'sf' => null, 'total' => 298.5, 'sf_shown' => true, 'quote' => 'a quote', 'misc_fee' => null]], PromoAi::clean(['stages' => ['x' => $ok]], ['x']));
         foreach ([
             'missing stage' => ['stages' => []],
             'no stages' => ['x' => $ok],

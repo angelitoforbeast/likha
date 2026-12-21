@@ -58,7 +58,11 @@ class PromoAiCompanyTest extends ChatblastTestCase
             $this->keys[] = $r->header('Authorization')[0] ?? '';
             $s = ['price' => 199, 'sf' => 99, 'total' => 298, 'sf_shown' => true, 'quote' => 'Only 199 + SF 99'];
 
-            return Http::response(['choices' => [['message' => ['content' => json_encode(['stages' => ['ad' => $s, 'main_flow' => $s]])]]], 'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 5]]);
+            // Spec 457: the answer carries the pricing object (without it the answer is the failed state).
+            $a = fn ($v) => ['amount' => $v, 'quote' => ''];
+            $pricing = ['price' => $a(199), 'sf' => $a(99), 'misc_fee' => $a(null), 'total' => $a(298)];
+
+            return Http::response(['choices' => [['message' => ['content' => json_encode(['stages' => ['ad' => $s, 'main_flow' => $s], 'pricing' => $pricing])]]], 'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 5]]);
         }]);
         foreach (['Shop L' => '1001', 'Shop I' => '2001'] as $p => $id) {
             $this->page($p, $id);
