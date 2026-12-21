@@ -183,6 +183,38 @@ Tests after the review fixes:
     read of the page's way it failed 1 run in 3 alone (base 0 in 3). After the read-once commit it passed 4 of 4 alone.
   - No new failure from this work.
 
+## Rebased on d4f03af9
+
+2026-12-22: `git rebase origin/main` (d4f03af9: 453/455 Overall Summary, 456 Generate templates) replayed all 20 commits with
+no conflicts. The only files both sides touched, `routes/web.php` (456 platform routes, 454 Meta routes added after them) and
+`tests/Feature/Company/scan-allow.php` (separate entries), merged on their own. No migration on 454; 456's one migration
+is untouched.
+
+Tests on the rebased head:
+- tests/Feature/Meta + tests/Unit/Meta: 87 tests, all pass. Pool tests (Sequence*, BotcakeAsyncSend, ReplyPool*,
+  GatewayRepliesPool, GatewayFailoverPool, GatewayRouteSequencePool, 368c BotPoolsCompany) and Generate (PageGenerate421,
+  450, 456*): all pass.
+- Full suite (likha-prun.sh, 12 jobs): 468 units, 12,180 tests, 9 units with failures. Same as base d4f03af9: ExampleTest,
+  ItemTableFitScriptTest, ChatbotDataSpeedTest (61 queries, the base count), CopyValuesScreen S_343_4, CopyValuesServer
+  S_343_3, OwnerPrivate Read395Pin / MarketingSummaryPerf, AstraReplayCommandTest. Under load only, pass alone:
+  SequencePoolThroughputTest BP_2_H, Org417 MakeTeamTest S_417_4 (422 under load; 8 of 8 alone). No new failure.
+
+Switching the current incepxion.pro to direct Meta later (nothing done yet):
+1. Meta: a NEW Business app (the IncepxionBot app id is refused, fix 5) with Messenger, Webhooks, Login for Business; a login
+   configuration with pages_show_list, pages_messaging, pages_manage_metadata, pages_read_engagement,
+   pages_manage_engagement, business_management; advanced access / app review, then Live.
+2. Server: `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN` (random, 8 to 200 chars), `META_LOGIN_CONFIG_ID` in .env
+   + `php artisan config:cache`, or Platform > Meta app on the platform host (saved rows win over env).
+3. Meta webhooks (Page): `https://incepxion.pro/api/meta/webhook`, same verify token, fields messages, messaging_postbacks,
+   messaging_optins, messaging_referrals, message_echoes, message_deliveries, message_reads, feed. OAuth redirect
+   `https://incepxion.pro/meta/pages/callback`; privacy `/privacy`, deletion `/api/meta/data-deletion`, deauthorize
+   `/api/meta/deauthorize` (real policy text first).
+4. Per page (Owner/CEO, test page first): Meta pages > Connect. Writes `meta.page_id/token/token_status/connected_by/
+   fb_user`, `meta.previous_provider = gateway`, `chatbot.provider = meta`. The bot app may stay subscribed (gateway
+   events for a meta page are dropped).
+5. Roll back: Meta pages > Disconnect per page (unsubscribes, retires `meta.*`, `chatbot.provider` back to gateway, so
+   incepxionbot answers). Disconnect pages before clearing the app values: with no app a meta page reads as Botcake.
+
 ## Release notes
 
 - No migrations. Ships OFF until the server has a Meta app (env or Platform > Meta app).
