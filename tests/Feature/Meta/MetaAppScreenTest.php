@@ -85,6 +85,17 @@ class MetaAppScreenTest extends MetaTestCase
         $this->assertFalse(MetaApp::on());
     }
 
+    public function test_S_454_01_5_a_bots_meta_app_id_is_refused(): void
+    {
+        config(['services.gateway.app_ids' => 'ixb2=880011223344']);
+        $this->actingAs($this->admin());
+        $this->post('/platform/meta-app', ['app_id' => '1115162827653315', 'app_secret' => self::NEW_SECRET])
+            ->assertSessionHas('error', "This App ID is the Meta app of Bot (Forbeast). Use the server's own Meta app.");
+        $this->post('/platform/meta-app', ['app_id' => '556376998159104'])->assertSessionHas('error', "This App ID is the Meta app of Botcake. Use the server's own Meta app.");
+        $this->post('/platform/meta-app', ['app_id' => '880011223344'])->assertSessionHas('error');
+        $this->assertSame(0, DB::table('app_settings')->where('key', 'like', 'meta_app.%')->count());
+    }
+
     public function test_S_454_01_4_an_app_saved_on_the_screen_turns_the_webhook_on(): void
     {
         $this->actingAs($this->admin())->post('/platform/meta-app', ['app_id' => self::APP_ID, 'app_secret' => self::SECRET, 'verify_token' => self::VERIFY]);

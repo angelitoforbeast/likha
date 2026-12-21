@@ -76,10 +76,22 @@ class PlatformMetaAppController extends Controller
 
     public const LABELS = ['app_id' => 'App ID', 'app_secret' => 'App Secret', 'verify_token' => 'Verify token', 'graph_version' => 'Graph API version', 'login_config_id' => 'Login configuration ID'];
 
+    /** The bot whose Meta app $appId is (ChatEchoes::APPS, the IncepxionBot app id, the gateway app ids), by its label, or null. */
+    private static function botApp(string $appId): ?string
+    {
+        $ixb = (string) (\App\Services\Chatbot\Gateways::config(\App\Services\Chatbot\Gateways::INCEPXIONBOT)['app_id'] ?? '');
+        if ($ixb !== '' && $appId === $ixb) return \App\Services\Chatbot\ChatEchoes::LABELS[\App\Services\Chatbot\Gateways::INCEPXIONBOT] ?? 'IncepxionBot';
+        if (isset(\App\Services\Chatbot\Gateways::appIds()[$appId])) return 'a Forbeast gateway address';
+        $known = \App\Services\Chatbot\ChatEchoes::APPS[$appId] ?? null;
+
+        return $known === null ? null : (\App\Services\Chatbot\ChatEchoes::LABELS[$known] ?? ucfirst(str_replace('_', ' ', $known)));
+    }
     /** @param array<string, ?string> $in */
     private static function invalid(array $in): ?string
     {
         if (($in['app_id'] ?? '') !== '' && ! MetaId::isValid($in['app_id'])) return 'The App ID is digits only.';
+        // The server's own app must not be a bot's app (a gateway, Botcake): its echoes would read as the site's own sends.
+        if (($in['app_id'] ?? '') !== '' && ($bot = self::botApp($in['app_id'])) !== null) return 'This App ID is the Meta app of ' . $bot . '. Use the server\'s own Meta app.';
         if (($in['login_config_id'] ?? '') !== '' && ! MetaId::isValid($in['login_config_id'])) return 'The Login configuration ID is digits only.';
         if (($in['graph_version'] ?? '') !== '' && preg_match('/\Av\d{1,3}\.\d{1,2}\z/', $in['graph_version']) !== 1) return 'The Graph API version looks like v26.0.';
         foreach (MetaAppSettings::SECRETS as $f) {
