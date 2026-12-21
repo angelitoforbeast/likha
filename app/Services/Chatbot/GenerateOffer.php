@@ -132,6 +132,18 @@ final class GenerateOffer
         return null;
     }
 
+    /** The Generate form's settings for the screen: the modes, the steps this company may pick, the variables. */
+    public static function client(?string $co = null): array
+    {
+        $business = [];
+        foreach (self::BUSINESS as $k => [$label, $group, $default]) $business[] = ['key' => $k, 'label' => $label, 'group' => $group, 'default' => $default];
+        $details = [];
+        foreach (self::DETAILS as $k => $label) $details[] = ['key' => $k, 'label' => $label];
+
+        return ['modes' => self::MODES, 'steps' => self::SHOW, 'choices' => array_keys(self::choices($co)), 'default_show' => self::defaultShow($co),
+            'business' => $business, 'details' => $details];
+    }
+
     // ---- The form ----
 
     /** The errors of the offer part of a form (empty when fine). @return array<string, string> */

@@ -52,9 +52,45 @@ class PageGenerate450ScriptTest extends TestCase
         // Review fix: a label that ends in a number is still read as Generate's shape when the part starts with ₱.
         $this->assertSame([['label' => '1', 'price' => '499'], ['label' => '2', 'price' => '899']], $this->call('pricesFrom', '₱499 - 1 / ₱899 - 2'));
         $this->assertSame([['label' => 'Promo - 3', 'price' => '999']], $this->call('pricesFrom', '₱999 - Promo - 3'));
-        // formFrom (the dialog's form from the page's values) uses it.
-        $form = $this->call('formFrom', ['$fn' => 'function (k) { return k === "price" ? "₱499 - 1 box / ₱899 - 2 boxes" : ""; }'], null);
-        $this->assertSame($want, $form['prices']);
+        // formFrom (the dialog's form from the page's values) uses it. Spec 456 (was: the price options): a page without a
+        // saved Generate form starts in Current Setup with the first amount as the price per piece.
+        $form = $this->call('formFrom', ['$fn' => 'function (k) { return k === "price" ? "₱499 - 1 box / ₱899 - 2 boxes" : (k === "quantity" ? "2" : ""); }'], null);
+        $this->assertSame('current', $form['price_mode']);
+        $this->assertSame(['per_piece' => '499', 'min_qty' => '2', 'shipping_fee' => '', 'offer' => ''], $form['current']);
+        $this->assertArrayNotHasKey('prices', $form);
+    }
+
+    /** Spec 456: the form starts from the last Generate's saved form; the fee step is one the company may pick. */
+    public function test_S_456_the_form_starts_from_the_saved_generate_form_and_the_companys_steps(): void
+    {
+        $saved = json_encode(['price_mode' => 'flexible', 'flexible' => ['item_price' => '299', 'shipping_fee' => '80', 'quantity' => '3', 'offer' => ''],
+            'shipping_show' => 'loop_2', 'vars' => ['COURIER_NAME' => 'LBC'], 'images' => ['picture' => '0'], 'ai_details' => true, 'regular_price' => '₱599'], JSON_UNESCAPED_UNICODE);
+        $val = ['$fn' => 'function (k) { return {gen_inputs: ' . json_encode($saved) . ', product_name: "Magic Mop", seq_3: "x"}[k] || ""; }'];
+        $later = ['default_show' => 'loop_3', 'choices' => ['main_flow', 'loop_1', 'loop_2', 'loop_3']];
+        $f = $this->call('formFrom', $val, null, $later);
+        $this->assertSame(['flexible', 'loop_2', 'LBC', '0', true, '₱599', 'Magic Mop', 3], [$f['price_mode'], $f['shipping_show'], $f['vars']['COURIER_NAME'], $f['images']['picture'], $f['ai_details'], $f['regular_price'], $f['product_name'], $f['steps']]);
+        $this->assertTrue($this->call('hasPrice', $f));
+        // A company fixed to the Main Flow: a saved later step is not kept.
+        $f = $this->call('formFrom', $val, null, ['default_show' => 'main_flow', 'choices' => ['main_flow']]);
+        $this->assertSame('main_flow', $f['shipping_show']);
+        // No company settings known (bulk Generate): the site picks its default.
+        $this->assertSame('', $this->call('formFrom', ['$fn' => 'function () { return ""; }'], null)['shipping_show']);
+        $this->assertFalse($this->call('hasPrice', ['price_mode' => 'current', 'current' => ['per_piece' => '59', 'min_qty' => '2', 'shipping_fee' => '']]));
+        $this->assertSame([], $this->call('inputsFrom', 'not json'));
+    }
+
+    /** Spec 456: every field Generate wrote is listed (an unchanged one too); never an empty or failed one. */
+    public function test_S_456_the_dialog_lists_every_field_and_select_all_ticks_every_field(): void
+    {
+        $rows = [['key' => 'a', 'new' => 'x', 'was' => 'x', 'error' => null], ['key' => 'b', 'new' => 'y', 'was' => 'z', 'error' => null, 'hand' => true],
+            ['key' => 'c', 'new' => '', 'was' => 'z', 'error' => 'Not uploaded'], ['key' => 'd', 'new' => '', 'was' => '', 'error' => null]];
+        $this->assertSame(['a', 'b'], array_column($this->call('listed', $rows), 'key'));
+        $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-generate.js');
+        $this->assertStringContainsString("if (t.closest('[data-gall]')) { var mass = shown(),", $src);
+        $this->assertStringContainsString('Same as now', $src);
+        $this->assertStringContainsString('data-gregen=', $src);
+        // The fee step is read-only for a company fixed to the Main Flow.
+        $this->assertStringContainsString("This company shows the shipping fee in the Main Flow (set by the platform).", $src);
     }
 
     public function test_S_450_7_a_change_from_generate_carries_its_token_only_while_the_value_is_unchanged(): void
@@ -70,8 +106,8 @@ class PageGenerate450ScriptTest extends TestCase
         $this->assertSame('Replace 2 values written by hand (Prompt 1, Price) with what Generate wrote?', $this->call('handAsk', ['Prompt 1', 'Price']));
         $this->assertSame('Replace 1 value written by hand (Prompt 1) with what Generate wrote?', $this->call('handAsk', ['Prompt 1']));
         $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-generate.js');
-        // Use asks first; Select all leaves the hand-written rows as they are.
+        // Use asks first. Spec 456 (was: Select all left the hand-written rows as they are): Select all ticks every field.
         $this->assertStringContainsString('if (hand.length && !window.confirm(handAsk(', $src);
-        $this->assertStringContainsString("var mass = changed().filter(function (f) { return !f.hand; })", $src);
+        $this->assertStringNotContainsString("var mass = changed().filter(function (f) { return !f.hand; })", $src);
     }
 }

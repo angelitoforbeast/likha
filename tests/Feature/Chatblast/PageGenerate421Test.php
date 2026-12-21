@@ -26,6 +26,8 @@ class PageGenerate421Test extends ChatblastTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Spec 456: the page_settings source column (live since 2026-11-12): the last Generate is read from it.
+        \Illuminate\Support\Facades\Artisan::call('migrate', ['--path' => ['database/migrations/2026_11_12_100000_add_source_to_page_settings.php']]);
         Queue::fake();
         $this->page('Page Uno', '1001');
         $s = app(PageSettings::class);
@@ -370,23 +372,29 @@ class PageGenerate421Test extends ChatblastTestCase
     /** Amendment 421b-2: an own field that has a value comes unticked; an empty one ticked; the same for own pictures. */
     public function test_421b_2_own_fields_with_a_value_come_unticked(): void
     {
-        $this->actingAs($this->user());
+        $this->actingAs($me = $this->user());
         $fields = app(\App\Services\ChatbotFields::class);
         $fields->add('Supplier Note');
         $fields->add('Bundle Offer Text');
         $fields->add('Promo Pic');
         $fields->add('Banner Photo');
         $s = app(PageSettings::class);
-        $s->set('Page Uno', 'chatbot', 'supplier_note', 'Kept by the team');
-        $s->set('Page Uno', 'chatbot', 'promo_pic', 'https://botcake.pro/i/promo.png');
+        // Spec 456: "written by hand" = a person's edit after the last Generate (was: any value not from Generate).
+        $s->set('Page Uno', 'chatbot', 'comment_pm', 'From an earlier Generate', false, $me->id, false, \App\Services\Chatbot\PageGenerate::SOURCE);
+        $s->set('Page Uno', 'chatbot', 'supplier_note', 'Kept by the team', false, $me->id);
+        $s->set('Page Uno', 'chatbot', 'promo_pic', 'https://botcake.pro/i/promo.png', false, $me->id);
+        $s->set('Page Uno', 'chatbot', 'seq_2', 'Typed again by hand', false, $me->id);
 
         $f = $this->byKey($this->generated(['form' => $this->form()]));
         $this->assertFalse($f['supplier_note']['ticked']);
         $this->assertTrue($f['bundle_offer_text']['ticked']);
         $this->assertFalse($f['promo_pic']['ticked']);
         $this->assertTrue($f['banner_photo']['ticked']);
-        // Spec 450: a built-in field written by hand comes unticked too (it was ticked before 450).
-        $this->assertFalse($f['seq_1']['ticked']);
+        // Spec 450: a built-in field written by hand comes unticked too.
+        $this->assertFalse($f['seq_2']['ticked']);
+        $this->assertSame('Typed again by hand', $f['seq_2']['was']);
+        // Spec 456: a value from before the last Generate (setUp's, saved by no person) comes ticked.
+        $this->assertTrue($f['seq_1']['ticked']);
         $this->assertSame('Old follow-up one', $f['seq_1']['was']);
     }
 }

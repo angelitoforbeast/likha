@@ -56,7 +56,8 @@ class PageSettingsApi
         try {
             return match ($action) {
                 'list' => [200, $this->screen->summaries($params) + ['generate' => (bool) config('services.chatbot.generate', true)]],
-                'page' => $this->withPage($params, fn (string $p) => [200, $this->screen->editor($p) + ['generate' => (bool) config('services.chatbot.generate', true)]]),
+                // Spec 456: the Generate form's offer settings (price modes, the shipping fee steps this company may pick, the variables).
+                'page' => $this->withPage($params, fn (string $p) => [200, $this->screen->editor($p) + ['generate' => (bool) config('services.chatbot.generate', true), 'generate_offer' => GenerateOffer::client()]]),
                 'values' => $this->withPage($params, fn (string $p) => [200, $this->screen->values($p)]),
                 'row' => $this->withPage($params, fn (string $p) => [200, $this->screen->row($p)]),
                 'save' => $this->withPage($params, fn (string $p) => $this->screen->save($p, $params['changes'] ?? [], $params['flow'] ?? null, (bool) ($params['force'] ?? false), array_key_exists('flow_was', $params) ? (string) ($params['flow_was'] ?? '') : null, $params['page_type'] ?? null, array_key_exists('page_type_was', $params) ? (string) ($params['page_type_was'] ?? '') : null)),

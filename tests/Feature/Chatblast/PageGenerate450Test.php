@@ -392,10 +392,19 @@ class PageGenerate450Test extends ChatblastTestCase
     public function test_S_450_8_hand_written_values_come_unticked_and_nothing_is_written_until_save(): void
     {
         $s = app(PageSettings::class);
-        $s->set('Page Uno', 'chatbot', 'prompt_1', 'My own long prompt, written by hand.');
-        $s->set('Page Uno', 'chatbot', 'seq_1', 'Hand follow-up');
-        $s->set('Page Uno', 'chatbot', 'prompt_3', 'An earlier Generate result', false, null, false, PageGenerate::SOURCE);
-        $this->actingAs($this->user());
+        $me = $this->user();
+        $this->actingAs($me);
+        // Spec 456: only values a person edited after the last Generate are "written by hand"; a page never saved from
+        // Generate has none (was 450: every value not from Generate).
+        $s->set('Page Uno', 'chatbot', 'seq_2', 'Typed before any Generate', false, $me->id);
+        [, $f] = $this->generate();
+        $this->assertTrue($f['seq_2']['ticked']);
+        $this->assertFalse($f['seq_2']['hand']);
+        $s->set('Page Uno', 'chatbot', 'prompt_3', 'An earlier Generate result', false, $me->id, false, PageGenerate::SOURCE);
+        $s->set('Page Uno', 'chatbot', 'prompt_1', 'My own long prompt, written by hand.', false, $me->id);
+        $s->set('Page Uno', 'chatbot', 'seq_1', 'Hand follow-up', false, $me->id);
+        // Written after it, but not by a person (an import, the system): not "by hand".
+        $s->set('Page Uno', 'chatbot', 'main_flow_2', 'Imported text');
         $before = PageSetting::orderBy('id')->get(['id', 'key', 'value', 'active', 'source'])->toArray();
 
         $this->getJson('/chatbot/pages-api/page?page=1001')->assertOk();
@@ -413,11 +422,15 @@ class PageGenerate450Test extends ChatblastTestCase
         $this->assertFalse($f['prompt_2']['hand']);
         $this->assertTrue($f['prompt_3']['ticked']);
         $this->assertFalse($f['prompt_3']['hand']);
+        // Before the last Generate, or not by a person: ticked.
+        $this->assertTrue($f['seq_2']['ticked']);
+        $this->assertTrue($f['main_flow_2']['ticked']);
+        $this->assertFalse($f['main_flow_2']['hand']);
         // An empty product field comes ticked.
         $this->assertTrue($f['price']['ticked']);
         // Review fix: a product field written by hand comes unticked too (the form starts from the saved values).
-        $s->set('Page Uno', 'chatbot', 'price', '1 box - 499 / Promo: buy 2 get 1');
-        $s->set('Page Uno', 'chatbot', 'product_name', 'Kape ni Ana');
+        $s->set('Page Uno', 'chatbot', 'price', '1 box - 499 / Promo: buy 2 get 1', false, $me->id);
+        $s->set('Page Uno', 'chatbot', 'product_name', 'Kape ni Ana', false, $me->id);
         [, $f] = $this->generate();
         $this->assertFalse($f['price']['ticked']);
         $this->assertTrue($f['price']['hand']);

@@ -740,6 +740,31 @@ class PageSettingsScreen
         return $out;
     }
 
+    /**
+     * Spec 456: the keys "written by hand": only values a person edited after the last Generate. The last Generate is the
+     * page's newest row saved from a Generate result (PageGenerate::SOURCE); a key is hand-written when its newest active
+     * row came after it, is not from Generate, and was saved by a person (created_by). A page never saved from Generate
+     * has none. @return array<string, true>
+     */
+    public function handKeys(string $page): array
+    {
+        if (!Schema::hasColumn('page_settings', 'source')) return [];
+        $rows = $this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->orderBy('id')->get(['id', 'key', 'source', 'created_by', 'active']);
+        $last = 0;
+        $newest = [];
+        foreach ($rows as $r) {
+            if ((string) $r->source === PageGenerate::SOURCE) $last = max($last, (int) $r->id);
+            if ($r->active) $newest[(string) $r->key] = $r;
+        }
+        if ($last === 0) return [];
+        $out = [];
+        foreach ($newest as $key => $r) {
+            if ((int) $r->id > $last && (string) $r->source !== PageGenerate::SOURCE && (int) $r->created_by > 0) $out[$key] = true;
+        }
+
+        return $out;
+    }
+
     // ---- Save ----
 
     /**

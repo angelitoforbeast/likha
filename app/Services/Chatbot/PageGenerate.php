@@ -221,14 +221,13 @@ class PageGenerate
         $was = $this->screen->values($page)['values'];
         $fields = [];
         $labels = array_column($this->screen->typedFields($plan['type']), 'label', 'key');
-        // Spec 450: the values Generate wrote before (page_settings.source); every other value there is the person's own.
-        $generated = $this->screen->generatedKeys($page);
-        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $generated) {
+        // Spec 456 (was 450: every value not from Generate): only values a person edited after the last Generate.
+        $handKeys = $this->screen->handKeys($page);
+        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $handKeys) {
             $old = (string) ($was[$key] ?? '');
             // Spec 450 (amendment 421b-2 for every field): a value written by hand comes unticked, so replacing it takes
-            // the person's own tick before Use and Save; an empty value or one Generate wrote comes ticked. The product
-            // fields too: the form starts from the saved values (and bulk Generate fills it unseen).
-            $hand = trim($old) !== '' && !isset($generated[$key]);
+            // the person's own tick before Use and Save; every other value comes ticked. The product fields too.
+            $hand = trim($old) !== '' && isset($handKeys[$key]);
             $fields[] = ['key' => $key, 'label' => $labels[$key] ?? $key, 'group' => PageSettingsScreen::group($key), 'kind' => $kind,
                 'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !$hand, 'hand' => $hand];
         };

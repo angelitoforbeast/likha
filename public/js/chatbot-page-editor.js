@@ -231,7 +231,7 @@
         + '<button type="button" data-photo-remove="' + i + '" aria-label="Remove photo ' + (i + 1) + '" class="absolute top-1 right-1 w-6 h-6 grid place-items-center rounded-md bg-white/90 text-gray-600 shadow-sm hover:text-red-600">' + ic(D.x, 'w-3.5 h-3.5') + '</button></div>';
     }).join('');
     var add = photos.length < 5 ? '<button type="button" data-photo-add class="w-20 h-20 lg:w-24 lg:h-24 rounded-lg border-2 border-dashed border-gray-300 grid place-items-center text-gray-400 text-xs text-center hover:border-gray-400 hover:text-gray-600"><span class="flex flex-col items-center gap-1">' + ic(D.upload, 'w-5 h-5') + 'Upload</span></button>' : '';
-    var other = fieldsOf('product').filter(function (f) { return ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'picture', 'product_photos', 'selling_points', 'who_buys', 'promo', 'shop_details'].indexOf(f.key) === -1; });
+    var other = fieldsOf('product').filter(function (f) { return ['product_name', 'price', 'quantity', 'item_name_in_jnt_dashboard', 'picture', 'product_photos', 'selling_points', 'who_buys', 'promo', 'shop_details', 'gen_inputs'].indexOf(f.key) === -1; });
     return '<div class="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4 lg:gap-6 items-start">'
       + '<div class="rounded-xl border border-gray-200 bg-white p-4 lg:p-6 space-y-5">'
       + field('product_name')

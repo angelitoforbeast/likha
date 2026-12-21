@@ -206,6 +206,23 @@ class PageGenerate456Test extends ChatblastTestCase
         $this->assertCount($asked, $this->asked);
     }
 
+    public function test_S_456_2_the_editor_gets_the_steps_this_company_may_pick_and_every_variable(): void
+    {
+        $o = $this->getJson('/chatbot/pages-api/page?page=1001')->assertOk()->json('generate_offer');
+        $this->assertSame(['main_flow'], $o['choices']);
+        $this->assertSame('main_flow', $o['default_show']);
+        $this->assertSame(['current' => 'Current Setup', 'flexible' => 'Flexible Offer', 'pure' => 'Pure Selling'], $o['modes']);
+        $this->assertSame(['key' => 'COURIER_NAME', 'label' => 'Courier name', 'group' => 'Payment & delivery', 'default' => 'J&T Express'], collect($o['business'])->firstWhere('key', 'COURIER_NAME'));
+        $this->assertCount(count(GenerateOffer::DETAILS), $o['details']);
+        $this->later();
+        $o = $this->getJson('/chatbot/pages-api/page?page=1001')->assertOk()->json('generate_offer');
+        $this->assertSame(['main_flow', 'loop_1', 'loop_2', 'loop_3'], $o['choices']);
+        $this->assertSame('loop_3', $o['default_show']);
+        // The saved form is an editor-only field: never a grid or Sheets column.
+        $this->assertContains(PageGenerate::INPUTS_KEY, \App\Services\ChatbotFields::INPUT_KEYS);
+        $this->assertFalse(app(\App\Services\ChatbotFields::class)->isColumn(PageGenerate::INPUTS_KEY));
+    }
+
     public function test_S_456_an_admins_template_edit_is_used_and_nothing_is_saved_until_save(): void
     {
         $before = PageSetting::count();
