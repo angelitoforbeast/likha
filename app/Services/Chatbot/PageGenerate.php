@@ -221,15 +221,19 @@ class PageGenerate
         $was = $this->screen->values($page)['values'];
         $fields = [];
         $labels = array_column($this->screen->typedFields($plan['type']), 'label', 'key');
-        // Spec 456 (was 450: every value not from Generate): only values a person edited after the last Generate.
-        $handKeys = $this->screen->handKeys($page);
-        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $handKeys) {
+        // Spec 456 with amendment 456-4: a value Generate wrote is hand only when a person saved it after that key's last
+        // Generate; a value Generate never wrote is the team's own (421b-2) when it differs from the new one ("keep":
+        // Select all leaves it too).
+        $info = $this->screen->handInfo($page);
+        $row = function (string $key, string $kind, string $new, ?string $error = null) use (&$fields, $was, $labels, $info) {
             $old = (string) ($was[$key] ?? '');
+            $norm = fn (string $s) => trim(str_replace("\r\n", "\n", $s));
+            $keep = !isset($info['generated'][$key]) && $norm($old) !== '' && $norm($old) !== $norm($new);
             // Spec 450 (amendment 421b-2 for every field): a value written by hand comes unticked, so replacing it takes
             // the person's own tick before Use and Save; every other value comes ticked. The product fields too.
-            $hand = trim($old) !== '' && isset($handKeys[$key]);
+            $hand = $keep || (trim($old) !== '' && isset($info['hand'][$key]));
             $fields[] = ['key' => $key, 'label' => $labels[$key] ?? $key, 'group' => PageSettingsScreen::group($key), 'kind' => $kind,
-                'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !$hand, 'hand' => $hand];
+                'was' => $old, 'new' => $new, 'error' => $error, 'ticked' => !$hand, 'hand' => $hand, 'keep' => $keep];
         };
 
         $orders = $plan['type'] !== BusinessType::APPOINTMENTS;
@@ -342,7 +346,7 @@ class PageGenerate
     private static function fill(string $key, array $offer, array $mv, array $slots): string
     {
         if (preg_match('/^prompt_(\d)$/', $key, $m)) {
-            return GenerateTemplate::plain(GenerateTemplates::prompt($key, $offer['mode']), GenerateOffer::promptVars($offer, (int) $m[1]));
+            return GenerateOffer::prompt($offer, (int) $m[1]);
         }
         $v = $mv;
         foreach ($slots as $slot => $x) $v['slot.' . $slot] = $x;
@@ -357,7 +361,7 @@ class PageGenerate
     /** Spec 456: the variables of a form for the questions (before it is valid: its own inputs only). @return array<string, string> */
     private static function offerVars(array $form): array
     {
-        return GenerateOffer::errors($form, Company::current()) ? GenerateOffer::inputs($form) : GenerateOffer::of($form, Company::current())['vars'];
+        return GenerateOffer::errors($form, Company::current()) ? GenerateOffer::inputs($form, Company::current()) : GenerateOffer::of($form, Company::current())['vars'];
     }
 
     /** Spec 456: the form as it is saved in gen_inputs: known keys only, cut to size. @return array<string, mixed> */
@@ -436,7 +440,7 @@ class PageGenerate
         $slotted = $orders ? array_values(array_filter($plan['texts'], fn ($k) => GenerateSlots::specs($k) !== [])) : [];
         $base = ['images' => [], 'steps' => $plan['steps'], 'own' => [], 'own_call' => false, 'type' => $type];
         if ($orders && !empty($form['ai_details']) && ($slotted || array_intersect($plan['texts'], GenerateRoles::PROMPTS))) {
-            $given = GenerateOffer::inputs($form);
+            $given = GenerateOffer::inputs($form, Company::current());
             $empty = array_values(array_filter(array_keys(GenerateOffer::DETAILS), fn ($k) => trim((string) (is_array($form['vars'] ?? null) ? ($form['vars'][$k] ?? '') : '')) === ''));
             if ($empty && $given['Item_Name'] !== '') $calls[] = ['kind' => 'details', 'texts' => [], 'detail_keys' => $empty] + $base;
         }

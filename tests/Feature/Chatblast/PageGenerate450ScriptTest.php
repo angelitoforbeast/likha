@@ -80,13 +80,14 @@ class PageGenerate450ScriptTest extends TestCase
     }
 
     /** Spec 456: every field Generate wrote is listed (an unchanged one too); never an empty or failed one. */
-    public function test_S_456_the_dialog_lists_every_field_and_select_all_ticks_every_field(): void
+    public function test_S_456_the_dialog_lists_every_field_and_select_all_ticks_all_but_the_teams_own(): void
     {
         $rows = [['key' => 'a', 'new' => 'x', 'was' => 'x', 'error' => null], ['key' => 'b', 'new' => 'y', 'was' => 'z', 'error' => null, 'hand' => true],
             ['key' => 'c', 'new' => '', 'was' => 'z', 'error' => 'Not uploaded'], ['key' => 'd', 'new' => '', 'was' => '', 'error' => null]];
         $this->assertSame(['a', 'b'], array_column($this->call('listed', $rows), 'key'));
         $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-generate.js');
-        $this->assertStringContainsString("if (t.closest('[data-gall]')) { var mass = shown(),", $src);
+        // Amendment 456-4: but the team's own values Generate never wrote (keep), as 421b-2.
+        $this->assertStringContainsString("if (t.closest('[data-gall]')) { var mass = shown().filter(function (f) { return !f.keep; }),", $src);
         $this->assertStringContainsString('Same as now', $src);
         $this->assertStringContainsString('data-gregen=', $src);
         // The fee step is read-only for a company fixed to the Main Flow.

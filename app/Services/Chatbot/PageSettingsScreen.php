@@ -748,21 +748,32 @@ class PageSettingsScreen
      */
     public function handKeys(string $page): array
     {
-        if (!Schema::hasColumn('page_settings', 'source')) return [];
+        return $this->handInfo($page)['hand'];
+    }
+
+    /**
+     * Spec 456 with amendment 456-4: per key, whether Generate ever wrote it (a row with source 'generate'), and, for those,
+     * whether a person saved it after that key's own last Generate (written by hand). A key Generate never wrote is the
+     * team's own (421b-2: the caller compares it with the new value).
+     * @return array{generated: array<string, true>, hand: array<string, true>}
+     */
+    public function handInfo(string $page): array
+    {
+        if (!Schema::hasColumn('page_settings', 'source')) return ['generated' => [], 'hand' => []];
         $rows = $this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->orderBy('id')->get(['id', 'key', 'source', 'created_by', 'active']);
-        $last = 0;
+        $last = [];
         $newest = [];
         foreach ($rows as $r) {
-            if ((string) $r->source === PageGenerate::SOURCE) $last = max($last, (int) $r->id);
-            if ($r->active) $newest[(string) $r->key] = $r;
+            $key = (string) $r->key;
+            if ((string) $r->source === PageGenerate::SOURCE) $last[$key] = max($last[$key] ?? 0, (int) $r->id);
+            if ($r->active) $newest[$key] = $r;
         }
-        if ($last === 0) return [];
-        $out = [];
+        $hand = [];
         foreach ($newest as $key => $r) {
-            if ((int) $r->id > $last && (string) $r->source !== PageGenerate::SOURCE && (int) $r->created_by > 0) $out[$key] = true;
+            if (isset($last[$key]) && (int) $r->id > $last[$key] && (string) $r->source !== PageGenerate::SOURCE && (int) $r->created_by > 0) $hand[$key] = true;
         }
 
-        return $out;
+        return ['generated' => array_fill_keys(array_keys($last), true), 'hand' => $hand];
     }
 
     // ---- Save ----

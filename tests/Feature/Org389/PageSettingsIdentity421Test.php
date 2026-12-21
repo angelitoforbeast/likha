@@ -93,7 +93,8 @@ class PageSettingsIdentity421Test extends Org389TestCase
         config(['services.image_host.key' => null]);
         $ceo = $this->person('likha', 'CEO');
         // Spec 456: an Orders form has a price mode (was: price options).
-        $form = ['product_name' => 'Luna Serum', 'price_mode' => 'current', 'current' => ['per_piece' => '399', 'min_qty' => '1', 'shipping_fee' => '80'], 'language' => 'Taglish'];
+        $form = ['product_name' => 'Luna Serum', 'price_mode' => 'current', 'current' => ['per_piece' => '399', 'min_qty' => '1', 'shipping_fee' => '80'], 'language' => 'Taglish',
+            'vars' => \App\Services\Chatbot\GenerateOffer::houseDefaults()]; // amendment 456-4: the company's own rules
 
         $start = $this->ps('POST', 'generate', ['page' => '5001', 'form' => $form], $ceo);
         $this->assertSame(200, $start['status']);

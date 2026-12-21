@@ -79,11 +79,15 @@ class PageGenerate450Test extends ChatblastTestCase
     private function form(array $over = []): array
     {
         // Spec 456: a price mode (Current Setup) instead of the price options; the product details the prompts carry.
-        return $over + [
+        $f = $over + [
             'product_name' => 'Collagen Coffee', 'price_mode' => 'current', 'current' => ['per_piece' => '499', 'min_qty' => '1', 'shipping_fee' => '80', 'offer' => '1 BOX PROMO'],
             'item_name' => 'COLLAGEN COFFEE', 'selling_points' => "Sugar-free\nWith collagen", 'who_buys' => 'Women 30+', 'language' => 'Taglish',
             'vars' => ['PRODUCT_DESCRIPTION' => 'Ang Collagen Coffee ay kape na may collagen.'],
         ];
+        // Amendment 456-4: the test company has no house defaults; it types the house wording as its own rules.
+        $f['vars'] = ($f['vars'] ?? []) + \App\Services\Chatbot\GenerateOffer::houseDefaults();
+
+        return $f;
     }
 
     /** @return array{0: string, 1: array<string, array>} the token and the result's fields by key */
@@ -168,8 +172,8 @@ class PageGenerate450Test extends ChatblastTestCase
         [, $f] = $this->generate();
         $p2 = $f['prompt_2']['new'];
         // Spec 456 (was 450's role frame): the house Loop 2, variables only.
-        $this->assertSame(\App\Services\Chatbot\GenerateTemplate::plain(\App\Services\Chatbot\GenerateTemplates::prompt('prompt_2', 'current'),
-            \App\Services\Chatbot\GenerateOffer::promptVars(\App\Services\Chatbot\GenerateOffer::of($this->form()), 2)), $p2);
+        // Amendment 456-4: GenerateOffer::prompt (the variables, and the shipping fee label once).
+        $this->assertSame(\App\Services\Chatbot\GenerateOffer::prompt(\App\Services\Chatbot\GenerateOffer::of($this->form()), 2), $p2);
         $this->assertStringContainsString('Collagen Coffee', $p2);
         // The house text carries the exit phrase once, word for word: the flow leaves Loop 2 on it.
         $this->assertSame(1, substr_count($p2, GenerateRoles::EXIT_PHRASE));
@@ -226,7 +230,8 @@ class PageGenerate450Test extends ChatblastTestCase
         // Spec 456 (was: the flow's {{first_name}} and {{CXD}}): the house Loop 3 Form, with the order's own amounts.
         $this->assertStringStartsWith('✅ Order Confirmed!', $form);
         $this->assertStringContainsString("Promo Price: ₱499 + ₱80 Shipping Fee\nHandling Fee: FREE\nInsurance Fee: FREE\nTOTAL: ₱579", $form);
-        $this->assertStringNotContainsString('{{', $form);
+        // Amendment 456-4: only the flow's own {{first_name}} and {{CXD}}, filled when the message is sent.
+        $this->assertStringNotContainsString('{{', str_replace(['{{first_name}}', '{{CXD}}'], '', $form));
         $this->assertGreaterThanOrEqual(2, substr_count($form, ' po'));
         // No AI call is asked for it.
         foreach ($this->asked as $a) $this->assertStringNotContainsString('- loop_3_form:', $a['user']);
@@ -394,16 +399,19 @@ class PageGenerate450Test extends ChatblastTestCase
         $s = app(PageSettings::class);
         $me = $this->user();
         $this->actingAs($me);
-        // Spec 456: only values a person edited after the last Generate are "written by hand"; a page never saved from
-        // Generate has none (was 450: every value not from Generate).
+        // Spec 456 with amendment 456-4: a value Generate wrote is "written by hand" only when a person edited it after
+        // that Generate; a value Generate never wrote is the team's own (as 421b-2), unticked and left by Select all.
         $s->set('Page Uno', 'chatbot', 'seq_2', 'Typed before any Generate', false, $me->id);
         [, $f] = $this->generate();
-        $this->assertTrue($f['seq_2']['ticked']);
-        $this->assertFalse($f['seq_2']['hand']);
+        $this->assertFalse($f['seq_2']['ticked']);
+        $this->assertTrue($f['seq_2']['hand']);
+        $this->assertTrue($f['seq_2']['keep']);
         $s->set('Page Uno', 'chatbot', 'prompt_3', 'An earlier Generate result', false, $me->id, false, PageGenerate::SOURCE);
+        $s->set('Page Uno', 'chatbot', 'prompt_1', 'An earlier Generate result', false, $me->id, false, PageGenerate::SOURCE);
         $s->set('Page Uno', 'chatbot', 'prompt_1', 'My own long prompt, written by hand.', false, $me->id);
         $s->set('Page Uno', 'chatbot', 'seq_1', 'Hand follow-up', false, $me->id);
-        // Written after it, but not by a person (an import, the system): not "by hand".
+        // Generated, then written again not by a person (an import, the system): not "by hand".
+        $s->set('Page Uno', 'chatbot', 'main_flow_2', 'An earlier Generate result', false, null, false, PageGenerate::SOURCE);
         $s->set('Page Uno', 'chatbot', 'main_flow_2', 'Imported text');
         $before = PageSetting::orderBy('id')->get(['id', 'key', 'value', 'active', 'source'])->toArray();
 
@@ -415,15 +423,16 @@ class PageGenerate450Test extends ChatblastTestCase
         // A value written by hand is shown, unticked: replacing it takes the person's own tick, then Use and Save.
         $this->assertFalse($f['prompt_1']['ticked']);
         $this->assertTrue($f['prompt_1']['hand']);
+        $this->assertFalse($f['prompt_1']['keep'], 'generated, then edited: Select all may tick it');
         $this->assertSame('My own long prompt, written by hand.', $f['prompt_1']['was']);
         $this->assertFalse($f['seq_1']['ticked']);
+        $this->assertTrue($f['seq_1']['keep']);
         // An empty field or one Generate wrote before comes ticked.
         $this->assertTrue($f['prompt_2']['ticked']);
         $this->assertFalse($f['prompt_2']['hand']);
         $this->assertTrue($f['prompt_3']['ticked']);
         $this->assertFalse($f['prompt_3']['hand']);
-        // Before the last Generate, or not by a person: ticked.
-        $this->assertTrue($f['seq_2']['ticked']);
+        // Generated, then saved not by a person: ticked.
         $this->assertTrue($f['main_flow_2']['ticked']);
         $this->assertFalse($f['main_flow_2']['hand']);
         // An empty product field comes ticked.

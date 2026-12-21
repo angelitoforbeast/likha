@@ -19,7 +19,9 @@ class PageGenerate456OfferTest extends ChatblastTestCase
     {
         return array_replace_recursive(['product_name' => 'Magic Mop', 'selling_points' => 'Madaling pigain', 'who_buys' => 'Nanay',
             'price_mode' => 'current', 'current' => ['per_piece' => '59', 'min_qty' => '2', 'shipping_fee' => '80', 'offer' => ''],
-            'regular_price' => '₱399'], $over);
+            'regular_price' => '₱399',
+            // Amendment 456-4: a public company types its own rules (here the house wording); the house companies have them.
+            'vars' => GenerateOffer::houseDefaults()], $over);
     }
 
     private function later(string $co): void
@@ -36,7 +38,7 @@ class PageGenerate456OfferTest extends ChatblastTestCase
         $out = [];
         foreach (['main_flow', 'main_flow_2', 'loop_3_form'] as $k) $out[$k] = GenerateTemplate::render($e[$k], $v, $p);
         for ($i = 1; $i <= 20; $i++) $out['seq_' . $i] = GenerateTemplate::render($e['seq_' . $i], $v + ['default_cta' => GenerateTemplates::defaultCta($i)], $p);
-        for ($n = 1; $n <= 3; $n++) $out['prompt_' . $n] = GenerateTemplate::plain(GenerateTemplates::prompt('prompt_' . $n, $offer['mode']), GenerateOffer::promptVars($offer, $n));
+        for ($n = 1; $n <= 3; $n++) $out['prompt_' . $n] = GenerateOffer::prompt($offer, $n);
 
         return $out;
     }
@@ -58,7 +60,8 @@ class PageGenerate456OfferTest extends ChatblastTestCase
         $this->assertStringContainsString("Promo Price: ₱118 + ₱80 Shipping Fee\nHandling Fee: FREE\nInsurance Fee: FREE\nTOTAL: ₱198", $t['loop_3_form']);
         $this->assertStringContainsString("Shipping Fee: ₱80\n𝐓𝐎𝐓𝐀𝐋: ₱198 (COD)", $t['prompt_3']);
         $this->assertStringContainsString('₱59 na lang po bawat isa, minimum of 2 pcs.', $t['prompt_1']);
-        foreach ($t as $k => $text) $this->assertDoesNotMatchRegularExpression('/\{\{[A-Za-z_]+\}\}/', $text, $k . ' has no variable left');
+        // Amendment 456-4 (3): only the flow's own {{first_name}} and {{CXD}} of the Loop 3 Form, filled when it is sent.
+        foreach ($t as $k => $text) $this->assertDoesNotMatchRegularExpression('/\{\{[A-Za-z_]+\}\}/', str_replace(['{{first_name}}', '{{CXD}}'], '', $text), $k . ' has no variable left');
         // ShopDetails reads the COD from the first amount of the Price field.
         $this->assertSame(198.0, GenerateOffer::money($offer['price']));
     }

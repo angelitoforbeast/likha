@@ -67,8 +67,20 @@ class PageGenerate456Test extends ChatblastTestCase
         $this->actingAs($this->user());
     }
 
+    /**
+     * Amendment 456-4: the rules a public company types itself (it has no house defaults). The test company types the
+     * house wording, so the texts are the same as the house companies'. vars [] in $over: none typed.
+     */
+    public static function ownRules(): array
+    {
+        return GenerateOffer::houseDefaults();
+    }
+
     private function form(array $over = []): array
     {
+        if (!array_key_exists('vars', $over)) $over['vars'] = self::ownRules();
+        elseif ($over['vars'] !== []) $over['vars'] += self::ownRules();
+
         return array_replace(['product_name' => 'Magic Mop', 'item_name' => 'MAGIC MOP', 'product_photos' => [self::PHOTO, self::PHOTO_2],
             'selling_points' => "Madaling pigain\nHindi na yuyuko", 'who_buys' => 'Nanay', 'language' => 'Taglish', 'regular_price' => '₱399',
             'price_mode' => 'current', 'current' => ['per_piece' => '59', 'min_qty' => '2', 'shipping_fee' => '80', 'offer' => '']], $over);
@@ -184,7 +196,8 @@ class PageGenerate456Test extends ChatblastTestCase
         $this->assertSame('loop_2', $r['shipping_show']);
         $this->assertStringNotContainsString('₱80', $f['main_flow']['new']);
         $this->assertStringNotContainsString('₱80', $f['prompt_1']['new']);
-        $this->assertStringContainsString('Shipping Fee: Shipping Fee: ₱80', $f['prompt_2']['new'], 'the staff tool\'s own Loop 2 line with its own value');
+        // Amendment 456-4 (was the tool's own 'Shipping Fee: Shipping Fee: ₱80'): the label once.
+        $this->assertStringContainsString("\nShipping Fee: ₱80\n", $f['prompt_2']['new']);
         $this->assertStringContainsString('TOTAL: ₱198', $f['loop_3_form']['new']);
         $this->assertSame('₱198 - 2 PCS PROMO', $f['price']['new']);
         // No choice on the form: Loop 3.
@@ -215,7 +228,8 @@ class PageGenerate456Test extends ChatblastTestCase
         $this->assertSame(['main_flow'], $o['choices']);
         $this->assertSame('main_flow', $o['default_show']);
         $this->assertSame(['current' => 'Current Setup', 'flexible' => 'Flexible Offer', 'pure' => 'Pure Selling'], $o['modes']);
-        $this->assertSame(['key' => 'COURIER_NAME', 'label' => 'Courier name', 'group' => 'Payment & delivery', 'default' => 'J&T Express'], collect($o['business'])->firstWhere('key', 'COURIER_NAME'));
+        // Amendment 456-4: a public company has no house default for the courier; it types its own.
+        $this->assertSame(['key' => 'COURIER_NAME', 'label' => 'Courier name', 'group' => 'Payment & delivery', 'default' => '', 'required' => true], collect($o['business'])->firstWhere('key', 'COURIER_NAME'));
         $this->assertCount(count(GenerateOffer::DETAILS), $o['details']);
         $this->later();
         $o = $est();
@@ -241,5 +255,110 @@ class PageGenerate456Test extends ChatblastTestCase
         $this->assertSame(1, PageSetting::where('provider', GenerateTemplates::PROVIDER)->where('active', false)->count());
         // A template that cannot be read is refused.
         $this->assertNotNull(GenerateTemplates::save('main_flow', '{{#if paid}}open', 1));
+    }
+
+    /**
+     * Amendment 456-4 (1): a value Generate never wrote (no generate row of that key) that differs from the new one is the
+     * team's own: unticked, "Written by hand", and Select all leaves it (as 421b-2). A value Generate wrote and a person
+     * then edited is hand under 456's rule, counted from that key's own last Generate.
+     */
+    public function test_S_456_4_1_the_teams_own_values_stay_unticked_and_generated_then_edited_ones_are_hand(): void
+    {
+        $this->later();
+        $me = auth()->user();
+        $s = app(PageSettings::class);
+        $s->set('Page Uno', 'chatbot', 'seq_2', 'Our own follow-up');                       // never generated, differs
+        $s->set('Page Uno', 'chatbot', 'product_name', 'Magic Mop');                        // never generated, the same
+        $s->set('Page Uno', 'chatbot', 'seq_1', 'Old generated', false, null, false, PageGenerate::SOURCE);
+        $s->set('Page Uno', 'chatbot', 'seq_1', 'Edited by a person', false, $me->id);     // generated, then edited
+        $s->set('Page Uno', 'chatbot', 'seq_3', 'Generated, kept', false, null, false, PageGenerate::SOURCE);
+        $s->set('Page Uno', 'chatbot', 'seq_4', 'Generated', false, null, false, PageGenerate::SOURCE);
+        $s->set('Page Uno', 'chatbot', 'seq_4', 'Saved by the system', false, null);        // no person: not hand
+        $s->set('Page Uno', 'chatbot', 'main_flow_2', 'Generated', false, null, false, PageGenerate::SOURCE);
+        $s->set('Page Uno', 'chatbot', 'main_flow_2', 'Edited by a person', false, $me->id);
+        $s->set('Page Uno', 'chatbot', 'seq_5', 'A later Generate of another field', false, null, false, PageGenerate::SOURCE);
+        [, $f] = $this->generate($this->form());
+        $pick = fn (string $k) => [$f[$k]['ticked'], $f[$k]['hand'], $f[$k]['keep']];
+        $this->assertSame([false, true, true], $pick('seq_2'), 'the team\'s own text: unticked, kept by Select all');
+        $this->assertSame([true, false, false], $pick('product_name'), 'the same value: nothing to ask');
+        $this->assertSame([false, true, false], $pick('seq_1'), 'generated, then edited by a person');
+        $this->assertSame([true, false, false], $pick('seq_3'));
+        $this->assertSame([true, false, false], $pick('seq_4'));
+        $this->assertSame([false, true, false], $pick('main_flow_2'), 'a later Generate of another field does not unmark it');
+        $this->assertSame([true, false, false], $pick('fill_up_form'), 'empty: ticked');
+    }
+
+    /**
+     * Amendment 456-4 (2): the staff tool's policy and persona defaults (warranty, raffle, refunds, the assistant's name …)
+     * only for a company that may hold the fee back (Likha, Incepxion). Elsewhere they start empty and Generate asks for
+     * them, so no invented policy reaches a public company's customers.
+     */
+    public function test_S_456_4_2_a_public_company_types_its_own_policies_and_never_gets_the_house_ones(): void
+    {
+        $own = GenerateOffer::houseOnly();
+        $this->assertContains('WARRANTY_OFFER', $own);
+        $this->assertContains('LOYALTY_REWARD_RESPONSE', $own);
+        $this->assertContains('ASSISTANT_NAME', $own);
+        $this->assertNotContains('PAYMENT_METHOD', $own, 'COD is the order\'s own payment: a default for every company');
+        $r = $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $this->form(['vars' => []])])->assertStatus(422);
+        $this->assertSame('Fill in Warranty offer: this company has no default for it.', $r->json('errors')['vars.WARRANTY_OFFER']);
+        $this->assertSame('Fill in Assistant name: this company has no default for it.', $r->json('errors')['vars.ASSISTANT_NAME']);
+        $this->assertCount(count($own), array_filter(array_keys($r->json('errors')), fn ($k) => str_starts_with($k, 'vars.')));
+        // The screen starts them empty and marks them needed.
+        $b = collect(GenerateOffer::client()['business'])->keyBy('key');
+        $this->assertSame(['', true], [$b['WARRANTY_OFFER']['default'], $b['WARRANTY_OFFER']['required']]);
+        $this->assertSame(['Cash on Delivery (COD)', false], [$b['PAYMENT_METHOD']['default'], $b['PAYMENT_METHOD']['required']]);
+
+        $vars = array_fill_keys($own, 'Wala po');
+        $vars['WARRANTY_OFFER'] = '7-day replacement';
+        $vars['ASSISTANT_NAME'] = 'Ana';
+        [, $f] = $this->generate($this->form(['vars' => $vars]));
+        $all = implode("\n", array_map(fn ($k) => $f[$k]['new'], ['prompt_1', 'prompt_2', 'prompt_3']));
+        $this->assertStringContainsString('7-day replacement', $all);
+        $this->assertStringContainsString('Ana', $all);
+        // The tool's own text named the assistant and promised the raffle: those are the company's own now.
+        $this->assertStringContainsString('You are Ana,', $all);
+        $this->assertStringContainsString('Confirm the discounted promo price.', $all);
+        foreach (['FREE Lifetime Warranty', 'raffle', 'Strictly no refunds', 'Mae', 'papalitan agad'] as $never) $this->assertStringNotContainsString($never, $all, $never);
+
+        // Likha (may hold the fee back): the house defaults, nothing to type.
+        $this->later();
+        $this->assertSame('FREE Lifetime Warranty', collect(GenerateOffer::client()['business'])->firstWhere('key', 'WARRANTY_OFFER')['default']);
+        [, $f] = $this->generate($this->form(['vars' => []]));
+        $this->assertStringContainsString('You are Mae,', $f['prompt_3']['new']);
+        $this->assertStringContainsString('Confirm the discounted promo price and raffle entry.', $f['prompt_1']['new']);
+        $this->assertStringContainsString('FREE Lifetime Warranty', $f['prompt_1']['new']);
+    }
+
+    /**
+     * Amendment 456-4 (3): the Loop 3 Form greets the customer by name and shows the details they confirm, before the
+     * price lines, for every company and price mode (the one change to the staff tool's wording).
+     */
+    public function test_S_456_4_3_the_loop_3_form_has_the_customers_name_and_details(): void
+    {
+        $this->later();
+        foreach ([$this->form(), $this->form(['price_mode' => 'pure', 'pure' => ['promo_price' => '299', 'offer' => 'BUY 1 TAKE 1']])] as $form) {
+            [, $f] = $this->generate($form, ['loop_3_form']);
+            $t = $f['loop_3_form']['new'];
+            $this->assertSame(1, substr_count($t, '{{first_name}}'), $t);
+            $this->assertSame(1, substr_count($t, '{{CXD}}'), $t);
+            $this->assertLessThan(strpos($t, '{{CXD}}'), strpos($t, '{{first_name}}'));
+            $this->assertLessThan(strpos($t, 'Promo Price'), strpos($t, '{{CXD}}'));
+            $this->assertSame(2, preg_match_all('/\{\{/', $t), 'no other placeholder');
+        }
+    }
+
+    /** Amendment 456-4 (4): Loop 2's shipping line has its label once, before and from the step that states the fee. */
+    public function test_S_456_4_4_the_shipping_fee_label_shows_once(): void
+    {
+        $this->later();
+        foreach (['loop_3' => 'Shipping Fee: Plus Express Delivery fee lang po.', 'loop_2' => 'Shipping Fee: ₱80'] as $show => $line) {
+            [, $f] = $this->generate($this->form(['shipping_show' => $show]), ['prompt_2', 'prompt_3']);
+            $this->assertStringNotContainsString('Shipping Fee: Shipping Fee:', $f['prompt_2']['new']);
+            $this->assertStringContainsString("\n" . $line . "\n", $f['prompt_2']['new'], $show);
+            // Loop 3's own lines are the value alone: its label is in the value, once.
+            $this->assertStringContainsString("Shipping Fee: ₱80\n", $f['prompt_3']['new']);
+            $this->assertStringNotContainsString('Shipping Fee: Shipping Fee:', $f['prompt_3']['new']);
+        }
     }
 }

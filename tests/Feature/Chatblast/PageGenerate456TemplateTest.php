@@ -185,7 +185,7 @@ class PageGenerate456TemplateTest extends TestCase
                 $slots = ['hook' => $p['hook'] ?? '', 'product_hook' => $p['product_hook'] ?? '', 'closing' => $p['closing'] ?? '', 'benefits' => array_slice($p['benefits'] ?? [], 0, 6), 'body' => $p['body'] ?? ''];
                 $this->assertSame(self::mainFlow($p, $b), GenerateTemplate::render($e['main_flow'], self::vars($b, $slots), $parts), "main_flow $oname/$pname");
                 $this->assertSame(self::mainFlow2($p, $b), GenerateTemplate::render($e['main_flow_2'], self::vars($b, $slots), $parts), "main_flow_2 $oname/$pname");
-                $this->assertSame(self::loop3Form($b), GenerateTemplate::render($e['loop_3_form'], self::vars($b, []), $parts), "loop_3_form $oname");
+                $this->assertSame(self::withCustomer(self::loop3Form($b)), GenerateTemplate::render($e['loop_3_form'], self::vars($b, []) + ['first_name' => '{{first_name}}', 'CXD' => '{{CXD}}'], $parts), "loop_3_form $oname");
                 for ($i = 1; $i <= 20; $i++) {
                     $sl = ['hook' => $p['hook'] ?? '', 'intro' => $p['intro'] ?? '', 'product_line' => $p['product_line'] ?? '', 'bullets' => array_slice($p['bullets'] ?? [], 0, 5), 'cta' => $p['cta'] ?? ''];
                     $this->assertSame(self::sequence($p, $b, $i), GenerateTemplate::render($e['seq_' . $i], self::vars($b, $sl, $i), $parts), "seq_$i $oname/$pname");
@@ -236,14 +236,33 @@ class PageGenerate456TemplateTest extends TestCase
         $this->assertEqualsCanonicalizing(['hook', 'intro', 'product_line', 'bullets', 'cta'], GenerateTemplate::slots(GenerateTemplates::get('seq_1'), GenerateTemplates::partials()));
     }
 
+    /**
+     * Amendment 456-4: the house text's changes to the staff tool's, each one a variable that renders the tool's own words
+     * for Likha and Incepxion: the assistant's name (Loop 3) and the raffle entry promise (Loop 1); and the customer's
+     * name and details in the Loop 3 Form.
+     */
+    public const HOUSE_CHANGES = ['prompt_1' => ['Confirm the discounted promo price{{RAFFLE_ENTRY_POINT}}.' => 'Confirm the discounted promo price and raffle entry.'],
+        'prompt_2' => [], 'prompt_3' => ['You are {{ASSISTANT_NAME}},' => 'You are Mae,', 'Ako po si {{ASSISTANT_NAME}},' => 'Ako po si Mae,']];
+
+    /** The tool's Loop 3 Form with the customer's name and details (amendment 456-4 (3)). */
+    private static function withCustomer(string $form): string
+    {
+        return strtr($form, ['Salamat po sa inyong order! 🎉' => 'Salamat po sa inyong order, {{first_name}}! 🎉',
+            "📦 𝐎𝐑𝐃𝐄𝐑 𝐃𝐄𝐓𝐀𝐈𝐋𝐒\nPromo Price:" => "📦 𝐎𝐑𝐃𝐄𝐑 𝐃𝐄𝐓𝐀𝐈𝐋𝐒\n{{CXD}}\n\nPromo Price:",
+            'Salamat po! Your order is now being processed' => 'Salamat po, {{first_name}}! Your order is now being processed',
+            "Order Details 📦\nPromo Price:" => "Order Details 📦\n{{CXD}}\n\nPromo Price:"]);
+    }
+
     public function test_S_456_6_the_loop_prompts_are_the_staff_tools_templates_byte_for_byte(): void
     {
         $tool = self::fixture('loop_templates.json');
         $keys = self::fixture('loop_keys.json');
         foreach (['loop1' => 'prompt_1', 'loop2' => 'prompt_2', 'loop3' => 'prompt_3'] as $lid => $key) {
             $this->assertSame(self::HASHES[$lid], hash('sha256', $tool[$lid]), 'the fixture is the tool\'s own text');
-            $this->assertSame($tool[$lid], GenerateTemplates::file()['entries'][$key], $key);
-            $this->assertSame([...$keys[$lid], 'PURE_SELLING_LINE', 'PURE_QTY_RULE'], GenerateTemplates::loopKeys($key));
+            // Amendment 456-4: byte for byte once its variables for the assistant and the raffle are the tool's words.
+            $this->assertSame($tool[$lid], strtr(GenerateTemplates::file()['entries'][$key], self::HOUSE_CHANGES[$key]), $key);
+            $extra = ['prompt_1' => ['RAFFLE_ENTRY_POINT'], 'prompt_2' => [], 'prompt_3' => ['ASSISTANT_NAME']][$key];
+            $this->assertSame([...$keys[$lid], 'PURE_SELLING_LINE', 'PURE_QTY_RULE', ...$extra], GenerateTemplates::loopKeys($key));
             // No {{…}} in the prompt other than the tool's own variables for it.
             preg_match_all('/\{\{([^}]+)\}\}/', $tool[$lid], $m);
             $this->assertSame([], array_values(array_diff(array_unique($m[1]), $keys[$lid])), $key);

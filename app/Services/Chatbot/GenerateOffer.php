@@ -68,6 +68,16 @@ final class GenerateOffer
         'SHORT_REPLY_WORDS' => ['Short reply words', 'Bot persona & language', '20'],
     ];
 
+    /**
+     * Amendment 456-4 (2): the rules whose staff-tool default is a policy, a claim or the persona of Likha and Incepxion
+     * (warranty, refunds, open parcel, pre-order, raffle, freebies, urgency, courier and delivery promises, the
+     * assistant's name). Only a company that may hold the shipping fee back (the house companies) gets these defaults;
+     * every other company types its own (Generate asks for each one), so no invented policy reaches its customers.
+     */
+    public const HOUSE_ONLY = ['DELIVERY_TIMEFRAME', 'DELIVERY_COVERAGE', 'DELIVERY_AREA_RESPONSE', 'COURIER_NAME', 'WARRANTY_OFFER', 'WARRANTY_CLAIM',
+        'WARRANTY_RESPONSE', 'REFUND_RETURN_POLICY', 'OPEN_POLICY_NAME', 'OPEN_BEFORE_PAYMENT_RULE', 'OPEN_BEFORE_PAYMENT_POLICY', 'PREORDER_OPTION',
+        'LEGITIMACY_RESPONSE', 'LOYALTY_REWARD_RESPONSE', 'SPECIAL_OFFER_RESPONSE', 'STOCK_URGENCY', 'ASSISTANT_NAME'];
+
     /** The product details (the tool's AI-autofill fields): typed, or filled by the AI from the product when empty. */
     public const DETAILS = [
         'PRODUCT_DESCRIPTION' => 'Product description',
@@ -109,6 +119,27 @@ final class GenerateOffer
         return $v === self::LATER ? self::LATER : self::UPFRONT;
     }
 
+    /** Amendment 456-4: the rules with a house-only default. @return list<string> */
+    public static function houseOnly(): array
+    {
+        return self::HOUSE_ONLY;
+    }
+
+    /** The house companies' defaults of those rules (the staff tool's own): key => text. @return array<string, string> */
+    public static function houseDefaults(): array
+    {
+        $r = [];
+        foreach (self::HOUSE_ONLY as $k) $r[$k] = self::BUSINESS[$k][2];
+
+        return $r;
+    }
+
+    /** The rules this company must type itself (no house defaults): key => true. @return array<string, true> */
+    public static function needed(?string $co = null): array
+    {
+        return self::display($co) === self::LATER ? [] : array_fill_keys(self::HOUSE_ONLY, true);
+    }
+
     /** @return array<string, string> the choices the company may pick */
     public static function choices(?string $co = null): array
     {
@@ -136,7 +167,10 @@ final class GenerateOffer
     public static function client(?string $co = null): array
     {
         $business = [];
-        foreach (self::BUSINESS as $k => [$label, $group, $default]) $business[] = ['key' => $k, 'label' => $label, 'group' => $group, 'default' => $default];
+        $needed = self::needed($co);
+        // Amendment 456-4: a company without the house defaults starts those empty and must type them.
+        foreach (self::BUSINESS as $k => [$label, $group, $default]) $business[] = ['key' => $k, 'label' => $label, 'group' => $group,
+            'default' => isset($needed[$k]) ? '' : $default, 'required' => isset($needed[$k])];
         $details = [];
         foreach (self::DETAILS as $k => $label) $details[] = ['key' => $k, 'label' => $label];
 
@@ -165,6 +199,11 @@ final class GenerateOffer
         } else {
             if (!preg_match('/\d/', self::str($o, 'promo_price'))) $e['promo_price'] = 'Type the promo price (what the customer pays).';
         }
+        // Amendment 456-4: the rules this company has no default for (every template uses them).
+        $given = is_array($form['vars'] ?? null) ? $form['vars'] : [];
+        foreach (self::needed($co) as $k => $_) {
+            if (!is_scalar($given[$k] ?? null) || trim((string) $given[$k]) === '') $e['vars.' . $k] = 'Fill in ' . self::BUSINESS[$k][0] . ': this company has no default for it.';
+        }
         $show = self::str($form, 'shipping_show');
         if ($show !== '' && !isset(self::SHOW[$show])) $e['shipping_show'] = 'Pick where the shipping fee first shows.';
         elseif ($show !== '' && !isset(self::choices($co)[$show])) $e['shipping_show'] = 'This company shows the shipping fee in the Main Flow: the fee cannot be held back to a later step.';
@@ -182,7 +221,7 @@ final class GenerateOffer
         $mode = self::str($form, 'price_mode');
         $show = self::str($form, 'shipping_show') ?: self::defaultShow($co);
         $o = is_array($form[$mode] ?? null) ? $form[$mode] : [];
-        $v = self::inputs($form);
+        $v = self::inputs($form, $co);
         if ($mode === 'current') {
             $pp = (float) self::amount($o['per_piece'] ?? null);
             $q = (int) self::whole($o['min_qty'] ?? null);
@@ -270,7 +309,11 @@ final class GenerateOffer
     {
         $b = $offer['basics'];
 
-        return $b + ['regular_price' => self::clip(self::str($form, 'regular_price'), 40),
+        return $b + [
+            // Amendment 456-4 (3): the Loop 3 Form's name and order details are the flow's own placeholders, filled when
+            // the message is sent (as before 456); they stay as written.
+            'first_name' => '{{first_name}}', 'CXD' => '{{CXD}}',
+            'regular_price' => self::clip(self::str($form, 'regular_price'), 40),
             // Amendments 456-1..3: the amount next to the price at once, only when the fee shows from the Main Flow.
             'fee_shown' => $b['paid'] && $b['shipping_fee'] !== '' && $offer['show'] === 'main_flow'];
     }
@@ -295,13 +338,33 @@ final class GenerateOffer
             // Only the product details may run over lines: a name, price or rule cannot add a line of its own to the prompt.
             $out[$k] = isset(self::DETAILS[$k]) ? $x : trim((string) preg_replace('/\s+/u', ' ', $x));
         }
+        // Amendment 456-4 (2): Loop 1's discount answer promises the raffle entry only when the company's own reward reply
+        // has a raffle (the house text, as written, for Likha and Incepxion).
+        if (array_key_exists('RAFFLE_ENTRY_POINT', $out)) $out['RAFFLE_ENTRY_POINT'] = preg_match('/raffle/i', (string) ($v['LOYALTY_REWARD_RESPONSE'] ?? '')) ? ' and raffle entry' : '';
 
         return $out;
     }
 
-    /** The form's own variables: the product, the details and the business rules (defaults where empty). @return array<string, string> */
-    public static function inputs(array $form): array
+    /**
+     * Prompt N (1..3) of an offer: the house text with only its variables replaced. Amendment 456-4 (4): the tool's
+     * Shipping_Fee carries its own label ("Shipping Fee: ₱80"); where the text already has the label before it, the label
+     * shows once.
+     */
+    public static function prompt(array $offer, int $n): string
     {
+        $vars = self::promptVars($offer, $n);
+        $map = [];
+        foreach ($vars as $k => $v) $map['{{' . $k . '}}'] = (string) $v;
+        if (isset($vars['Shipping_Fee'])) $map['Shipping Fee: {{Shipping_Fee}}'] = 'Shipping Fee: ' . preg_replace('/^\s*shipping fee\s*:\s*/iu', '', (string) $vars['Shipping_Fee']);
+
+        // strtr takes the longest key first: the labelled one before the bare variable.
+        return strtr(GenerateTemplates::prompt('prompt_' . $n, $offer['mode']), $map);
+    }
+
+    /** The form's own variables: the product, the details and the business rules (defaults where empty). @return array<string, string> */
+    public static function inputs(array $form, ?string $co = null): array
+    {
+        $needed = self::needed($co);
         $given = is_array($form['vars'] ?? null) ? $form['vars'] : [];
         $v = ['Item_Name' => self::clip(self::str($form, 'product_name'), 120)];
         foreach (self::DETAILS as $k => $_) $v[$k] = self::clip(is_scalar($given[$k] ?? null) ? (string) $given[$k] : '', self::MAX_VAR);
@@ -309,7 +372,7 @@ final class GenerateOffer
         if ($v['PRODUCT_BENEFITS'] === '') $v['PRODUCT_BENEFITS'] = self::clip(self::str($form, 'selling_points'), self::MAX_VAR);
         foreach (self::BUSINESS as $k => [, , $default]) {
             $x = is_scalar($given[$k] ?? null) ? trim((string) $given[$k]) : '';
-            $v[$k] = self::clip($x !== '' ? $x : $default, self::MAX_VAR);
+            $v[$k] = self::clip($x !== '' || isset($needed[$k]) ? $x : $default, self::MAX_VAR);
         }
 
         return $v;

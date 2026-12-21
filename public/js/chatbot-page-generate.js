@@ -216,12 +216,13 @@
       (offer.business || []).forEach(function (b) { (groups[b.group] = groups[b.group] || []).push(b); });
       var rules = Object.keys(groups).map(function (g) {
         return '<div class="text-[12px] font-semibold uppercase tracking-wide text-gray-400 pt-2">' + esc(g) + '</div>' + groups[g].map(function (b) {
-          return field(esc(b.label), '<input data-gv="' + esc(b.key) + '" id="g-v-' + esc(b.key) + '" value="' + esc(v[b.key] != null && v[b.key] !== '' ? v[b.key] : b.default) + '" class="w-full h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm">', 'g-v-' + esc(b.key));
+          // Amendment 456-4: a rule this company has no default for is needed (the company's own words).
+          return field(esc(b.label) + (b.required ? ' <span class="text-red-600">(needed)</span>' : ''), '<input data-gv="' + esc(b.key) + '"' + (b.required ? ' required placeholder="Your own rule"' : '') + ' id="g-v-' + esc(b.key) + '" value="' + esc(v[b.key] != null && v[b.key] !== '' ? v[b.key] : b.default) + '" class="w-full h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm">', 'g-v-' + esc(b.key));
         }).join('');
       }).join('');
       return '<details class="rounded-lg border border-gray-200 bg-white"><summary class="cursor-pointer px-3 py-2 text-[13px] font-medium text-gray-700">Product details</summary><div class="space-y-3 p-3 pt-0">'
         + '<label class="flex items-center gap-2 text-[13px] text-gray-700"><input type="checkbox" data-gcheck="ai_details" ' + (form.ai_details ? 'checked' : '') + '> Let the AI fill the empty details</label>' + details + '</div></details>'
-        + '<details class="rounded-lg border border-gray-200 bg-white"><summary class="cursor-pointer px-3 py-2 text-[13px] font-medium text-gray-700">Business rules (payment, delivery, warranty, bot persona)</summary><div class="space-y-3 p-3 pt-0">' + rules + '</div></details>';
+        + '<details class="rounded-lg border border-gray-200 bg-white"' + ((offer.business || []).some(function (b) { return b.required; }) ? ' open' : '') + '><summary class="cursor-pointer px-3 py-2 text-[13px] font-medium text-gray-700">Business rules (payment, delivery, warranty, bot persona)</summary><div class="space-y-3 p-3 pt-0">' + rules + '</div></details>';
     }
 
     // Spec 424: the form of an Appointments page.
@@ -390,9 +391,10 @@
       }
       if (t.closest('[data-gphadd]')) { read(); ctx.pick('product_photos', function (url) { form.product_photos.push(url); paintForm(); }); return; }
       if ((x = t.closest('[data-gfilter]'))) { filter = x.dataset.gfilter; paintRes(); return; }
-      // Spec 456 (was 450: Select all left the values written by hand as they are): Select all ticks every field; Use still
-      // asks before it replaces a value written by hand.
-      if (t.closest('[data-gall]')) { var mass = shown(), allOn = mass.every(function (f) { return !off[f.key]; }); mass.forEach(function (f) { if (allOn) off[f.key] = true; else delete off[f.key]; }); paintRes(); paintFoot(); return; }
+      // Spec 456 (was 450: Select all left the values written by hand as they are): Select all ticks every field but the
+      // team's own values Generate never wrote (amendment 456-4, as 421b-2: each one is ticked by itself); Use still asks
+      // before it replaces a value written by hand.
+      if (t.closest('[data-gall]')) { var mass = shown().filter(function (f) { return !f.keep; }), allOn = mass.every(function (f) { return !off[f.key]; }); mass.forEach(function (f) { if (allOn) off[f.key] = true; else delete off[f.key]; }); paintRes(); paintFoot(); return; }
       if ((x = t.closest('[data-gpick]'))) { var k = x.dataset.gpick; if (off[k]) delete off[k]; else off[k] = true; paintRes(); paintFoot(); return; }
       if ((x = t.closest('[data-gregen]'))) { regen[x.dataset.gregen] = true; paintRes(); run([x.dataset.gregen], true); return; }
       if ((x = t.closest('[data-genlarge]'))) { u.dialog('<div class="relative bg-gray-900"><button type="button" data-close aria-label="Close" class="absolute top-3 right-3 w-9 h-9 grid place-items-center rounded-lg bg-white/90 text-gray-700">' + ic(D.x, 'w-5 h-5') + '</button><img src="' + esc(x.dataset.genlarge) + '" alt="" class="max-h-[85vh] w-full object-contain"></div>', {width: 'max-w-[900px]'}); return; }

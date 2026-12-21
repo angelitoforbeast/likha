@@ -90,11 +90,15 @@ class PageGenerate421Test extends ChatblastTestCase
     private function form(array $over = []): array
     {
         // Spec 456: the form has a price mode (Current Setup here) instead of the price options.
-        return $over + [
+        $f = $over + [
             'product_name' => 'Collagen Coffee', 'price_mode' => 'current', 'current' => ['per_piece' => '499', 'min_qty' => '1', 'shipping_fee' => '80', 'offer' => '1 BOX PROMO'],
             'item_name' => 'COLLAGEN COFFEE', 'product_photos' => [self::PHOTO, self::OUTSIDE_PHOTO],
             'selling_points' => "Sugar-free\nWith collagen", 'who_buys' => 'Women 30+', 'language' => 'Taglish',
         ];
+        // Amendment 456-4: the test company has no house defaults; it types the house wording as its own rules.
+        $f['vars'] = ($f['vars'] ?? []) + \App\Services\Chatbot\GenerateOffer::houseDefaults();
+
+        return $f;
     }
 
     private function generated(array $body): array
@@ -379,7 +383,7 @@ class PageGenerate421Test extends ChatblastTestCase
         $fields->add('Promo Pic');
         $fields->add('Banner Photo');
         $s = app(PageSettings::class);
-        // Spec 456: "written by hand" = a person's edit after the last Generate (was: any value not from Generate).
+        // Spec 456 with amendment 456-4: a value Generate never wrote is the team's own; one it wrote is hand once a person edits it.
         $s->set('Page Uno', 'chatbot', 'comment_pm', 'From an earlier Generate', false, $me->id, false, \App\Services\Chatbot\PageGenerate::SOURCE);
         $s->set('Page Uno', 'chatbot', 'supplier_note', 'Kept by the team', false, $me->id);
         $s->set('Page Uno', 'chatbot', 'promo_pic', 'https://botcake.pro/i/promo.png', false, $me->id);
@@ -393,8 +397,11 @@ class PageGenerate421Test extends ChatblastTestCase
         // Spec 450: a built-in field written by hand comes unticked too.
         $this->assertFalse($f['seq_2']['ticked']);
         $this->assertSame('Typed again by hand', $f['seq_2']['was']);
-        // Spec 456: a value from before the last Generate (setUp's, saved by no person) comes ticked.
-        $this->assertTrue($f['seq_1']['ticked']);
+        // Amendment 456-4 (as 421b-2): a value Generate never wrote (setUp's) is the team's own: unticked, left by Select all.
+        $this->assertFalse($f['seq_1']['ticked']);
+        $this->assertTrue($f['seq_1']['keep']);
+        // A value Generate wrote that nobody edited since comes ticked.
+        $this->assertTrue($f['comment_pm']['ticked']);
         $this->assertSame('Old follow-up one', $f['seq_1']['was']);
     }
 }
