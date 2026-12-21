@@ -1,0 +1,157 @@
+# 454 result: the site talks to Meta directly
+
+Branch `feat/454-direct-meta`, from 54869df4. Nothing pushed, nothing released. Ships OFF: with no Meta app on the
+server (no `META_APP_ID`/`META_APP_SECRET` and no saved rows), nothing changes.
+
+## Commits
+
+| Commit | Part |
+|---|---|
+| fc37019f | docs(specs): 454 spec, verbatim |
+| b44278a3 | A: server Meta app config, signed webhook endpoint |
+| ea4d6bfb | B: Meta events into the site's gateway event path |
+| 9f43aa03 | C: direct sends, comments and typing through the server Meta app |
+| c6fbfba6 | D: connect pages, reconnect, deauthorize and data-deletion callbacks, policy pages |
+| f7e9e6f0 | E: Platform > Meta app screen |
+| d873ab0b | test: a cancelled Facebook sign-in stores nothing |
+| 69ab4e13 | fix: no extra query or company literal while no Meta app is set up |
+| (this file) | docs: result |
+
+## Files
+
+New (all under spec 454):
+
+- `app/Services/Meta/`: MetaApp, MetaAppSettings, MetaId, GraphClient, GraphException, SendFailure, WebhookSignature,
+  SignedRequest, CappedStream, DownloadedMedia, MediaDownload, MediaDownloadFailed, EventNormalizer, MetaInbound,
+  MetaPages, MetaProvider, OutboundMessage, PageSendLimiter, ReusableAttachments, MetaTyping, MetaComments, MetaConnect
+- `app/Http/Controllers/`: MetaWebhookController, MetaPagesController, MetaCallbackController, PlatformMetaAppController
+- `app/Http/Middleware/VerifyMetaSignature.php`, `app/Jobs/ProcessMetaWebhook.php`
+- `resources/views/meta/pages.blade.php`, `resources/views/meta/legal.blade.php`, `resources/views/platform/meta-app.blade.php`
+- Tests: `tests/Feature/Meta/` (MetaTestCase, MetaWebhookTest, MetaInboundTest, MetaSendTest, MetaCommentsTest,
+  MetaConnectTest, MetaAppScreenTest), `tests/Unit/Meta/MetaPortedTest.php`
+
+Ported from the bot (forbeast-wt123 at 5161ffba), without its forwarding layer: the Graph client, the error mapping
+(SendFailure), webhook signature and signed_request checks, the event normalizer, the media download with its size cap,
+the reusable attachment ids with the upload fallback, and the reconnect probe (spec 068's rule).
+
+Existing files changed, and why. Every change is a branch that does nothing unless the page's `chatbot.provider` is
+`meta` AND the server's Meta app is set up; gateway and Botcake pages take the same code as before.
+
+| File | Change |
+|---|---|
+| `app/Services/Chatbot/ChatbotProvider.php` | `META` provider: `name()` says meta only when the app is set up (else Botcake, no failover); `via`, `viaOf`, `viaLabel` ('Meta'), `for()` returns MetaProvider |
+| `app/Jobs/HandleGatewayEvent.php` | takes events from Meta as well as the gateway (`gateway: meta` in the flat fields, the name from the event, refs `gw-meta-event-`) |
+| `app/Models/BotcakeChat.php` | `pageMap()` also maps active `meta.page_id` rows while the Meta app is set up (a page with no `botcake.page_id` row works); `botcake.page_id` wins; no app: the same query as before |
+| `app/Services/PageSettings.php` | `meta.*` are system keys, `meta.token` a secret key; the page map is forgotten on `meta.page_id` writes |
+| `app/Services/Chatbot/ChatEchoes.php` | an echo from the server's own app id is the bot's own ('Bot (Meta)') |
+| `app/Services/Chatbot/ReplyLife.php` | echo, delivery and read of a direct send mark its reply |
+| `app/Services/Chatbot/CommentReplies.php`, `CommentCheck.php` | meta pages may reply to comments; the comment check reads `meta.comments` |
+| `app/Http/Controllers/BotcakeChatController.php` | standby handled for meta pages as for gateway pages |
+| `app/Services/Chatbot/PageContentCheck.php` | 3 Botcake-only checks now say `=== BOTCAKE` instead of `!== GATEWAY` (same result for the two old providers) |
+| `app/Models/ChatbotReply.php` | `confirmColumns()`: a meta send's confirmation comes from MetaProvider |
+| `app/Services/Chatbot/BotcakeOutbox.php` | meta replies are not marked by the Botcake outbox |
+| `app/Services/Chatbot/BotcakeSendQueue.php` | meta pages send in the job (not the async pool); the token check says `=== BOTCAKE` |
+| `app/Services/Chatbot/BotcakeSendPool.php`, `SequenceSendPool.php` | safety net: a ticket queued before the page moved to meta goes to Meta once |
+| `app/Services/Chatbot/GatewayTyping.php`, `GatewayComments.php` | typing and comment replies of meta pages go to Meta |
+| `app/Support/ChatblastNav.php` | "Meta pages" in the chatbot nav, only when the app is set up, for the Owner and CEOs |
+| `resources/views/platform/_menu.blade.php` | "Meta app" item |
+| `config/services.php`, `.env.example`, `phpunit.xml` | `meta_app` block and its env keys (tests: empty, typing off) |
+| `routes/api.php`, `routes/web.php` | the new routes below |
+
+No migration. No new table.
+
+## Settings and env keys
+
+Env (or Platform > Meta app, which wins): `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_GRAPH_VERSION`
+(default v26.0), `META_LOGIN_CONFIG_ID`. Tuning: `META_TYPING`, `META_PAGE_SENDS` (40 per 1.1 s). `META_ADS_*` is not used.
+
+- App settings rows (server-wide): `meta_app.app_id`, `meta_app.app_secret` (encrypted), `meta_app.verify_token`
+  (encrypted), `meta_app.graph_version`, `meta_app.login_config_id`; `meta_app.deletion.<code>` per data-deletion request.
+- Page settings rows (provider `meta`, source `meta-connect`): `page_id`, `token` (encrypted, secret key),
+  `token_status` (ok | reconnect_needed), `connected_by`, `fb_user`, `comments`; plus `botcake.page_id` when the page had
+  none, the company row for a new page, and `chatbot.provider = meta`.
+- Cache only: attachment ids (30 days), duplicate events (1 day), profile names (1 day), per-page send window, the
+  10-minute encrypted page list of a sign-in, the app rows (60 s).
+- Marker file `storage/framework/meta-app-rows` (config `services.meta_app.rows_marker`): there are saved app rows. Rows written
+  by hand without the screen are not read until it exists.
+
+## Addresses and permissions
+
+| What | URL |
+|---|---|
+| Webhook (GET verify, POST events) | `https://<server>/api/meta/webhook` |
+| Deauthorize callback | `https://<server>/api/meta/deauthorize` |
+| Data deletion request | `https://<server>/api/meta/data-deletion` (status page `/meta/data-deletion/<code>`) |
+| OAuth redirect, one per company host | `https://<company host>/meta/pages/callback` |
+| Privacy policy / data deletion instructions | `/privacy`, `/data-deletion` (placeholder text) |
+| Connect pages (Owner, CEOs) | `/meta/pages` |
+| App values (platform admins, platform host) | `/platform/meta-app` |
+
+Webhook fields: messages, messaging_postbacks, messaging_optins, messaging_referrals, message_echoes,
+message_deliveries, message_reads, feed. Permissions: pages_show_list, pages_messaging, pages_manage_metadata,
+pages_read_engagement, pages_manage_engagement, business_management.
+
+## Connecting on a blank server
+
+1. Meta console: a Business app with Messenger, Webhooks and Facebook Login for Business. In Login for Business make a
+   configuration with the permissions above (its id is the Login configuration ID).
+2. On the server: the five values in the env, or Platform > Meta app (verify token: any random 8 to 200 characters).
+3. Meta console, Webhooks (Page): the webhook URL and the verify token, then subscribe the fields above.
+   Login for Business: each company host's OAuth redirect URI. App settings: privacy policy URL, data deletion
+   callback URL, deauthorize callback URL.
+4. Advanced access or app review for the permissions, then switch the app to Live.
+5. The Owner or a CEO opens Meta pages > Connect pages, signs in with Facebook, picks the pages and clicks Connect
+   selected pages. The page answers through Meta from then on. No new queue worker: events use the reply path's queue.
+
+## Tests
+
+- Meta tests (tests/Feature/Meta + tests/Unit/Meta): 80 tests, 858 assertions, all pass.
+- Full suite (likha-prun.sh, 12 jobs, on 69ab4e13): 461 units, 12,100 tests. Failures, each checked:
+  - Same as base 54869df4 (also run on a clean base copy): ExampleTest (302), ItemTableFitScriptTest, ChatbotDataSpeedTest
+    (61 queries, the base count; it was 62 before 69ab4e13), CopyValuesScreenTest S_343_4, CopyValuesServerTest S_343_3,
+    Read395PinTest S_395_1 (date), MarketingSummaryPerfTest (no MySQL), AstraReplayCommandTest (flaky).
+  - Load only, pass when run alone: SequencePoolThroughputTest, PageSettings4214ScriptTest (588 vs 590, a timing
+    count), Org411.
+  - Runner only: the OrderEncode files (47 errors "file_put_contents ... No such file"): the runner's per-file temp path
+    under the scratch folder is longer than Windows allows. tests/Feature/OrderEncode run alone with a short temp folder:
+    1,569 tests, all pass.
+  - No new failure from this work.
+
+Stories and their tests (`test_S_454_<story>_<n>`): S-01 01_1..4; S-02 02_1..5; S-03 03_1..7; S-04 and S-05 in
+MetaInboundTest (field-by-field equality with the gateway's fixture); S-06 06_1..7; S-07 07_1..3; S-08 08_4..8 plus the
+error map unit tests; S-09 09_1; S-10 10_1..5; S-11 11_1..3; S-12 12_1..2; S-13 13_1..2; S-14 14_1..2.
+
+S-10: no existing test's assertions were changed. Two existing test lists got entries, as their rules ask for a new route or read:
+- `tests/Feature/Company/scan-allow.php`: reviewed reasons for MetaConnect::owner/forget (server-wide by design: refusing another company's page id, Meta's server-wide callbacks), MetaInbound::one (the page map), MetaProvider::confirmed and MetaAppSettings::save (no company rows read).
+- `tests/Feature/Company/381/GetRouteWalk.php`: a PARAMS entry for `meta/data-deletion/{code}`.
+
+With no Meta app the queries are the same as at 54869df4: the page map reads meta rows only while the app is set up, and the saved app rows are read only while the marker file `storage/framework/meta-app-rows` (written by the screen) exists. Checked with the query-count and same-SQL tests (ChatbotDataSpeedTest at its base count, ChatbotResultsBackgroundTest, OneCompanyOrderSqlTest).
+
+## Story changes and choices
+
+- S-08 timeout: the reply is `sent` with no confirmed status (the site's "unconfirmed") and the error text, and the rest
+  of that send stops; the heal-confirmations command only reads gateway vias, so nothing is sent twice.
+- S-07: a comment rate limit is a plain failure, no retry loop.
+- S-02 disconnect: "provider back to none" is done by removing the page's `chatbot.provider` row (the page is then a
+  Botcake page, as with no row).
+- S-01 non-admin answer is 403 as the spec says (the other platform screens answer 404). The screen is on the platform
+  host only, as the other platform screens.
+- Meta pages send in the flow job (not the async pool); the pools only have a safety net.
+
+## Open items
+
+1. Possible existing bug (not changed): the bot's normalizer nests delivery `{mids, watermark}` and read `{watermark}`,
+   but the site's `HandleGatewayEvent::life()` reads them at the top level, so gateway deliveries and reads may never set
+   `delivered_at`/`seen_at`. Meta events set them (the normalizer here puts them at the top level). Worth a check on the
+   live gateway data.
+2. Some report screens (LiveFeed, ResultsPieces, ReplyRows labels) and the Page settings Bot type column (spec 426:
+   exactly Botcake and IncepxionBot) do not know `meta`: a meta page shows as Botcake there. Needs the owner's word to
+   add a third Bot type.
+3. Inbox manual send on a meta page is one try (as Botcake's `$once`), no retries.
+4. The privacy and data-deletion pages have placeholder text: the owner writes the final text before going Live.
+5. Not done (out of scope): moving production pages, Meta console setup, failover, Messenger profile, release.
+
+## Release notes
+
+- No migrations. Ships OFF until the server has a Meta app (env or Platform > Meta app).
+- After the push: set the app values, set the Meta console addresses, then connect a test page first.
