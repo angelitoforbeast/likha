@@ -30,7 +30,7 @@
       price_mode: saved.price_mode || 'current',
       current: obj(saved.current, {per_piece: first ? first.price : '', min_qty: (String(val('quantity') || '').match(/\d+/) || ['1'])[0], shipping_fee: '', offer: ''}),
       flexible: obj(saved.flexible, {item_price: '', shipping_fee: '', quantity: '', offer: ''}),
-      pure: obj(saved.pure, {promo_price: '', offer: val('promo') || '', bundle: '', per_piece: '', qty_rule: '', selling_line: ''}),
+      pure: obj(saved.pure, {promo_price: '', quantity: '1', offer: val('promo') || '', bundle: '', per_piece: '', qty_rule: '', selling_line: ''}),
       regular_price: saved.regular_price || '',
       // Where the shipping fee first shows: the saved choice, else the company's default (the site decides when unknown).
       shipping_show: saved.shipping_show || (offer ? offer.default_show : ''),
@@ -66,7 +66,7 @@
   /** Spec 456: whether the form has the price its mode needs (bulk Generate skips a page without it). */
   function hasPrice(f) {
     var o = f[f.price_mode] || {};
-    if (f.price_mode === 'pure') return /\d/.test(o.promo_price || '');
+    if (f.price_mode === 'pure') return /^₱?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(String(o.promo_price || '').replace(/\s+/g, '')) && !/^₱?0+(\.0+)?$/.test(String(o.promo_price || '').replace(/\s+/g, ''));
     if (f.price_mode === 'flexible') return o.item_price !== '' && o.shipping_fee !== '' && o.quantity !== '';
     return o.per_piece !== '' && o.min_qty !== '' && o.shipping_fee !== '';
   }
@@ -197,7 +197,8 @@
       var inputs = {
         current: [['per_piece', 'Price per piece', '59'], ['min_qty', 'Minimum quantity', '2'], ['shipping_fee', 'Shipping fee', '80'], ['offer', 'Offer name (optional)', '2 PCS PROMO']],
         flexible: [['item_price', 'Item price (the whole offer)', '299'], ['quantity', 'Quantity', '3'], ['shipping_fee', 'Shipping fee', '80'], ['offer', 'Offer name (optional)', 'Buy 2 Take 1']],
-        pure: [['promo_price', 'Promo price (what the customer pays)', '499'], ['offer', 'Offer', 'BUY 1 TAKE 1'], ['bundle', 'Bundle (optional)', '2 pcs'], ['per_piece', 'Price per piece (optional)', ''], ['qty_rule', 'Quantity rule (optional)', ''], ['selling_line', 'Selling line (optional)', '']]
+        // Amendment 456-7 (1, 2): the promo price is an amount; the quantity per order its own field (the bundle is words).
+        pure: [['promo_price', 'Promo price, an amount (what the customer pays)', '299'], ['quantity', 'Quantity per order', '1'], ['offer', 'Offer', 'BUY 1 TAKE 1'], ['bundle', 'Bundle (optional)', '2 pcs'], ['per_piece', 'Price per piece (optional)', ''], ['qty_rule', 'Quantity rule (optional)', ''], ['selling_line', 'Selling line (optional)', '']]
       }[m] || [];
       var choices = (offer.choices || ['main_flow']).map(function (k) { return [k, offer.steps[k] || k]; });
       var fixed = choices.length < 2;
@@ -443,6 +444,16 @@
    * Bulk Generate from the list: each ticked page with its saved product (name and price), one at a time; each result
    * opens in its page's editor to pick and Save.
    */
+  /**
+   * Amendment 456-7 (6): why bulk Generate skips a page ('' when it can go). An Orders page starts from its saved
+   * Generate form (gen_inputs); without one its price mode is unknown and the site would refuse it, so it is skipped.
+   */
+  function bulkSkip(form, values) {
+    if (form.appointments) return !form.business_name || !form.services ? 'Fill in the business name and services first (open the page, then Generate).' : '';
+    if (!inputsFrom((values || {}).gen_inputs).price_mode) return 'Open Generate on this page once to set its price mode.';
+    return !form.product_name || !hasPrice(form) ? 'Fill in the product name and price first (open the page, then Generate).' : '';
+  }
+
   function bulk(api, pages, editorUrl) {
     var u = U(), esc = u.esc, ic = u.ic, D = u.D;
     var rows = pages.map(function (p) { return {p: p, state: 'waiting', note: '', token: null}; });
@@ -468,8 +479,8 @@
       api('values', 'GET', {page: r.p.page_id || r.p.page}).then(function (v) {
         if (!v.ok) { r.state = 'failed'; r.note = v.data.error || 'The page could not be read.'; paint(); next(i + 1); return; }
         var form = formFrom(function (k) { return (v.data.values || {})[k] || ''; }, r.p);
-        if (form.appointments && (!form.business_name || !form.services)) { r.state = 'skipped'; r.note = 'Fill in the business name and services first (open the page, then Generate).'; paint(); next(i + 1); return; }
-        if (!form.appointments && (!form.product_name || !hasPrice(form))) { r.state = 'skipped'; r.note = 'Fill in the product name and price first (open the page, then Generate).'; paint(); next(i + 1); return; }
+        var why = bulkSkip(form, v.data.values || {});
+        if (why) { r.state = 'skipped'; r.note = why; paint(); next(i + 1); return; }
         r.state = 'running'; paint();
         api('generate', 'POST', {page: r.p.page_id || r.p.page, form: form}).then(function (s) {
           if (!s.ok) { r.state = 'failed'; r.note = s.data.error || 'Generate did not start.'; paint(); next(i + 1); return; }
@@ -489,6 +500,6 @@
     next(0);
   }
 
-  window.CbGenerate = {open: open, bulk: bulk, formFrom: formFrom, arrivedShow: arrivedShow, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor, handAsk: handAsk,
+  window.CbGenerate = {open: open, bulk: bulk, bulkSkip: bulkSkip, formFrom: formFrom, arrivedShow: arrivedShow, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor, handAsk: handAsk,
     inputsFrom: inputsFrom, hasPrice: hasPrice, listed: listed};
 })();

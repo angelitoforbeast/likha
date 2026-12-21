@@ -107,6 +107,41 @@ class PageGenerate450ScriptTest extends TestCase
         $this->assertStringNotContainsString("if ((offer.choices || []).indexOf(form.shipping_show) === -1) form.shipping_show = offer.default_show;", $src);
     }
 
+    /**
+     * Amendment 456-7 (6): bulk Generate never sends a page that is sure to be refused. A page with a saved Generate
+     * form (gen_inputs) starts from it; a page without one is skipped with the reason.
+     */
+    public function test_S_456_7_6_bulk_skips_a_page_without_a_saved_form_and_starts_from_the_saved_one(): void
+    {
+        $val = fn (array $v) => ['$fn' => 'function (k) { return (' . json_encode($v, JSON_UNESCAPED_UNICODE) . ')[k] || ""; }'];
+        $old = ['product_name' => 'Magic Mop', 'price' => '₱499 - 1 box', 'quantity' => '1'];
+        $f = $this->call('formFrom', $val($old), null);
+        $this->assertSame('Open Generate on this page once to set its price mode.', $this->call('bulkSkip', $f, $old));
+        $saved = json_encode(['price_mode' => 'current', 'current' => ['per_piece' => '59', 'min_qty' => '2', 'shipping_fee' => '80', 'offer' => ''], 'shipping_show' => 'loop_2'], JSON_UNESCAPED_UNICODE);
+        $now = $old + ['gen_inputs' => $saved];
+        $f = $this->call('formFrom', $val($now), null);
+        $this->assertSame(['current', '59', 'loop_2'], [$f['price_mode'], $f['current']['per_piece'], $f['shipping_show']]);
+        $this->assertSame('', $this->call('bulkSkip', $f, $now));
+        // Saved but without a price or a name: the old reason.
+        $f = $this->call('formFrom', $val(['gen_inputs' => $saved]), null);
+        $this->assertSame('Fill in the product name and price first (open the page, then Generate).', $this->call('bulkSkip', $f, ['gen_inputs' => $saved]));
+        $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-generate.js');
+        $this->assertStringContainsString("var why = bulkSkip(form, v.data.values || {});\n        if (why) { r.state = 'skipped'; r.note = why; paint(); next(i + 1); return; }", $src);
+    }
+
+    /** Amendment 456-7 (1, 2): Pure Selling's promo price is an amount and its quantity its own field (default 1). */
+    public function test_S_456_7_pure_selling_has_an_amount_and_a_quantity(): void
+    {
+        $f = $this->call('formFrom', ['$fn' => 'function () { return ""; }'], null);
+        $this->assertSame('1', $f['pure']['quantity']);
+        $pure = fn (string $price) => ['price_mode' => 'pure', 'pure' => ['promo_price' => $price, 'quantity' => '1']];
+        $this->assertTrue($this->call('hasPrice', $pure('₱1,299')));
+        $this->assertFalse($this->call('hasPrice', $pure('Buy 1 Take 1 ₱299')), 'free text with a digit is not a price');
+        $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-generate.js');
+        $this->assertStringContainsString("['quantity', 'Quantity per order', '1']", $src);
+        $this->assertStringContainsString("['promo_price', 'Promo price, an amount (what the customer pays)', '299']", $src);
+    }
+
     /** Spec 456: every field Generate wrote is listed (an unchanged one too); never an empty or failed one. */
     public function test_S_456_the_dialog_lists_every_field_and_select_all_ticks_all_but_the_teams_own(): void
     {

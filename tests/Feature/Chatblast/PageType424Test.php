@@ -262,7 +262,8 @@ class PageType424Test extends ChatblastTestCase
             'vars' => \App\Services\Chatbot\GenerateOffer::houseDefaults()]; // amendment 456-4: the company's own rules
         $token = $this->postJson('/chatbot/pages-api/generate', ['page' => '1001', 'form' => $form])->assertOk()->json('token');
         $f = collect($this->getJson('/chatbot/pages-api/generate-status?token=' . $token)->json('fields'))->keyBy('key');
-        $this->assertStringContainsString('Price: ₱399 for 1 PC (COD, shipping included)', $this->asked[0]['user']);
+        // Amendment 456-7 (5): a shipping fee of 0 is free shipping.
+        $this->assertStringContainsString('Price: ₱399 for 1 PC (COD, free shipping)', $this->asked[0]['user']);
         $this->assertArrayNotHasKey('clinic_note', $f->all());
         $this->assertArrayNotHasKey('gen_business_name', $f->all());
         $this->assertSame('Kape', $f['product_name']['new']);

@@ -137,6 +137,7 @@
       <div class="p-scroll"><table class="p-table">
         <thead><tr><th>Company</th><th>Key</th><th>State</th><th>Industry</th><th>Business type</th><th>Shipping fee in Generate</th><th>Owner account</th></tr></thead>
         <tbody>
+        @php($shipDisplays = \App\Services\Chatbot\GenerateOffer::displays(array_column($companies instanceof \Illuminate\Support\Collection ? $companies->all() : (array) $companies, 'slug'))) {{-- 456-7 (9): one read for every company --}}
         @foreach ($companies as $c)
           <tr>
             <td data-label="Company"><strong>{{ $c['name'] }}</strong></td>
@@ -156,7 +157,7 @@
               {{-- Spec 456 (amendments 456-1..3): where Generate may first show the shipping fee amount, the platform admins' choice. --}}
               <form method="POST" action="{{ url('/platform/companies/' . rawurlencode($c['slug']) . '/shipping-display') }}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" data-shipping-display-form="{{ $c['slug'] }}">@csrf
                 <select name="shipping_display" aria-label="Shipping fee in Generate of {{ $c['name'] }}" style="border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;font-size:12px;background:#fff">
-                  @foreach (\App\Services\Chatbot\GenerateOffer::DISPLAYS as $value => $label)<option value="{{ $value }}" @selected(\App\Services\Chatbot\GenerateOffer::display($c['slug']) === $value)>{{ $label }}</option>@endforeach
+                  @foreach (\App\Services\Chatbot\GenerateOffer::DISPLAYS as $value => $label)<option value="{{ $value }}" @selected(($shipDisplays[$c['slug']] ?? \App\Services\Chatbot\GenerateOffer::UPFRONT) === $value)>{{ $label }}</option>@endforeach
                 </select>
                 <button class="p-btn p-light" type="submit">Change</button>
               </form>

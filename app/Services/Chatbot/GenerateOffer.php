@@ -106,17 +106,56 @@ final class GenerateOffer
         return 'company.' . $co . '.' . self::SETTING;
     }
 
+    /**
+     * Amendment 456-7 (9): each company's setting, read once per request (the request it was read in; a new request, or
+     * forget(), reads again). @var array<string, string>
+     */
+    private static array $displays = [];
+    private static ?\WeakReference $displaysFor = null;
+
     /** later or upfront (no row: upfront). */
     public static function display(?string $co = null): string
     {
         $co ??= Company::current();
-        try {
-            $v = mb_strtolower(trim((string) DB::table('app_settings')->where('key', self::settingKey($co))->value('value')));
-        } catch (Throwable) {
-            $v = '';
-        }
+        self::fresh();
+        if (!isset(self::$displays[$co])) self::displays([$co]);
 
-        return $v === self::LATER ? self::LATER : self::UPFRONT;
+        return self::$displays[$co];
+    }
+
+    /** Amendment 456-7 (9): the settings of many companies in one read: slug => later or upfront. @return array<string, string> */
+    public static function displays(array $cos): array
+    {
+        self::fresh();
+        $want = array_values(array_unique(array_filter(array_map('strval', $cos), fn ($c) => $c !== '' && !isset(self::$displays[$c]))));
+        if ($want) {
+            try {
+                $rows = DB::table('app_settings')->whereIn('key', array_map(fn ($c) => self::settingKey($c), $want))->pluck('value', 'key')->all();
+            } catch (Throwable) {
+                $rows = [];
+            }
+            foreach ($want as $c) self::$displays[$c] = mb_strtolower(trim((string) ($rows[self::settingKey($c)] ?? ''))) === self::LATER ? self::LATER : self::UPFRONT;
+        }
+        $out = [];
+        foreach ($cos as $c) if (isset(self::$displays[(string) $c])) $out[(string) $c] = self::$displays[(string) $c];
+
+        return $out;
+    }
+
+    /** Read the settings again (after a write that is not setDisplay(), e.g. a migration or a test). */
+    public static function forget(): void
+    {
+        self::$displays = [];
+        self::$displaysFor = null;
+    }
+
+    private static function fresh(): void
+    {
+        $req = app()->bound('request') ? app('request') : null;
+        if ($req === null || self::$displaysFor?->get() !== $req) {
+            self::$displays = [];
+            self::$displaysFor = $req ? \WeakReference::create($req) : null;
+        }
     }
 
     /** Amendment 456-4: the rules with a house-only default. @return list<string> */
@@ -159,6 +198,8 @@ final class GenerateOffer
         $key = self::settingKey($co);
         DB::table('app_settings')->updateOrInsert(['key' => $key], ['value' => $value, 'updated_at' => now()]
             + (DB::table('app_settings')->where('key', $key)->exists() ? [] : ['created_at' => now()]));
+        self::fresh();
+        self::$displays[$co] = $value;
 
         return null;
     }
@@ -197,7 +238,10 @@ final class GenerateOffer
                 $e['flexible'] = 'Enter item price and shipping fee (0 or higher), and a whole quantity of at least 1.';
             }
         } else {
-            if (!preg_match('/\d/', self::str($o, 'promo_price'))) $e['promo_price'] = 'Type the promo price (what the customer pays).';
+            // Amendment 456-7 (1, 2): the promo price is an amount (the offer and the selling line have their own fields),
+            // and the quantity per order its own field (none typed: 1).
+            if ((self::pureAmount($o['promo_price'] ?? null) ?? 0) <= 0) $e['promo_price'] = 'Type the promo price as an amount, e.g. 299 or ₱1,299 (what the customer pays; the offer goes in its own field).';
+            if (self::str($o, 'quantity') !== '' && self::whole($o['quantity'] ?? null) === null) $e['quantity'] = 'Type the quantity per order: a whole number of at least 1.';
         }
         // Amendment 456-4: the rules this company has no default for (every template uses them).
         $given = is_array($form['vars'] ?? null) ? $form['vars'] : [];
@@ -236,6 +280,7 @@ final class GenerateOffer
             $v['PRICING'] = self::peso($pp * $q) . ' for ' . $bundle;
             $v['Upload_Price'] = self::peso($pp * $q + $ship);
             $v['Shipping_Fee'] = 'Shipping Fee: ' . self::peso($ship);
+            if ($ship == 0) self::free($v);
         } elseif ($mode === 'flexible') {
             // values() in Flexible Offer.
             $item = (float) self::amount($o['item_price'] ?? null);
@@ -251,11 +296,11 @@ final class GenerateOffer
             $v['Shipping_Fee'] = 'Shipping Fee: ' . self::peso($ship);
             $v['LowerPrice'] = '';
             $v['PRICE_PER_PIECE'] = '';
+            if ($ship == 0) self::free($v);
         } else {
             // values() in Pure Selling (pureConfig()).
             $offer = self::clip(self::str($o, 'offer'), 120);
-            $raw = self::clip(self::str($o, 'promo_price'), 40);
-            $price = preg_match('/^\s*(?:₱|php|p)?\s*([\d,]+(?:\.\d+)?)\s*$/iu', $raw, $m) ? self::peso((float) str_replace(',', '', $m[1])) : $raw;
+            $price = self::peso((float) self::pureAmount($o['promo_price'] ?? null));
             $bundle = self::clip(self::str($o, 'bundle'), 120);
             $perPiece = self::clip(self::str($o, 'per_piece'), 40);
             $qtyRule = self::clip(self::str($o, 'qty_rule'), 500);
@@ -264,7 +309,7 @@ final class GenerateOffer
             $v['CF_BUNDLE'] = $offer;
             $v['PRICING'] = $v['F_PRICING'] = $v['Upload_Price'] = $v['LowerPrice'] = $price;
             $v['BUNDLE_QTY'] = $bundle;
-            $v['Quantity'] = preg_match('/\d+/', $bundle, $m) ? $m[0] : '';
+            $v['Quantity'] = (string) (self::whole($o['quantity'] ?? null) ?? 1);
             $v['PRICE_PER_PIECE'] = $perPiece;
             if ($qtyRule !== '') $v['PROMO_LIMITATION'] = $qtyRule;
             $v['Shipping_Fee'] = 'FREE SHIPPING';
@@ -286,7 +331,8 @@ final class GenerateOffer
     {
         $pure = $mode === 'pure';
         $item = $v['Item_Name'] !== '' ? $v['Item_Name'] : 'PRODUCT';
-        $raw = $v['BUNDLE_QTY'] ?: $v['Quantity'];
+        // Amendment 456-7 (2): Pure Selling's quantity is its own field, never a digit of the bundle's text.
+        $raw = $pure ? $v['Quantity'] : ($v['BUNDLE_QTY'] ?: $v['Quantity']);
         $qty = preg_match('/\d+(?:\.\d+)?/', $raw, $m) ? $m[0] : $raw;
         $qty = $qty !== '' ? $qty : '1';
         $sub = $pure ? ($p['price'] ?: $v['F_PRICING'] ?: $v['PRICING']) : ($v['F_PRICING'] ?: $v['PRICING'] ?: $v['LowerPrice']);
@@ -417,6 +463,53 @@ final class GenerateOffer
         if ($s === '' || !is_numeric($s) || (float) $s < 0) return null;
 
         return (float) $s;
+    }
+
+    /**
+     * Amendment 456-7 (5): a shipping fee of 0 is free shipping: the free layouts and wording, never "+ ₱0". The
+     * basics read "FREE" as free (as Pure Selling's).
+     */
+    private static function free(array &$v): void
+    {
+        $v['Shipping_Fee'] = 'FREE SHIPPING';
+        $v['DELIVERY_FEE_MESSAGE'] = 'FREE SHIPPING po.';
+    }
+
+    /** Amendment 456-7 (1): Pure Selling's promo price: digits with an optional ₱ and thousands commas (and cents), else null. */
+    private static function pureAmount(mixed $v): ?float
+    {
+        $s = is_scalar($v) ? (string) preg_replace('/\s+/u', '', (string) $v) : '';
+        if (!preg_match('/^₱?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?$/u', $s, $m)) return null;
+
+        return (float) (str_replace(',', '', $m[1]) . ($m[2] ?? ''));
+    }
+
+    /**
+     * Amendment 456-7 (3): whether a text written before the fee's step (the AI's comment replies, private message and
+     * own fields) states the fee or a total with it, when the fee is held back past the Main Flow. Read: every amount
+     * after ₱, P or PHP; the total with the fee as a bare number; the fee as a bare number next to a shipping word.
+     */
+    public static function leaksFee(string $text, array $offer): bool
+    {
+        $b = $offer['basics'];
+        if (!$b['paid'] || $b['shipping_fee'] === '' || $offer['show'] === 'main_flow') return false;
+        $fee = self::money((string) $b['shipping_fee']);
+        $total = self::money((string) $b['final_pay']);
+        $num = fn (string $x) => (float) str_replace(',', '', $x);
+        $is = fn (float $x) => ($fee !== null && abs($x - $fee) < 0.005) || ($total !== null && abs($x - $total) < 0.005);
+        $amount = '(\d[\d,]*(?:\.\d+)?)';
+        preg_match_all('/(?:₱|\bphp\.?|\bp\.?(?=\s?\d))\s*' . $amount . '/iu', $text, $m);
+        foreach ($m[1] as $x) if ($is($num($x))) return true;
+        // The total with the fee, bare.
+        preg_match_all('/(?<![\d.,])' . $amount . '(?![\d,%])/u', $text, $m);
+        foreach ($m[1] as $x) if ($total !== null && abs($num($x) - $total) < 0.005) return true;
+        // The fee, bare, next to a shipping word.
+        $ship = '(?:shipping|\bsf\b|delivery|padala|delivery\s+fee)';
+        if (preg_match_all('/' . $ship . '[^\d\n]{0,25}' . $amount . '|' . $amount . '\s*(?:pesos?\s*)?' . $ship . '/iu', $text, $m)) {
+            foreach ([...$m[1], ...$m[2]] as $x) if ($x !== '' && $fee !== null && abs($num($x) - $fee) < 0.005) return true;
+        }
+
+        return false;
     }
 
     private static function whole(mixed $v): ?int

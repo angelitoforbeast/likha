@@ -48,7 +48,7 @@ class PageGenerate456SamplesTest extends ChatblastTestCase
                     'regular_price' => '₱998', 'shipping_show' => 'loop_3'],
                 'amounts' => ['₱299', '₱598', '₱678', '₱80', '₱998'], 'total' => '₱678', 'fee' => '₱80', 'off' => '40'],
             'likha-pure' => ['title' => 'Likha, Pure Selling (free shipping)', 'co' => 'likha', 'later' => true,
-                'form' => $base + ['price_mode' => 'pure', 'pure' => ['promo_price' => '299', 'offer' => 'BUY 1 TAKE 1', 'bundle' => '2 pcs'], 'regular_price' => '₱598'],
+                'form' => $base + ['price_mode' => 'pure', 'pure' => ['promo_price' => '299', 'quantity' => '2', 'offer' => 'BUY 1 TAKE 1', 'bundle' => '2 pcs'], 'regular_price' => '₱598'],
                 'amounts' => ['₱299', '₱598'], 'total' => '₱299', 'fee' => null, 'off' => '50'],
             'new-flexible' => ['title' => 'A new company, Flexible Offer, fee shown upfront', 'co' => 'acme', 'later' => false,
                 'form' => ['vars' => $base['vars'] + self::OWN_RULES] + $base + ['price_mode' => 'flexible',

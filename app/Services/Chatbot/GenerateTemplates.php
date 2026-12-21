@@ -25,7 +25,8 @@ final class GenerateTemplates
     public const SET = 'house';
     public const PAGE = Company::ALL_PAGE;
     public const PROVIDER = 'generate_template';
-    public const MAX = 50_000;
+    /** Amendment 456-7 (7): a template's size in bytes (UTF-8), under the 64 KB text column: a bold letter or emoji is 4. */
+    public const MAX = 60_000;
 
     /** The texts of the data file, read once per process. @var array<string, mixed>|null */
     private static ?array $file = null;
@@ -112,7 +113,7 @@ final class GenerateTemplates
         $file = self::file()['entries'];
         if (!isset($file[$name])) return 'Pick a template.';
         $text = is_string($text) ? str_replace(["\r\n", "\r"], "\n", $text) : '';
-        if (mb_strlen($text) > self::MAX) return 'At most ' . number_format(self::MAX) . ' characters.';
+        if (strlen($text) > self::MAX) return 'At most ' . number_format(self::MAX) . ' bytes (bold letters and emoji count as 4): this text has ' . number_format(strlen($text)) . '.';
         // A form post loses the text's last newline (the site trims every input): the file's text up to its trailing
         // white space is the file's text.
         if (trim($text) === '' || rtrim($text) === rtrim($file[$name])) return self::reset($name, $by);

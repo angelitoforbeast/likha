@@ -24,8 +24,17 @@ final class GenerateSlots
         'punchy fragments and urgency', 'where-to-use list', 'preparedness / curiosity', 'objection / Q&A', 'reasons to own', 'surprise / discovery',
         'everyday routine', 'lifestyle / story', 'pain and proof / benefits', 'ultra-short final punch'];
 
+    /**
+     * Prices and shipping in any shape (the slots and the product details): ₱, P or PHP with an amount ("P299", "Php
+     * 299"), amounts in pesos, a bare amount next to a price word ("299 lang", "299 na lang", "only 299", "for 1,299"),
+     * and shipping or payment words ("libreng padala", "free delivery", "shipping", "SF", "COD"). Amendment 456-7 (4).
+     */
+    public const PRICES = '₱|\bphp\.?\s*\d|\d\s*(?:pesos?|php)\b|\bp\.?\s?\d{2,}|\b\d{2,}(?:,\d{3})*(?:\.\d+)?\s*(?:na\s+)?lang\b|\d{2,}\s*only\b'
+        . '|\b(?:only|for|presyo|price|halaga|halagang)\s*:?\s*\d[\d,]+|\bshipping\b|\bsf\b|\bcod\b|cash\s+on\s+delivery'
+        . '|libreng\s+(?:padala|delivery|shipping|hatid)|free\s+(?:delivery|padala)|delivery\s+fee';
+
     /** The forbidden list: a slot that has any of these is not used. */
-    public const FORBIDDEN = '/₱|\bphp\s*\d|\d\s*(?:pesos?|php)\b|\bshipping\b|\bsf\b|\bcod\b|cash\s+on\s+delivery|\b\d+\s*(?:pcs|pc|pieces?|piraso|box(?:es)?)\b'
+    public const FORBIDDEN = '/' . self::PRICES . '|\b\d+\s*(?:pcs|pc|pieces?|piraso|box(?:es)?)\b'
         . '|\bfda\b|\bcures?\b|\bcured\b|nagpapagaling|\bgamot\b|guarantee|garantisado|certified|certification|sertipikado'
         . '|consult|results\s+may\s+vary|walang\s+guarantee|hindi\s+kapalit|obserbahan'
         . '|the\s+(?:image|photo|picture|label)\s+(?:shows|says)|based\s+on\s+the\s+(?:image|photo|packaging)|larawan|makikita\s+sa|nakikita\s+sa|appears\s+to\s+be|mukhang/iu';
@@ -155,7 +164,8 @@ final class GenerateSlots
         foreach ($keys as $k) {
             $v = is_scalar($given[$k] ?? null) ? self::text((string) $given[$k], GenerateOffer::MAX_VAR) : '';
             // The details may talk of the product, never of prices or shipping (the business rules of the form).
-            if ($v !== '' && !preg_match('/₱|\bphp\s*\d|\bfda\b|certified|certification|consult|results\s+may\s+vary|hindi\s+ito\s+gamot|walang\s+guarantee|the\s+(?:image|photo)\s+shows|larawan/iu', $v)) $out[$k] = $v;
+            // Amendment 456-7 (4): the same prices and shipping as the slots.
+            if ($v !== '' && !preg_match('/' . self::PRICES . '|\bfda\b|certified|certification|consult|results\s+may\s+vary|hindi\s+ito\s+gamot|walang\s+guarantee|the\s+(?:image|photo)\s+shows|larawan/iu', $v)) $out[$k] = $v;
         }
 
         return $out;

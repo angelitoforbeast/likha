@@ -303,6 +303,12 @@ class PageGenerate
         foreach ([...$plan['texts'], ...$plan['own_texts']] as $key) {
             if (isset($failed[$key])) { $row($key, 'text', '', $failed[$key]); continue; }
             $v = trim(str_replace("\r\n", "\n", is_scalar($texts[$key] ?? null) ? (string) $texts[$key] : ''));
+            // Amendment 456-7 (3): a fee held back past the Main Flow is in no text the AI wrote before that step (the
+            // comment replies, the private message, the company's own fields; the after-order texts come after it).
+            if ($offer && !self::templated($key) && !str_starts_with($key, 'after_order_') && GenerateOffer::leaksFee($v, $offer)) {
+                $row($key, 'text', '', 'The AI stated the shipping fee before ' . GenerateOffer::SHOW[$offer['show']] . ': Regenerate it.');
+                continue;
+            }
             $row($key, 'text', mb_substr($v, 0, ChatbotFields::MAX_VALUE), $v === '' ? 'The AI wrote nothing for this field.' : null);
         }
 
@@ -324,6 +330,8 @@ class PageGenerate
             $name = $plan['type'] === BusinessType::APPOINTMENTS ? self::str($form, 'business_name', 120) : self::str($form, 'product_name', 120);
             $title = self::clip((string) ($t['title'] ?? ''), 60) ?: $name;
             $sub = self::clip((string) ($t['sub'] ?? ''), 90);
+            // Amendment 456-7 (3): a picture's words never state a held-back fee (the product name instead).
+            if ($offer && !str_starts_with($key, 'after_order_img_') && (GenerateOffer::leaksFee($title, $offer) || GenerateOffer::leaksFee($sub, $offer))) [$title, $sub] = [$name, ''];
             if ($missing) { $row($key, 'image', '', 'Not uploaded: ' . ImageHost::MISSING); continue; }
             if (!PageImages::available()) { $row($key, 'image', '', 'Not made: the server has no image library (GD).'); continue; }
             $badge = preg_match('/^seq_img_(\d+)$/', $key, $m) ? 'Step ' . $m[1] : (preg_match('/^after_order_img_(\d+)$/', $key, $m) ? 'Update ' . $m[1] : '');
@@ -373,7 +381,7 @@ class PageGenerate
         }
         $out['product_photos'] = self::photos($form);
         $sub = ['current' => ['per_piece', 'min_qty', 'shipping_fee', 'offer'], 'flexible' => ['item_price', 'shipping_fee', 'quantity', 'offer'],
-            'pure' => ['promo_price', 'offer', 'bundle', 'per_piece', 'qty_rule', 'selling_line']];
+            'pure' => ['promo_price', 'quantity', 'offer', 'bundle', 'per_piece', 'qty_rule', 'selling_line']];
         foreach ($sub as $mode => $keys) {
             $o = is_array($form[$mode] ?? null) ? $form[$mode] : [];
             foreach ($keys as $k) $out[$mode][$k] = self::str($o, $k, 500);
@@ -524,10 +532,15 @@ class PageGenerate
             . "Language: {$lang}" . ($lang === 'Taglish' ? ' (casual Filipino mixed with English, polite with po/opo)' : '') . ".\n"
             . "Write only from the product facts given; never invent claims, prices, stocks or deadlines that are not in them. Use {name} where the customer's first name fits. Keep each message under 900 characters; no markdown, no hashtags.\n"
             . "Answer with one JSON object: {\"texts\": {<field key>: <text>}, \"images\": {<field key>: {\"title\": <2 to 6 words for the picture>, \"sub\": <one short line or empty>}}} with exactly the keys asked.";
-        // Spec 456: the price as the offer has it (what the customer pays in all, by cash on delivery).
+        // Spec 456: the price as the offer has it (what the customer pays in all, by cash on delivery). Amendment 456-7
+        // (3): when the fee is held back past the Main Flow, the price without it, and the AI is told not to state it.
         $b = $offer['basics'] ?? null;
+        $hidden = $b && $b['paid'] && $b['shipping_fee'] !== '' && $offer['show'] !== 'main_flow';
+        $price = !$b ? '-' : ($hidden
+            ? $b['promo_subtotal'] . ' for ' . $b['qty_label'] . ' (COD; the shipping fee is added later: never state a shipping fee amount or a total with it)'
+            : $b['final_pay'] . ' for ' . $b['qty_label'] . ' (COD' . ($b['free'] ? ', free shipping' : ', shipping included') . ')');
         $user = "Product: " . self::str($form, 'product_name', 120) . "\n"
-            . "Price: " . ($b ? $b['final_pay'] . ' for ' . $b['qty_label'] . ' (COD' . ($b['free'] ? ', free shipping' : ', shipping included') . ')' : '-') . "\n"
+            . "Price: " . $price . "\n"
             . "Quantity per order: " . ($b ? $b['qty'] : '-') . "\n"
             . "Selling points: " . (self::str($form, 'selling_points', 2000) ?: '-') . "\n"
             . "Who buys: " . (self::str($form, 'who_buys', 1000) ?: '-') . "\n"

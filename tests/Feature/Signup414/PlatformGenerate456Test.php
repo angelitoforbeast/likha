@@ -81,6 +81,25 @@ class PlatformGenerate456Test extends Signup414TestCase
         $this->assertSame(GenerateOffer::UPFRONT, GenerateOffer::display('likha'));
     }
 
+    /** Amendment 456-7 (9): the companies screen reads every company's shipping setting at once, not once a row. */
+    public function test_S_456_7_9_the_companies_screen_reads_the_shipping_settings_once(): void
+    {
+        $this->actingAs($this->platformAdmin());
+        $this->post(self::INCEPXION . '/platform/companies/likha/shipping-display', ['shipping_display' => 'later'])->assertSessionHas('success');
+        GenerateOffer::forget();
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+        $page = $this->get(self::INCEPXION . '/platform/companies')->assertOk();
+        $reads = array_filter(\Illuminate\Support\Facades\DB::getQueryLog(), fn ($q) => (bool) array_filter($q['bindings'], fn ($b) => is_string($b) && str_ends_with($b, '.' . GenerateOffer::SETTING)));
+        $this->assertCount(1, $reads, 'one read for every company');
+        $this->assertGreaterThanOrEqual(2, count(reset($reads)['bindings']), 'the read covers every company on the screen');
+        // Each row still shows its own value.
+        $html = $page->getContent();
+        preg_match('#data-shipping-display-form="likha".*?</form>#s', $html, $m);
+        $this->assertStringContainsString('value="later" selected', $m[0]);
+        preg_match('#data-shipping-display-form="incepxion".*?</form>#s', $html, $m);
+        $this->assertStringContainsString('value="upfront" selected', $m[0]);
+    }
+
     public function test_S_456_only_platform_admins_on_the_platform_host_reach_them(): void
     {
         $this->actingAs($this->person('likha', 'CEO'));
