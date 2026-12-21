@@ -198,7 +198,9 @@ class PageType424Test extends ChatblastTestCase
         $token = $this->postJson('/chatbot/pages-api/generate', ['page' => '2002', 'form' => $form])->assertOk()->json('token');
         $g = collect($this->getJson('/chatbot/pages-api/generate-status?token=' . $token)->json('fields'))->keyBy('key');
         $this->assertSame('Glow Spa', $g['gen_business_name']['new']);
-        $this->assertFalse($g['business_name']['ticked'] ?? false, 'the own column with a value stays unticked');
+        // Spec 456 (was: the own column with a value stays unticked): written by hand only when a person saved it after
+        // the page's last Generate; this page was never generated, so it comes ticked like every other field.
+        $this->assertTrue($g['business_name']['ticked'], 'not written by hand: the page was never generated');
         // A company column named Promo stays its column on an Appointments page (a name match never hides it).
         $this->postJson('/chatbot/pages-api/column', ['name' => 'Promo'])->assertOk();
         $this->assertSame('both', app(ChatbotFields::class)->usedFor('promo'));
@@ -247,9 +249,10 @@ class PageType424Test extends ChatblastTestCase
         $this->assertSame('Glow Spa', $f['gen_business_name']['new']);
         $this->assertSame('Quezon City', $f['gen_business_location']['new']);
         foreach (['price', 'quantity', 'item_name_in_jnt_dashboard', 'product_name', 'who_buys', 'promo', 'promo_code'] as $k) $this->assertArrayNotHasKey($k, $f->all(), $k);
-        // Own fields of this type or Both: empty ticked, with a value unticked.
+        // Own fields of this type or Both. Spec 456 (was: with a value unticked): the value was not saved by a person after
+        // a Generate (the page has none), so it comes ticked too.
         $this->assertTrue($f['clinic_note']['ticked']);
-        $this->assertFalse($f['branch_note']['ticked']);
+        $this->assertTrue($f['branch_note']['ticked']);
         $this->assertSame('New main_flow', $f['main_flow']['new']);
     }
 

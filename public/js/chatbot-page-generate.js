@@ -138,8 +138,10 @@
   function open(ctx, opts) {
     opts = opts || {};
     var u = U(), esc = u.esc, ic = u.ic, D = u.D, pg = ctx.st.data.page;
-    var offer = (ctx.st.data && ctx.st.data.generate_offer) || {modes: {current: 'Current Setup', flexible: 'Flexible Offer', pure: 'Pure Selling'}, steps: {main_flow: 'Main Flow'}, choices: ['main_flow'], default_show: 'main_flow', business: [], details: []};
-    var form = formFrom(ctx.val, pg, offer), appt = !!form.appointments, result = null, state = opts.token ? 'running' : 'form', error = '', estimate = null, off = {}, filter = 'all', stopPoll = null, regen = {};
+    // Spec 456: the steps this company may pick and the form's variables come with the estimate (asked when the dialog
+    // opens); until then the saved step is kept and the form shows the Main Flow, read-only.
+    var offer = null, OFFER0 = {modes: {current: 'Current Setup', flexible: 'Flexible Offer', pure: 'Pure Selling'}, steps: {main_flow: 'Main Flow'}, choices: ['main_flow'], default_show: 'main_flow', business: [], details: []};
+    var form = formFrom(ctx.val, pg, null), appt = !!form.appointments, result = null, state = opts.token ? 'running' : 'form', error = '', estimate = null, off = {}, filter = 'all', stopPoll = null, regen = {};
     var d = u.dialog('<div class="flex items-center gap-3 px-4 sm:px-6 h-16 border-b border-gray-200 shrink-0">'
       + '<span class="w-9 h-9 rounded-lg bg-gradient-to-br from-violet-600 to-blue-600 grid place-items-center text-white text-lg" aria-hidden="true">✨</span>'
       + '<div class="min-w-0"><h2 class="text-base font-semibold">Generate page content</h2><p class="truncate text-[13px] text-gray-500">' + esc(pg.page) + ' · fill in the ' + (appt ? 'business' : 'product') + ', AI writes every field, you pick what to keep.</p></div>'
@@ -174,6 +176,7 @@
         + '<button type="button" data-grun class="' + (result ? u.btn.ghost : u.btn.gen) + ' w-full justify-center" ' + (busy ? 'disabled' : '') + '>' + (result ? ic(D.refresh) + 'Generate again' : '<span aria-hidden="true">✨</span>Generate') + '</button>';
     }
 
+    var known = function () { return offer || OFFER0; };
     var sel = function (attr, v, options, id, disabled) {
       return '<select id="' + id + '" ' + attr + ' ' + (disabled ? 'disabled' : '') + ' class="w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:bg-gray-100 disabled:text-gray-500">'
         + options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
@@ -181,6 +184,7 @@
     var minput = function (path, v, id, ph) { return '<input id="' + id + '" data-gm="' + path + '" value="' + esc(v) + '" placeholder="' + esc(ph || '') + '" class="w-full h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30">'; };
     // Spec 456: the price mode and its amounts; where the shipping fee first shows (as this company allows).
     function offerFields() {
+      var offer = known();
       var m = form.price_mode, o = form[m] || {}, modes = Object.keys(offer.modes).map(function (k) { return [k, offer.modes[k]]; });
       var inputs = {
         current: [['per_piece', 'Price per piece', '59'], ['min_qty', 'Minimum quantity', '2'], ['shipping_fee', 'Shipping fee', '80'], ['offer', 'Offer name (optional)', '2 PCS PROMO']],
@@ -205,6 +209,7 @@
     }
     // Spec 456: every variable of the templates: the product details (the AI may fill the empty ones) and the business rules.
     function varFields() {
+      var offer = known();
       var v = form.vars || {};
       var details = (offer.details || []).map(function (d) { return field(esc(d.label), '<textarea data-gv="' + esc(d.key) + '" id="g-v-' + esc(d.key) + '" rows="2" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">' + esc(v[d.key] || '') + '</textarea>', 'g-v-' + esc(d.key)); }).join('');
       var groups = {};
@@ -405,7 +410,18 @@
     });
 
     paint();
-    ctx.api('generate-estimate', 'POST', payload(opts.only)).then(function (r) { if (r.ok) { estimate = r.data; paintRes(); paintFoot(); } });
+    ctx.api('generate-estimate', 'POST', payload(opts.only)).then(function (r) {
+      if (!r.ok) return;
+      estimate = r.data;
+      // Spec 456: the company's steps and the variables: the form is painted again with them.
+      if (r.data.generate_offer && !offer && !form.appointments) {
+        if (state === 'form') read();
+        offer = r.data.generate_offer;
+        if ((offer.choices || []).indexOf(form.shipping_show) === -1) form.shipping_show = offer.default_show;
+        if (state === 'form') paintForm();
+      }
+      paintRes(); paintFoot();
+    });
     if (opts.token) follow(opts.token, null);
     else if (opts.only) { state = 'form'; paint(); }
     return d;
