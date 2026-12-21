@@ -170,7 +170,8 @@
           :class="activePreset === 'last_month' ? 'bg-blue-600 text-white ring-2 ring-blue-300' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'"
           class="px-3 py-2 rounded text-sm font-medium transition-colors"
           @click="setPreset('last_month')">Last Month</button>
-        <button class="px-3 py-2 rounded border hover:bg-gray-50 text-sm" @click="reload()">Refresh</button>
+        <button class="px-3 py-2 rounded border hover:bg-gray-50 text-sm" @click="reload(true)">Refresh</button>
+        <span x-show="asOf" class="text-xs text-gray-500" x-text="'As of ' + asOf" title="When these numbers were computed. Refresh computes them again."></span>
 
         <!-- Column Settings Button -->
         <button class="px-3 py-2 rounded border hover:bg-gray-50 text-sm flex items-center gap-1"
@@ -495,6 +496,7 @@
         showAllColumns: false,
         showAllRows: true,
         isLoading: false,
+        asOf: '', // HH:MM the numbers were computed (the answer can be a copy up to 10 minutes old)
         activePreset: '',
         showColModal: false,
 
@@ -897,7 +899,7 @@
           this.reload();
         },
 
-        async reload(){
+        async reload(fresh = false){
           this.isLoading = true;
           try {
             const params = new URLSearchParams({
@@ -905,7 +907,10 @@
               start_date: this.filters.start_date || '',
               end_date: this.filters.end_date   || ''
             });
+            if (fresh) params.set('fresh', '1'); // Refresh: computed again, not the cached copy
             const res  = await fetch('{{ route('summary.overall.data') }}?'+params.toString());
+            const asOf = res.headers.get('X-Summary-As-Of') || '';
+            this.asOf = asOf.length >= 16 ? asOf.slice(11, 16) : '';
             const json = await res.json();
             this.data = json;
             this.activePreset = this.detectPreset();

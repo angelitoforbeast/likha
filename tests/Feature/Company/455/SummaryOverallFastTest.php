@@ -287,6 +287,18 @@ class SummaryOverallFastTest extends SliceCTestCase
         $this->assertNotEmpty($this->orderReads(), 'expired after 10 minutes');
     }
 
+    public function test_2_the_page_s_refresh_sends_fresh_and_shows_when_the_numbers_were_computed(): void
+    {
+        $this->actAs('likha');
+        $html = $this->get('/summary/overall')->assertOk()->getContent();
+
+        $this->assertStringContainsString('@click="reload(true)">Refresh</button>', $html);
+        $this->assertStringContainsString("if (fresh) params.set('fresh', '1');", $html);
+        $this->assertStringContainsString("res.headers.get('X-Summary-As-Of')", $html);
+        $this->assertStringContainsString('x-text="\'As of \' + asOf"', $html);
+        $this->assertSame(1, substr_count($html, 'reload(true)'), 'only Refresh reads past the cache');
+    }
+
     public function test_2_no_dates_and_the_page_s_default_dates_share_one_entry(): void
     {
         $this->actAs('likha');

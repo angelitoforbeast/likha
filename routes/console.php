@@ -434,6 +434,15 @@ Schedule::command('checker1:idle-warm')
     ->cron('2-59/10 * * * *')
     ->withoutOverlapping(15)
     ->runInBackground();
+// Spec 455: /summary/overall's default view (the last 30 days, All Pages, as a CEO sees it) computed every 10 minutes
+// (:08, :18, ...; away from :02, :05 and :10) for every active company (the command runs each company itself, so no
+// per-company entry below), so the page's first open answers from the copy. One run on one server.
+Schedule::command('summary:warm')
+    ->timezone('Asia/Manila')
+    ->cron('8-59/10 * * * *')
+    ->withoutOverlapping(15)
+    ->onOneServer()
+    ->runInBackground();
 
 // Spec 368 (S-368.G), spec 368c D7: the background work whose result belongs to one company runs once more for every
 // other ACTIVE company on this server, as that company (--company: its own settings, credentials, item rows and stock

@@ -118,23 +118,201 @@ class SummaryOverallController extends Controller
         return view('summary.overall', compact('pages', 'isCEO', 'isMarketingOIC'));
     }
 
+    /** Spec 455: how long an answer of data() is kept, in seconds. */
+    public const CACHE_SECONDS = 600;
+
+    /**
+     * Spec 455: how long summary:warm keeps the default view: its 10-minute cycle plus one minute, so the next run's entry
+     * is stored before the last one ends and the page never meets a gap.
+     */
+    public const WARM_SECONDS = 660;
+
+    /** Spec 455: the response header with the time the numbers were computed (Asia/Manila, ISO 8601). */
+    public const AS_OF_HEADER = 'X-Summary-As-Of';
+
+    /**
+     * Spec 455: the answer is kept CACHE_SECONDS per company, CEO flag and request (cacheKey()); a second open of the same
+     * view answers from it. Refresh on the page sends fresh=1: computed again and stored. checkAccess() runs first, so a
+     * user who may not see the page never reaches an entry.
+     */
     public function data(Request $request)
     {
         $this->checkAccess();
+        $isCEO = $this->viewerIsCeo();
+        $input = $request->input();
+        $key = self::cacheKey(\App\Support\Company::current(), $isCEO, $input);
 
-        // PH timezone (for "Today" label in top summary)
-        $phTz  = new \DateTimeZone('Asia/Manila');
-        $today = (new \DateTime('now', $phTz))->format('Y-m-d');
+        if (!$request->boolean('fresh')) {
+            try {
+                $hit = Cache::get($key);
+            } catch (\Throwable $e) {
+                $hit = null; // the cache store is down: compute as before
+            }
+            if (is_array($hit) && isset($hit['payload'], $hit['at'])) return self::answer($hit);
+        }
 
-        $start    = $request->input('start_date');
-        $end      = $request->input('end_date');
-        $pageName = $request->input('page_name', 'all');
+        $entry = $this->compute(self::params($input), $isCEO);
+        try {
+            Cache::put($key, $entry, self::CACHE_SECONDS);
+        } catch (\Throwable $e) {
+            // not kept: the next open computes again
+        }
 
+        return self::answer($entry);
+    }
+
+    /**
+     * Spec 455: the request values the numbers are computed from: every parameter but `fresh`, with the dates and page
+     * as data() reads them (no dates = the last 30 days, Asia/Manila; no page = 'all'), in key order. The page's first
+     * open (its own last-30-days dates) and a request with no dates give the same values, so the same entry.
+     */
+    public static function params(array $input): array
+    {
+        unset($input['fresh']);
+        $start = $input['start_date'] ?? null;
+        $end = $input['end_date'] ?? null;
         // Walang petsa: huling 30 araw (PH), gaya ng default ng page
         if (!$start && !$end) {
             $end   = now('Asia/Manila')->format('Y-m-d');
             $start = now('Asia/Manila')->subDays(29)->format('Y-m-d');
         }
+        $input['start_date'] = $start;
+        $input['end_date'] = $end;
+        $input['page_name'] = array_key_exists('page_name', $input) ? $input['page_name'] : 'all';
+        ksort($input);
+
+        return $input;
+    }
+
+    /** Spec 455: the page's default view (summary:warm): the last 30 days, All Pages (the item filter is in the page). */
+    public static function defaultParams(): array
+    {
+        return self::params(['page_name' => 'all']);
+    }
+
+    /**
+     * Spec 455: the cache key of an answer: the company (and its fee host), the viewer's CEO flag (it picks cogs_ceo or
+     * cogs; the other role flags of index() are not read by data()), today's date in Manila (the "Today" label) and
+     * params() of the request.
+     */
+    public static function cacheKey(string $company, bool $isCEO, array $input): string
+    {
+        $today = now('Asia/Manila')->format('Y-m-d');
+        $parts =['v' => 1, 'host' => \App\Support\Company::host($company), 'ceo' => $isCEO, 'today' => $today, 'params' => self::params($input)];
+
+        return 'summary_overall.data:' . $company . ':' . sha1(json_encode($parts, JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR));
+    }
+
+    /**
+     * Spec 455 (summary:warm): computes the default view as a CEO of the current company and stores it under the key the
+     * page reads. Returns the stored entry.
+     */
+    public function warmDefault(): array
+    {
+        $params = self::defaultParams();
+        $entry = $this->compute($params, true);
+        Cache::put(self::cacheKey(\App\Support\Company::current(), true, $params), $entry, self::WARM_SECONDS);
+
+        return $entry;
+    }
+
+    /** Spec 455: the most days rangeDays() walks one by one; a longer range takes its days from the orders. */
+    private const MAX_RANGE_DAYS = 3700;
+
+    /**
+     * Spec 455: the days whose order ids data() reads, one id SELECT each. A range of two plain dates (Y-m-d, as the page
+     * sends) is its calendar days, start to end (none when start is after end, as BETWEEN). Anything else (one open
+     * end, another date spelling, more than MAX_RANGE_DAYS days) takes the range's own days from the date index:
+     * `SELECT DISTINCT <date> ... WHERE <the same date clause>`, a plain SELECT without the company clause.
+     *
+     * @return list<string>
+     */
+    private function rangeDays(?string $start, ?string $end, string $dateExpr, string $dateWhere, array $dateBindings): array
+    {
+        $plain = function ($d): ?\DateTimeImmutable {
+            if (!is_string($d)) return null;
+            $dt = \DateTimeImmutable::createFromFormat('!Y-m-d', $d);
+
+            return $dt && $dt->format('Y-m-d') === $d ? $dt : null;
+        };
+        $from = $plain($start);
+        $to = $plain($end);
+        if ($from && $to) {
+            if ($from > $to) return [];
+            if ($from->diff($to)->days < self::MAX_RANGE_DAYS) {
+                $days = [];
+                for ($d = $from; $d <= $to; $d = $d->modify('+1 day')) $days[] = $d->format('Y-m-d');
+
+                return $days;
+            }
+        }
+        $days = array_values(array_filter(array_map(fn ($r) => (string) $r->d,
+            DB::select("SELECT DISTINCT $dateExpr AS d FROM macro_output mo WHERE $dateWhere", $dateBindings)), fn ($d) => $d !== ''));
+        sort($days);
+
+        return $days;
+    }
+
+    /**
+     * Spec 455: the exact sum of SQL numbers (MySQL returns DECIMAL sums as text such as "1250.50"): summed as whole
+     * numbers of their smallest unit, so a page's total of its days equals the one SUM over the page before 455. Other
+     * values (floats from sqlite) are added as floats.
+     */
+    private static function exactSum(array $values): float
+    {
+        $floats = fn () => (float) array_sum(array_map(fn ($v) => (float) $v, $values));
+        $scale = 0;
+        foreach ($values as $v) {
+            if ($v === null || is_int($v)) continue;
+            if (!is_string($v) || !preg_match('/^-?\d+(?:\.(\d*))?$/', $v, $m)) return $floats();
+            $scale = max($scale, strlen($m[1] ?? ''));
+        }
+        if ($scale > 6) return $floats();
+        $unit = 10 ** $scale;
+        $total = 0;
+        foreach ($values as $v) {
+            if ($v === null) continue;
+            if (is_int($v)) {
+                $total += $v * $unit;
+                continue;
+            }
+            $neg = str_starts_with($v, '-');
+            [$int, $frac] = array_pad(explode('.', ltrim($v, '-'), 2), 2, '');
+            $n = (int) $int * $unit + (int) str_pad($frac, $scale, '0');
+            $total += $neg ? -$n : $n;
+        }
+        if (!is_int($total)) return $floats(); // past the integer range
+
+        $digits = str_pad((string) abs($total), $scale + 1, '0', STR_PAD_LEFT);
+        $text = ($total < 0 ? '-' : '') . ($scale ? substr($digits, 0, -$scale) . '.' . substr($digits, -$scale) : $digits);
+
+        return (float) $text;
+    }
+
+    private static function answer(array $entry)
+    {
+        return response()->json($entry['payload'])->header(self::AS_OF_HEADER, (string) $entry['at']);
+    }
+
+    /** Role-aware COGS: the CEO's numbers use cogs_ceo (see compute()). */
+    private function viewerIsCeo(): bool
+    {
+        return \App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole());
+    }
+
+    /**
+     * The numbers of the page for params() $p, as the viewer ($isCEO) sees them, as of now: ['payload' => the JSON
+     * answer, 'at' => when it was computed].
+     */
+    private function compute(array $p, bool $isCEO): array
+    {
+        // PH timezone (for "Today" label in top summary)
+        $phTz  = new \DateTimeZone('Asia/Manila');
+        $today = (new \DateTime('now', $phTz))->format('Y-m-d');
+
+        $start    = $p['start_date'];
+        $end      = $p['end_date'];
+        $pageName = $p['page_name'];
 
         $driver = DB::getDriverName(); // 'mysql' | 'pgsql'
         $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
@@ -298,65 +476,48 @@ class SummaryOverallController extends Controller
 
         // =====================================================
         // _mo_norm: ang macro_output rows sa range, na-normalize nang ISANG beses
-        // (PAGE, STATUS, ITEM, waybill; raw COD). Lahat ng sumunod na query dito na nagbabasa.
-        // Raw ang COD dito: ang CAST sa CREATE ... SELECT ay error sa strict mode kapag may maduming COD.
+        // (PAGE, STATUS, ITEM, waybill, COD as a number). Lahat ng sumunod na query dito na nagbabasa.
         // =====================================================
-        $moWhere    = [];
-        $moBindings = [];
+        $dateWhere    = null;
+        $dateBindings = [];
         if ($start && $end) {
-            $moWhere[] = "$dateExpr BETWEEN ? AND ?";
-            $moBindings = [$start, $end];
+            $dateWhere = "$dateExpr BETWEEN ? AND ?";
+            $dateBindings = [$start, $end];
         } elseif ($start) {
-            $moWhere[] = "$dateExpr >= ?";
-            $moBindings = [$start];
+            $dateWhere = "$dateExpr >= ?";
+            $dateBindings = [$start];
         } elseif ($end) {
-            $moWhere[] = "$dateExpr <= ?";
-            $moBindings = [$end];
+            $dateWhere = "$dateExpr <= ?";
+            $dateBindings = [$end];
         }
+        $pageWhere    = null;
+        $pageBindings = [];
         if (!$AGGREGATE_RANGE && $pageNameNorm !== null && $pageNameNorm !== '') {
-            $moWhere[] = "$pageKeyExpr = ?";
-            $moBindings[] = $pageNameNorm;
+            $pageWhere = "$pageKeyExpr = ?";
+            $pageBindings = [$pageNameNorm];
         }
         // Spec 368b: the orders of the user's company's pages (the same clause Company::scope builds). With one company on
-        // the server there is nothing to add: the statement stays as it was.
-        $byId = false;
+        // the server there is nothing to add.
+        $companyWhere    = null;
+        $companyBindings = [];
         if (!\App\Support\Company::single()) {
             $pq = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.' . $pageColName);
             $pqSql = $pq->toSql();
             if (($at = strpos($pqSql, ' where ')) !== false) {
-                $moWhere[] = '(' . substr($pqSql, $at + 7) . ')';
-                array_push($moBindings, ...$pq->getBindings());
-                $byId = true;
+                $companyWhere = '(' . substr($pqSql, $at + 7) . ')';
+                $companyBindings = $pq->getBindings();
             }
         }
-        $moWhereSql = $moWhere ? 'WHERE ' . implode(' AND ', $moWhere) : '';
-        // Spec 368h: the company clause reads macro_output_pages, which must not be read inside CREATE ... SELECT (a locking
-        // read on MySQL: it would hold the side table's rows against the encoders' inserts). So with that clause the order
-        // ids are selected first (a plain SELECT, no lock), _mo_norm is created empty, and it is filled by id below. Spec
-        // 453: the ids are read page by page over the matching orders only, in the order of the date the WHERE uses and
-        // then id: the date, page and company clauses, `ORDER BY <date>, mo.id LIMIT <$moNormBatch>`; every page after the
-        // first also gets `AND (<date> > ? OR (<date> = ? AND mo.id > ?))` with the date and id of the page before's last
-        // row; the reads stop when a page comes back shorter than the batch. The date is mo.ts_date (its index gives that
-        // order, so each page starts where the last one stopped; ordering by id alone walked the primary key across the
-        // whole table, ~10 s a page on the live server). Each page's ids are inserted (INSERT ... SELECT on the primary
-        // key) as it is read, so a range years long is never held in PHP at once, and the number of reads follows the
-        // number of matching orders, not the gap between the range's first and last id (the rows moved in from the other
-        // server have ids near 1,000,000,000, the rest near 2,000,000: fixed id windows over that gap were ~500,000 reads,
-        // almost all empty). There is always a date clause (no dates = the last 30 days), so no page key is NULL.
-        // One company: the one CREATE ... SELECT as before.
-        $idSql = null;
-        $idNextSql = null;
-        $idBindings = [];
-        if ($byId) {
-            // The batch is a whole number set in code (never a request value), so LIMIT takes it as written.
-            $idOrder = "ORDER BY $dateExpr, mo.id LIMIT " . max(1, (int) self::$moNormBatch);
-            $idSql = "SELECT mo.id, $dateExpr AS page_day FROM macro_output mo $moWhereSql";
-            $idNextSql = "$idSql AND ($dateExpr > ? OR ($dateExpr = ? AND mo.id > ?)) $idOrder";
-            $idSql .= " $idOrder";
-            $idBindings = $moBindings;
-            $moWhereSql = 'WHERE 1 = 0';
-            $moBindings = [];
-        }
+
+        // Spec 455: COD is cast to a number once, here, into cod_num, with the same cleaning as every read before it
+        // ($castMoney: peso sign, commas and spaces out, then DECIMAL(18,2)); the queries below read n.cod_num. A CAST of
+        // dirty text (e.g. 'abc', '499php') inside CREATE ... SELECT or INSERT ... SELECT is an error in MySQL strict mode,
+        // while a SELECT reads it as its leading number (or 0) with a warning. So _mo_norm is created empty (LIMIT 0: the
+        // column types only) and filled with INSERT IGNORE on MySQL, which turns that error back into the warning: the
+        // number is exactly the one the reads before 455 computed, and a dirty COD never stops the page.
+        $normCols   = 'day_key, page_key, page_label, status_n, wb, item_key, item_label, cod_num';
+        $normSelect = "$dateExpr, $pageKeyExpr, $pageLabelExpr, $statusNorm, $moWaybillSql, $itemNorm, $itemLabel, " . $castMoney($moCodExpr);
+        $normInsert = ($driver === 'mysql' ? 'INSERT IGNORE' : 'INSERT') . " INTO _mo_norm ($normCols) SELECT $normSelect FROM macro_output mo";
 
         $tmpDrop = $driver === 'mysql' ? 'DROP TEMPORARY TABLE IF EXISTS' : 'DROP TABLE IF EXISTS';
         DB::statement("$tmpDrop _mo_norm");
@@ -372,24 +533,31 @@ class SummaryOverallController extends Controller
                 $moWaybillSql  AS wb,
                 $itemNorm      AS item_key,
                 $itemLabel     AS item_label,
-                $moCodExpr     AS cod_raw
+                " . $castMoney($moCodExpr) . " AS cod_num
             FROM macro_output mo
-            $moWhereSql
-        ", $moBindings);
-        if ($idSql !== null) {
+            " . ($companyWhere === null ? 'LIMIT 0' : 'WHERE 1 = 0') . "
+        "); // no row either way (two companies: `1 = 0`, the empty read the company checks know, as before 455)
+
+        if ($companyWhere === null) {
+            // One company: one INSERT ... SELECT of the range (date and page clauses).
+            $where = array_values(array_filter([$dateWhere, $pageWhere]));
+            DB::insert($normInsert . ($where ? ' WHERE ' . implode(' AND ', $where) : ''), [...$dateBindings, ...$pageBindings]);
+        } else {
+            // Spec 368h: the company clause reads macro_output_pages, which must not be read inside CREATE ... SELECT or
+            // INSERT ... SELECT (a locking read on MySQL: it would hold the side table's rows against the encoders'
+            // inserts). So the order ids are selected first (a plain SELECT, no lock) and _mo_norm is filled by id.
+            // Spec 455: one id SELECT per day of the range, `WHERE <date> = ?` with the page and company clauses and no
+            // ORDER BY (an equality lookup on the ts_date index: before, each keyset page sorted the rest of the range and
+            // ran the company clause again; spec 453's pages and its id windows before them are gone). At most one day's
+            // ids are held in PHP; they are inserted in chunks of $moNormBatch (INSERT ... SELECT on the primary key).
+            $idSql = "SELECT mo.id FROM macro_output mo WHERE $dateExpr = ?" . ($pageWhere !== null ? " AND $pageWhere" : '') . " AND $companyWhere";
             $batch = max(1, (int) self::$moNormBatch);
-            $last = null;
-            do {
-                $rows = $last === null
-                    ? DB::select($idSql, $idBindings)
-                    : DB::select($idNextSql, [...$idBindings, $last->page_day, $last->page_day, (int) $last->id]);
-                if ($rows === []) break;
-                $chunk = array_map(fn ($r) => (int) $r->id, $rows);
-                DB::insert("INSERT INTO _mo_norm (day_key, page_key, page_label, status_n, wb, item_key, item_label, cod_raw)"
-                    . " SELECT $dateExpr, $pageKeyExpr, $pageLabelExpr, $statusNorm, $moWaybillSql, $itemNorm, $itemLabel, $moCodExpr"
-                    . ' FROM macro_output mo WHERE mo.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk);
-                $last = end($rows);
-            } while (count($rows) === $batch);
+            foreach ($this->rangeDays($start, $end, $dateExpr, (string) $dateWhere, $dateBindings) as $day) {
+                $ids = array_map(fn ($r) => (int) $r->id, DB::select($idSql, [$day, ...$pageBindings, ...$companyBindings]));
+                foreach (array_chunk($ids, $batch) as $chunk) {
+                    DB::insert($normInsert . ' WHERE mo.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk);
+                }
+            }
         }
 
         // =====================================================
@@ -446,7 +614,8 @@ class SummaryOverallController extends Controller
             DB::statement("ALTER TABLE _jnt_agg ADD PRIMARY KEY (wb)");
         }
 
-        $codClean = $castMoney('n.cod_raw');
+        // Spec 455: the COD of _mo_norm is already a number (cod_num, cast once when it was filled).
+        $codClean = 'n.cod_num';
 
         // =====================================================
         // OPTIMIZATION #3: Pre-load cogs into a PHP lookup array
@@ -457,12 +626,7 @@ class SummaryOverallController extends Controller
         // swap which table populates $cogsLookup — downstream profit math is
         // untouched.
         // =====================================================
-        $isCEO = (function () {
-            $raw  = \Illuminate\Support\Facades\Auth::user()?->employeeProfile?->role ?? '';
-            $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-            return \App\Support\AccountRoles::isCeoOrOwner($norm);
-        })();
-
+        // $isCEO is the viewer's flag, given by data() (summary:warm: a CEO).
         $cogsTable = ($isCEO && \Illuminate\Support\Facades\Schema::hasTable('cogs_ceo'))
             ? 'cogs_ceo'
             : 'cogs';
@@ -574,22 +738,9 @@ class SummaryOverallController extends Controller
         } else {
             $delayDays = "(DATE(ja.min_submit_ts) - n.day_key)";
         }
-        $shippedAgg = function (string $keyCols) use ($codClean, $delayDays) {
-            $outerKey = str_replace('n.', 'w.', $keyCols);
-            return DB::select("
-                SELECT $outerKey,
-                    MIN(w.page_label)            AS page_label,
-                    COUNT(*)                     AS shipped_total,
-                    SUM(w.is_delivered)          AS delivered_total,
-                    SUM(w.is_returned)           AS returned_total,
-                    SUM(w.is_for_return)         AS for_return_total,
-                    SUM(w.is_in_transit)         AS in_transit_total,
-                    SUM(w.ship_sum)              AS total_actual_shipping,
-                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,
-                    SUM(w.cod_mo)                AS all_cod,
-                    AVG(w.delay_days)            AS avg_delay_days
-                FROM (
-                    SELECT $keyCols, n.wb,
+        // Per (day, page, waybill): the waybill's J&T status, its shipping cost, its COD and its delay.
+        $shippedWaybills = "
+                    SELECT n.day_key, n.page_key, n.wb,
                         MIN(n.page_label)            AS page_label,
                         MAX(ja.is_delivered)         AS is_delivered,
                         MAX(ja.is_returned)          AS is_returned,
@@ -601,27 +752,107 @@ class SummaryOverallController extends Controller
                     FROM _mo_norm n
                     JOIN _jnt_agg ja ON ja.wb = n.wb
                     WHERE n.wb IS NOT NULL AND n.wb != ''
-                    GROUP BY $keyCols, n.wb
-                ) w
-                GROUP BY $outerKey
-            ");
-        };
+                    GROUP BY n.day_key, n.page_key, n.wb";
+        $shippedDayCols = "w.day_key, w.page_key,
+                    MIN(w.page_label)            AS page_label,
+                    COUNT(*)                     AS shipped_total,
+                    SUM(w.is_delivered)          AS delivered_total,
+                    SUM(w.is_returned)           AS returned_total,
+                    SUM(w.is_for_return)         AS for_return_total,
+                    SUM(w.is_in_transit)         AS in_transit_total,
+                    SUM(w.ship_sum)              AS total_actual_shipping,
+                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,
+                    SUM(w.cod_mo)                AS all_cod,
+                    AVG(w.delay_days)            AS avg_delay_days";
 
         $shippedMap = $deliveredMap = $returnedMap = $forReturnMap = $inTransitMap = [];
         $actualShippingMap = $grossMap = $allCodMap = $avgDelayMap = [];
         $shippedLabelMap = [];
-        foreach ($shippedAgg($selKey) as $r) {
-            $k = $keyOf($r);
-            $shippedMap[$k]        = (int)($r->shipped_total   ?? 0);
-            $deliveredMap[$k]      = (int)($r->delivered_total ?? 0);
-            $returnedMap[$k]       = (int)($r->returned_total  ?? 0);
-            $forReturnMap[$k]      = (int)($r->for_return_total?? 0);
-            $inTransitMap[$k]      = (int)($r->in_transit_total?? 0);
-            $actualShippingMap[$k] = (float)($r->total_actual_shipping ?? 0);
-            $grossMap[$k]          = (float)($r->gross_sales ?? 0);
-            $allCodMap[$k]         = (float)($r->all_cod ?? 0);
-            $avgDelayMap[$k]       = (float)($r->avg_delay_days ?? 0);
-            if (!empty($r->page_label)) $shippedLabelMap[$k] = (string)$r->page_label;
+        $perDatePageShipMap = []; // PER-DATE PER-PAGE shipped/status counts (para sa Estimated RTS ng All Pages view)
+        if (!$AGGREGATE_RANGE) {
+            foreach (DB::select("SELECT $shippedDayCols FROM ($shippedWaybills) w GROUP BY w.day_key, w.page_key") as $r) {
+                $k = $keyOf($r);
+                $shippedMap[$k]        = (int)($r->shipped_total   ?? 0);
+                $deliveredMap[$k]      = (int)($r->delivered_total ?? 0);
+                $returnedMap[$k]       = (int)($r->returned_total  ?? 0);
+                $forReturnMap[$k]      = (int)($r->for_return_total?? 0);
+                $inTransitMap[$k]      = (int)($r->in_transit_total?? 0);
+                $actualShippingMap[$k] = (float)($r->total_actual_shipping ?? 0);
+                $grossMap[$k]          = (float)($r->gross_sales ?? 0);
+                $allCodMap[$k]         = (float)($r->all_cod ?? 0);
+                $avgDelayMap[$k]       = (float)($r->avg_delay_days ?? 0);
+                if (!empty($r->page_label)) $shippedLabelMap[$k] = (string)$r->page_label;
+            }
+        } else {
+            // Spec 455: All Pages runs the shipped aggregate once, per day and page (the Estimated RTS needs the days), and
+            // the page numbers are rolled up from it here. Before, a second query grouped the same join per page. A
+            // waybill can sit on more than one day of a page (an order encoded twice); per page it is one shipped order
+            // with its highest COD and smallest delay, as that query counted it. So each (page, waybill) is counted once, on
+            // its first day (first_of_page), with its values over the whole range (page_cod, page_delay, window
+            // functions over the (page, waybill) rows): counts and money add up exactly over the days, and the delay is
+            // the average over the same waybills (sum and count, then divided). Shipping cost adds up over the days as
+            // the one SUM did.
+            $rolled = DB::select("
+                SELECT $shippedDayCols,
+                    SUM(w.first_of_page)                                                AS p_shipped,
+                    SUM(CASE WHEN w.first_of_page = 1 THEN w.is_delivered ELSE 0 END)   AS p_delivered,
+                    SUM(CASE WHEN w.first_of_page = 1 THEN w.is_returned ELSE 0 END)    AS p_returned,
+                    SUM(CASE WHEN w.first_of_page = 1 THEN w.is_for_return ELSE 0 END)  AS p_for_return,
+                    SUM(CASE WHEN w.first_of_page = 1 THEN w.is_in_transit ELSE 0 END)  AS p_in_transit,
+                    SUM(CASE WHEN w.first_of_page = 1 AND w.is_delivered = 1 THEN w.page_cod ELSE 0 END) AS p_gross,
+                    SUM(CASE WHEN w.first_of_page = 1 THEN w.page_cod END)              AS p_all_cod,
+                    SUM(CASE WHEN w.first_of_page = 1 THEN w.page_delay END)            AS p_delay_sum,
+                    COUNT(CASE WHEN w.first_of_page = 1 THEN w.page_delay END)          AS p_delay_n
+                FROM (
+                    SELECT d.*,
+                        CASE WHEN ROW_NUMBER() OVER (PARTITION BY d.page_key, d.wb ORDER BY d.day_key) = 1 THEN 1 ELSE 0 END AS first_of_page,
+                        MAX(d.cod_mo) OVER (PARTITION BY d.page_key, d.wb)     AS page_cod,
+                        MIN(d.delay_days) OVER (PARTITION BY d.page_key, d.wb) AS page_delay
+                    FROM ($shippedWaybills) d
+                ) w
+                GROUP BY w.day_key, w.page_key
+            ");
+            $pages = [];
+            foreach ($rolled as $r) {
+                $pk = (string)$r->page_key;
+                $perDatePageShipMap[$pk][] = [
+                    'shipped'    => (int)($r->shipped_total ?? 0),
+                    'delivered'  => (int)($r->delivered_total ?? 0),
+                    'returned'   => (int)($r->returned_total ?? 0),
+                    'for_return' => (int)($r->for_return_total ?? 0),
+                    'in_transit' => (int)($r->in_transit_total ?? 0),
+                ];
+                $g = $pages[$pk] ?? ['shipped' => 0, 'delivered' => 0, 'returned' => 0, 'for_return' => 0, 'in_transit' => 0,
+                    'ship' => [], 'gross' => [], 'all_cod' => [], 'delay_sum' => 0, 'delay_n' => 0, 'label' => null];
+                $g['shipped']    += (int)($r->p_shipped ?? 0);
+                $g['delivered']  += (int)($r->p_delivered ?? 0);
+                $g['returned']   += (int)($r->p_returned ?? 0);
+                $g['for_return'] += (int)($r->p_for_return ?? 0);
+                $g['in_transit'] += (int)($r->p_in_transit ?? 0);
+                $g['ship'][]     = $r->total_actual_shipping;
+                $g['gross'][]    = $r->p_gross;
+                $g['all_cod'][]  = $r->p_all_cod;
+                $g['delay_sum']  += (int)($r->p_delay_sum ?? 0);
+                $g['delay_n']    += (int)($r->p_delay_n ?? 0);
+                // The page's label: the smallest of its days' (MIN over the page, as the one query took it).
+                $lbl = $r->page_label;
+                if ($lbl !== null && ($g['label'] === null || strcmp((string)$lbl, $g['label']) < 0)) $g['label'] = (string)$lbl;
+                $pages[$pk] = $g;
+            }
+            foreach ($pages as $k => $g) {
+                $shippedMap[$k]        = $g['shipped'];
+                $deliveredMap[$k]      = $g['delivered'];
+                $returnedMap[$k]       = $g['returned'];
+                $forReturnMap[$k]      = $g['for_return'];
+                $inTransitMap[$k]      = $g['in_transit'];
+                $actualShippingMap[$k] = self::exactSum($g['ship']);
+                $grossMap[$k]          = self::exactSum($g['gross']);
+                $allCodMap[$k]         = self::exactSum($g['all_cod']);
+                // AVG of whole days: MySQL gives it as a DECIMAL with 4 places (div_precision_increment), sqlite as a float.
+                $avg = $g['delay_n'] > 0 ? $g['delay_sum'] / $g['delay_n'] : 0.0;
+                $avgDelayMap[$k]       = $driver === 'mysql' ? round($avg, 4) : (float)$avg;
+                if (!empty($g['label'])) $shippedLabelMap[$k] = $g['label'];
+            }
         }
 
         // 3) ITEMS: proceed items (qty, unit cost, COD range) + delivered items (COGS) — isang pass
@@ -681,21 +912,6 @@ class SummaryOverallController extends Controller
 
         // Page label: gaya ng dati, ang label ng shipped rows ang huling panalo
         foreach ($shippedLabelMap as $k => $lbl) $labelMap[$k] = $lbl;
-
-        // PER-DATE PER-PAGE shipped/status counts (para sa Estimated RTS ng All Pages view)
-        $perDatePageShipMap = [];
-        if ($AGGREGATE_RANGE) {
-            foreach ($shippedAgg('n.day_key, n.page_key') as $r) {
-                $pk = (string)$r->page_key;
-                $perDatePageShipMap[$pk][] = [
-                    'shipped'    => (int)($r->shipped_total ?? 0),
-                    'delivered'  => (int)($r->delivered_total ?? 0),
-                    'returned'   => (int)($r->returned_total ?? 0),
-                    'for_return' => (int)($r->for_return_total ?? 0),
-                    'in_transit' => (int)($r->in_transit_total ?? 0),
-                ];
-            }
-        }
 
         // Mode ng proceed COD (para sa Target CPP, single page lang)
         $codModeRow = null;
@@ -1277,12 +1493,15 @@ class SummaryOverallController extends Controller
             }
         }
 
-        return response()->json([
-            'ads_daily'       => $rows,
-            'actual_rts_pct'  => $actualRtsPct,
-            'top_summary'     => $topSummary,
-            'target_cpp'      => $targetCPP,
-            'breakeven_cpp'   => $breakevenCPP,
-        ]);
+        return [
+            'payload' => [
+                'ads_daily'       => $rows,
+                'actual_rts_pct'  => $actualRtsPct,
+                'top_summary'     => $topSummary,
+                'target_cpp'      => $targetCPP,
+                'breakeven_cpp'   => $breakevenCPP,
+            ],
+            'at' => now('Asia/Manila')->toIso8601String(),
+        ];
     }
 }
