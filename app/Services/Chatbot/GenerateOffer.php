@@ -348,14 +348,19 @@ final class GenerateOffer
         return $out;
     }
 
-    /** The whole percent off of a regular price (at least 1), or '' when it is not above the offer's price. */
+    /**
+     * Amendment 456-5: the percent off of a regular price, the real one rounded to the nearest 10 (an exact 5 rounds
+     * up: 39 and 41 → 40, 25 → 30), or '' when the regular price is not above the offer's or the rounded value is under 10.
+     * The real percent is rounded as it is, not first to a whole number (24.6 → 20).
+     */
     public static function discount(string $regular, string $price): string
     {
         $r = self::money($regular);
         $p = self::money($price);
         if ($r === null || $p === null || $p <= 0 || $r <= $p) return '';
+        $off = (int) round(round((1 - $p / $r) * 100, 6) / 10, 0, PHP_ROUND_HALF_UP) * 10;
 
-        return (string) max(1, (int) round((1 - $p / $r) * 100));
+        return $off >= 10 ? (string) $off : '';
     }
 
     /**

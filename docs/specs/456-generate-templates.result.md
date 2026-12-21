@@ -16,7 +16,8 @@ Branch `feat/456-generate-templates` (base `origin/main` 8b3bfab6). Nothing has 
 | 6a3442a0 | docs(specs): 456 result |
 | 37b529f4 | 456-4 parts 1–4: the team's own values kept, own business rules for public companies, the customer's name and details in the Loop 3 Form, one "Shipping Fee:" label |
 | 9448182a | 456-4 part 5: texts read naturally (real discount, whole-phrase cuts, "2 PCS", the split sentence) and the sample file |
-| (last) | this result, updated for 456-4 |
+| 760e7ab6 | this result, updated for 456-4 |
+| (last) | 456-5: the % OFF rounded to the nearest 10, its test, and this result |
 
 ## Amendments (verbatim, part of the spec)
 
@@ -74,11 +75,22 @@ Then rerun the Generate tests and the affected units, and the full suite once at
 3. **Loop 3 Form: the one exception to "same as the staff tool".** Both layouts greet by name and list the details before the price lines: "Salamat po, {{first_name}}!" / "Salamat po sa inyong order, {{first_name}}! 🎉", then "Order Details 📦" / "📦 𝐎𝐑𝐃𝐄𝐑 𝐃𝐄𝐓𝐀𝐈𝐋𝐒" followed by `{{CXD}}` and a blank line, then "Promo Price:". These two are the flow's own placeholders, filled when the message is sent, and they are the only `{{…}}` left in any generated text.
 4. **One "Shipping Fee:" label.** Loop 2 had "Shipping Fee: {{Shipping_Fee}}" and the tool's value "Shipping Fee: ₱80". `GenerateOffer::prompt()` renders every Loop prompt and replaces "Shipping Fee: {{Shipping_Fee}}" with the label once (a leading "Shipping Fee:" in the value is dropped), so the output is "Shipping Fee: ₱80". The house value is unchanged, so other places that use it keep reading well.
 5. **Samples and what was fixed after reading them.** `docs/specs/456-generate-samples.md` is the output of `PageGenerate456SamplesTest`, from the hand-written slots in `tests/Fixtures/456/sample_slots.json`. The test fails when the file is out of date (`WRITE_456_SAMPLES=1` writes it again). Fixes made after reading the texts:
-   - **The Main Flow's discount.** The tool always printed "🔥 70% OFF TODAY ONLY 🔥", also with no regular price. It now shows the real percent (`GenerateOffer::discount`, regular price against the offer, rounded) and the crossed-out price, both only when the regular price is above the offer; otherwise neither line. Same words as the tool when the discount is 70%.
+   - **The Main Flow's discount.** The tool always printed "🔥 70% OFF TODAY ONLY 🔥", also with no regular price. It now shows the real percent (rounded to the nearest 10 since 456-5) (`GenerateOffer::discount`, regular price against the offer, rounded) and the crossed-out price, both only when the regular price is above the offer; otherwise neither line. Same words as the tool when the discount is 70%.
    - **Cut slot lines.** A line slot over its word limit was cut by the template in the middle of a phrase ("… KAHIT NASA LOOB NG"). The slot is now cut at the same word count when it is cleaned, and words that cannot end a line ("ng", "sa", "na", "at", "and", "the", …) and a trailing comma are dropped (`GenerateSlots::words`).
    - Main Flow 2: "minimum 2 PCS" (the tool had "2PCS"). Loop 3 Form (paid): "…being processed. Hintayin lang…" (the tool ran the two sentences together).
    - The fixture's follow-ups now match each one's role and fixed heading (the first draft was one step off).
    - Checked by the test on every text of the three cases: no `{{` except the two above, no doubled line or label, no empty bullet, no double space, no line ending in ":" outside the Fill-Up Form, every amount is one of the case's amounts, free shipping never says "Plus Express Delivery" or a fee, the COD price starts with the total, and the Main Flow shows the fee only when it is upfront.
+
+Amendment 456-5 (owner, 2026-12-21: real percent, but "kahit almost tugma, ex 41 or 39% → 40%"). Record it in the result. Same branch, test-first, no push.
+
+| Change | Why |
+|---|---|
+| The "% OFF" line, for every company: compute the real discount from Price Before and the current price, then round to the NEAREST 10 (39→40, 41→40, 67→70, 72→70, 24→20, 26→30; exact x5 rounds up, e.g. 25→30). Shown only when Price Before is set and higher than the price and the rounded value is at least 10; otherwise no % line and no crossed-out price (as now). | Clean numbers that still match the real discount |
+| Tests for the examples above, plus the no-discount case. Refresh the samples file (WRITE_456_SAMPLES=1) and its test. | Proof |
+
+Then rerun the Generate tests and the samples test (not the full suite unless something outside Generate changes). Reply with the commit and totals.
+
+**How it was built (456-5).** `GenerateOffer::discount` rounds the real percent, `(1 − price / Price Before) × 100`, to the nearest 10, with an exact 5 rounding up. It rounds the real value as it is, not a whole number first, so 24.6% gives 20 and 25.0% gives 30. Under 10 after rounding (below 5% off), there is no % line and no crossed-out price. The test `test_S_456_5_the_discount_is_rounded_to_the_nearest_ten` covers every example above, plus 35→40, 85→90, 5→10, 4%→none, the same price, Price Before under the price, and no Price Before, and checks the Main Flow lines for 39% and 4%. The samples file did not change: its cases are 40.08% and 50.08%, so they show 40 and 50.
 
 ## Where the templates live and how to edit them
 
@@ -304,7 +316,7 @@ New tests:
 
 - **The bot copy must go out with this release.** The bot's Generate form has no price mode, so a Generate from incepxionbot would get the 422 above.
 - **Existing Likha/Incepxion pages keep the tool's business rules** (Mae, the raffle, no refunds…) as defaults. Any other company that uses Generate today must fill its own rules before its next Generate (the 422 names each field).
-- **The discount is now computed.** A Likha page whose regular price is only a little above the offer shows the real percent (e.g. "18% OFF"), not the tool's fixed "70% OFF"; with no regular price there is no "% OFF" line.
+- **The discount is now computed** (456-5: rounded to the nearest 10). A Likha page whose regular price is only a little above the offer shows the rounded real percent (e.g. "20% OFF"), not the tool's fixed "70% OFF". With no regular price, or under 5% off, there is no "% OFF" line.
 - In the follow-ups, the fee is stated only where the layout has a price or shipping line.
 - When a slot is missing from the AI's answer, or breaks the forbidden list, that slot uses the house fallback. When the slots call fails, the slotted fields show an error and are not offered.
 

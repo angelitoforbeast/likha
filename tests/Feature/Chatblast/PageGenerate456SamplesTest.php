@@ -148,6 +148,29 @@ class PageGenerate456SamplesTest extends ChatblastTestCase
         $this->assertSame('70', GenerateOffer::discount('₱1,999', '₱598'));
     }
 
+    /** Amendment 456-5: the real percent rounded to the nearest 10 (an exact 5 rounds up), shown only from 10. */
+    public function test_S_456_5_the_discount_is_rounded_to_the_nearest_ten(): void
+    {
+        // Price Before ₱1,000: the price gives the real percent exactly.
+        foreach (['₱610' => '40', '₱590' => '40', '₱330' => '70', '₱280' => '70', '₱760' => '20', '₱740' => '30', '₱750' => '30',
+            '₱650' => '40', '₱150' => '90', '₱950' => '10'] as $price => $off) {
+            $this->assertSame($off, GenerateOffer::discount('₱1,000', $price), "₱1,000 → $price");
+        }
+        // Not at least 10 once rounded, or no discount at all: no % line.
+        $this->assertSame('', GenerateOffer::discount('₱1,000', '₱960'), '4% rounds to 0');
+        $this->assertSame('', GenerateOffer::discount('₱1,000', '₱1,000'), 'same price');
+        $this->assertSame('', GenerateOffer::discount('₱900', '₱1,000'), 'Price Before under the price');
+        $this->assertSame('', GenerateOffer::discount('', '₱1,000'), 'no Price Before');
+        // In the Main Flow: "40% OFF" and the crossed-out price for 39%, neither line for 4%.
+        $e = \App\Services\Chatbot\GenerateTemplates::entries();
+        $v = ['paid' => true, 'promo_subtotal' => '₱610', 'qty_label' => '1 PC', 'final_pay' => '₱690', 'regular_price' => '₱1,000'];
+        $out = \App\Services\Chatbot\GenerateTemplate::render($e['main_flow'], $v + ['discount' => GenerateOffer::discount('₱1,000', '₱610')], \App\Services\Chatbot\GenerateTemplates::partials());
+        $this->assertStringContainsString('🔥 40% OFF TODAY ONLY 🔥', $out);
+        $this->assertStringContainsString("P\u{0336}r\u{0336}i\u{0336}c\u{0336}e\u{0336}", $out);
+        $out = \App\Services\Chatbot\GenerateTemplate::render($e['main_flow'], ['promo_subtotal' => '₱960', 'regular_price' => '₱1,000'] + $v + ['discount' => GenerateOffer::discount('₱1,000', '₱960')], \App\Services\Chatbot\GenerateTemplates::partials());
+        $this->assertDoesNotMatchRegularExpression('/% OFF|P\x{0336}r/u', $out);
+    }
+
     public function test_S_456_4_5_the_sample_file_is_the_current_output(): void
     {
         $md = "# 456 Generate samples\n\n"
