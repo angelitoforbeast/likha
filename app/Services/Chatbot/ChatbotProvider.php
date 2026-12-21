@@ -17,10 +17,19 @@ class ChatbotProvider
     public const GATEWAY = 'gateway';
     public const FORBEAST = 'forbeast'; // ang via ng chat na galing sa gateway na forbeast
     public const ALL = [self::BOTCAKE, self::GATEWAY];
+    /**
+     * Spec 454: the site talks to Meta itself through the server's Meta app (no bot in between), for a page whose
+     * chatbot.provider is meta, only while the server's Meta app is set up (MetaApp). It is also the via of those sends
+     * and chats. Without the app, a meta page is a Botcake page as any other value (no failover, nothing new).
+     */
+    public const META = 'meta';
 
     public static function name(string $pageName): string
     {
-        return app(PageSettings::class)->get($pageName, 'chatbot', 'provider') === self::GATEWAY ? self::GATEWAY : self::BOTCAKE;
+        $p = app(PageSettings::class)->get($pageName, 'chatbot', 'provider');
+        if ($p === self::META) return \App\Services\Meta\MetaApp::on() ? self::META : self::BOTCAKE;
+
+        return $p === self::GATEWAY ? self::GATEWAY : self::BOTCAKE;
     }
 
     /**
@@ -29,8 +38,13 @@ class ChatbotProvider
      */
     public static function via(string $pageName, ?BotcakeChat $chat): string
     {
-        if ($chat === null) return self::name($pageName) === self::GATEWAY ? Gateways::active($pageName) : self::BOTCAKE;
+        if ($chat === null) return match (self::name($pageName)) { self::GATEWAY => Gateways::active($pageName), self::META => self::META, default => self::BOTCAKE };
         if (($chat->payload['source'] ?? null) !== 'gateway') return self::BOTCAKE;
+        // Spec 454: a chat that came straight from Meta (payload.gateway meta) is answered by the page's way now: Meta while
+        // the page is a meta page, else the page's gateway or Botcake (a page moved off meta answers through its new way).
+        if (($chat->payload['gateway'] ?? null) === self::META) {
+            return match ($pageName !== '' ? self::name($pageName) : self::META) { self::GATEWAY => Gateways::active($pageName), self::META => self::META, default => self::BOTCAKE };
+        }
 
         return $pageName !== '' ? Gateways::active($pageName) : (Gateways::valid($chat->payload['gateway'] ?? null) ? $chat->payload['gateway'] : self::FORBEAST);
     }
@@ -38,6 +52,8 @@ class ChatbotProvider
     /** Ang via ng isang padala ayon sa daan na ginamit: ang gateway (forbeast, incepxionbot) o botcake. */
     public static function viaOf(MessagingProvider $provider): string
     {
+        if ($provider instanceof \App\Services\Meta\MetaProvider) return self::META;
+
         return $provider instanceof GatewayProvider ? ($provider->gateway() ?? self::FORBEAST) : self::BOTCAKE;
     }
 
@@ -56,6 +72,8 @@ class ChatbotProvider
     /** Ang pangalan sa screen ng via: Botcake, Forbeast o Incepxionbot. */
     public static function viaLabel(string $via): string
     {
+        if ($via === self::META) return 'Meta';
+
         return Gateways::valid($via) ? Gateways::label($via) : 'Botcake';
     }
 
@@ -88,7 +106,12 @@ class ChatbotProvider
     /** $once: isang subok lang sa Botcake (web request, hal. ang Inbox). Ang gateway ay pinipili sa bawat padala (ang aktibo). */
     public static function for(string $pageName, bool $once = false): MessagingProvider
     {
-        return self::name($pageName) === self::GATEWAY ? new GatewayProvider() : new BotcakeProvider(app(PageSettings::class), $once);
+        return match (self::name($pageName)) {
+            self::GATEWAY => new GatewayProvider(),
+            // Spec 454: the server's Meta app, straight to Meta ($once: no waits between tries, for a web request).
+            self::META => app(\App\Services\Meta\MetaProvider::class)->once($once),
+            default => new BotcakeProvider(app(PageSettings::class), $once),
+        };
     }
 
     /** Mapipili ba ang gateway (may naka-set up na gateway: GATEWAY_URL o INCEPXIONBOT_URL)? */

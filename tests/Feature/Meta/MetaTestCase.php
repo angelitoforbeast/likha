@@ -28,6 +28,8 @@ abstract class MetaTestCase extends ChatblastTestCase
         $this->migrateReplies();
         Artisan::call('migrate', ['--path' => ['database/migrations/2026_11_12_100000_add_source_to_page_settings.php']]);
         config(['services.chatbot.replies_enabled' => true]);
+        // No real call to Meta: a test fakes what it needs; anything else fails as a network error would.
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
     }
 
     protected function metaApp(bool $on = true): void
@@ -68,6 +70,24 @@ abstract class MetaTestCase extends ChatblastTestCase
     {
         return ['sender' => ['id' => $psid], 'recipient' => ['id' => $pageId], 'timestamp' => 1761037200123,
             'message' => array_filter(['mid' => $mid, 'text' => $text], fn ($v) => $v !== null) + $more];
+    }
+
+    /** A flow that answers every message with "You said: …", linked to the page. */
+    protected function greeting(string $page = 'Page Uno', array $items = [['type' => 'text', 'value' => 'You said: {{last_input}}']]): \App\Models\ChatbotFlow
+    {
+        $flow = \App\Models\ChatbotFlow::create(['name' => 'Main ' . $page, 'graph' => \App\Services\Chatbot\FlowGraph::clean(['nodes' => [
+            ['id' => 'n1', 'type' => 'start'],
+            ['id' => 'n2', 'type' => 'send', 'config' => ['items' => $items]],
+        ], 'edges' => [['from' => 'n1', 'port' => 'next', 'to' => 'n2']]])]);
+        app(\App\Services\Chatbot\ChatbotPage::class)->link($page, $flow);
+
+        return $flow;
+    }
+
+    /** Runs one signed delivery through the job, as the queue would (MetaInbound in the job). */
+    protected function inbound(array $payload): void
+    {
+        (new \App\Jobs\ProcessMetaWebhook($payload))->handle(app(\App\Services\Meta\MetaInbound::class));
     }
 
     protected function metaCounted(string $what): int

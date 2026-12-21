@@ -188,13 +188,13 @@ TXT;
         $out = [];
         $x = fn (string $reason) => ['kind' => 'setup', 'field' => 'Bot', 'level' => 'x', 'reason' => $reason];
         if (trim((string) $this->settings->get($page, ChatbotFields::PROVIDER, 'flow_id')) === '') $out[] = $x('No flow: pick a flow in FLOW');
-        if (ChatbotProvider::name($page) !== ChatbotProvider::GATEWAY && trim((string) $this->settings->get($page, 'botcake', 'chat.key')) === '') {
+        if (ChatbotProvider::name($page) === ChatbotProvider::BOTCAKE && trim((string) $this->settings->get($page, 'botcake', 'chat.key')) === '') {
             $out[] = $x('No chat block (chat.key): turn the chat block on with the bot toggle');
-        } elseif (ChatbotProvider::name($page) !== ChatbotProvider::GATEWAY && app(ChatbotConnections::class)->blockBad($page)) {
+        } elseif (ChatbotProvider::name($page) === ChatbotProvider::BOTCAKE && app(ChatbotConnections::class)->blockBad($page)) {
             $out[] = $x('Botcake: no chat block'); // ayon sa huling Test: wala, luma ang key o hindi published sa Default Reply
         }
         // Ang naka-on na Botcake keyword (ang huling nabasa): ang mensaheng tumama dito ay hindi umaabot sa block namin.
-        if (ChatbotProvider::name($page) !== ChatbotProvider::GATEWAY && ($on = app(ChatbotConnections::class)->keywordsOn($page)) !== null) {
+        if (ChatbotProvider::name($page) === ChatbotProvider::BOTCAKE && ($on = app(ChatbotConnections::class)->keywordsOn($page)) !== null) {
             $out[] = $x('Botcake: may naka-on na keyword (' . $on['names'] . ') — i-off sa Botcake');
         }
         // Ang koneksyon na hindi kumpleto (wala sa Connected): ang pumalyang huling token test lang, hindi ang hindi pa nasubok.

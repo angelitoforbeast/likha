@@ -32,7 +32,9 @@ class PageSettings
         'chatbot.ai_provider', 'chatbot.ai_fallback', 'chatbot.ai_local_model', 'chatbot.ai_local_timeout', 'chatbot.ai_local_concurrency',
         'chatbot.ai_breaker_failures', 'chatbot.ai_breaker_seconds', 'chatbot.ai_local_reasoning_effort', 'facebook.name', 'facebook.name_checked',
         'chatbot.ai_anthropic_model', 'chatbot.ai_deepseek_model', 'chatbot.restricted_until', 'chatbot.restricted_by', 'forbeast.apps', 'incepxionbot.apps',
-        'forbeast.comments', 'incepxionbot.comments', 'chatbot.auto_switch_alert', 'site.company'];
+        'forbeast.comments', 'incepxionbot.comments', 'chatbot.auto_switch_alert', 'site.company',
+        // Spec 454: the page's connection to the server's Meta app (MetaPages): only the connect flow and the senders write them.
+        'meta.page_id', 'meta.token', 'meta.token_status', 'meta.connected_by', 'meta.fb_user', 'meta.comments'];
 
     /**
      * Ang chatbot key na mukhang key (api_key, ai_key, …): hindi tinatanggap mula sa page, dahil ang mga key ng AI ay nasa
@@ -50,7 +52,9 @@ class PageSettings
     public const DETAIL_PATTERN = '/^botcake\.flow\.[a-z0-9_]+\.name$|^botcake\.template\.shipping\.text$|^botcake\.(flow\.shipping|field\.message)\.options$/';
 
     /** Mga key na laging secret. */
-    public const SECRET_KEYS = ['botcake.token', 'botcake.chat.key', 'forbeast.token', 'forbeast.webhook_secret', 'incepxionbot.token', 'incepxionbot.webhook_secret'];
+    public const SECRET_KEYS = ['botcake.token', 'botcake.chat.key', 'forbeast.token', 'forbeast.webhook_secret', 'incepxionbot.token', 'incepxionbot.webhook_secret',
+        // Spec 454: the page token of the server's Meta app.
+        'meta.token'];
 
     /**
      * Ang mga key na nagkakabit ng page (ID, token, secret, chat key, flow): ang pagbura ng isa ay tahimik na pumuputol sa
@@ -451,6 +455,8 @@ class PageSettings
 
             // Ang naka-cache ng /api/botcake/chat (page_id => page, mga hash ng chat.key): binubura ngayon at pagkatapos ng commit.
             if ($provider === 'botcake' && in_array($key, ['page_id', 'chat.key'], true)) $this->forgetChatPageMap();
+            // Spec 454: a meta page is found by its Meta page id too (BotcakeChat::pageMap).
+            if ($provider === 'meta' && $key === 'page_id') $this->forgetChatPageMap();
             // Ang listahan ng mock page (BotcakeMock): binubura kapag nagbago ang flag, ang page_id o ang bagal at error.
             if (($provider === 'botcake' && in_array($key, BotcakeMock::KEYS, true)) || ($provider === 'chatbot' && in_array($key, BotcakeMock::AI_KEYS, true))) {
                 BotcakeMock::forget();
@@ -483,6 +489,7 @@ class PageSettings
             + ($source !== null && \Illuminate\Support\Facades\Schema::hasColumn('page_settings', 'replaced_source') ? ['replaced_source' => $source] : []));
         if (ChatblastReady::watches($setting->provider, $setting->key)) ChatblastReady::forget($this->pageKey($setting->page_name));
         if ($setting->provider === 'botcake' && in_array($setting->key, ['page_id', 'chat.key'], true)) $this->forgetChatPageMap();
+        if ($setting->provider === 'meta' && $setting->key === 'page_id') $this->forgetChatPageMap();
         if ($setting->provider === 'botcake' && in_array($setting->key, BotcakeMock::KEYS, true)) BotcakeMock::forget();
         Log::info('PageSettings: deactivated', [
             'page' => $setting->page_name, 'key' => $setting->fullKey(), 'setting_id' => $setting->id, 'by' => $userId,

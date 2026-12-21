@@ -204,7 +204,8 @@ class CommentReplies
 
     private function pageReason(string $pageName): ?string
     {
-        if (ChatbotProvider::name($pageName) !== ChatbotProvider::GATEWAY) return 'botcake_page';
+        // Spec 454: a meta page's comments are answered too (MetaComments, through GatewayComments::post).
+        if (!in_array(ChatbotProvider::name($pageName), [ChatbotProvider::GATEWAY, ChatbotProvider::META], true)) return 'botcake_page';
         if (app(\App\Services\BotcakeChatGuard::class)->botOff($pageName)) return 'bot_off';
 
         return null;
