@@ -206,6 +206,21 @@ class PageGenerate456ReviewTest extends ChatblastTestCase
         }
     }
 
+    // ---- 456-8. The saved price is the all-in COD ----
+
+    /** Amendment 456-8: a live page's price is item + shipping; typing ₱99 + ₱40 keeps its ₱139, and the review shows both. */
+    public function test_S_456_8_typing_the_item_price_and_fee_of_an_all_in_page_keeps_its_cod(): void
+    {
+        $s = app(\App\Services\PageSettings::class);
+        $s->set('Page Uno', 'chatbot', 'price', '₱139 - 1 pc');
+        $s->set('Page Uno', 'chatbot', 'quantity', '1');
+        $f = $this->generate(self::form(['current' => ['per_piece' => '99', 'min_qty' => '1', 'shipping_fee' => '40', 'offer' => '']]));
+        $this->assertSame('₱139 - 1 pc', $f['price']['was']);
+        $this->assertSame('₱139 - 1 PC PROMO', $f['price']['new']);
+        $this->assertSame(ShopDetails::price($f['price']['was']), ShopDetails::price($f['price']['new']), 'the COD is the same ₱139');
+        $this->assertSame('₱139', ShopDetails::price($f['price']['new']));
+    }
+
     // ---- 7. Template size in bytes ----
 
     public function test_S_456_7_7_a_template_is_measured_in_bytes(): void

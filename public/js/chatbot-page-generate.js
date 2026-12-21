@@ -21,17 +21,18 @@
     // Spec 456: the last Generate's form (saved with the page as gen_inputs) is where the next one starts.
     var saved = inputsFrom(val('gen_inputs'));
     var photos = String(val('product_photos') || '').split('\n').filter(function (l) { return l.trim(); });
-    var first = pricesFrom(val('price'))[0];
     var f = {
       product_name: val('product_name') || saved.product_name || titleCase(val('item_name_in_jnt_dashboard')),
       item_name: val('item_name_in_jnt_dashboard') || saved.item_name || '',
       product_photos: photos.length ? photos : (saved.product_photos || []),
       selling_points: val('selling_points') || saved.selling_points || '', who_buys: val('who_buys') || saved.who_buys || '', language: saved.language || 'Taglish',
       price_mode: saved.price_mode || 'current',
-      current: obj(saved.current, {per_piece: first ? first.price : '', min_qty: (String(val('quantity') || '').match(/\d+/) || ['1'])[0], shipping_fee: '', offer: ''}),
+      // Amendment 456-8: the page's saved price is the all-in COD (item + shipping), so it is never the item price (the
+      // fee would be added twice); without a saved form the price fields start empty, the saved price shown as a hint.
+      current: obj(saved.current, {per_piece: '', min_qty: (String(val('quantity') || '').match(/\d+/) || ['1'])[0], shipping_fee: '', offer: ''}),
       flexible: obj(saved.flexible, {item_price: '', shipping_fee: '', quantity: '', offer: ''}),
       pure: obj(saved.pure, {promo_price: '', quantity: '1', offer: val('promo') || '', bundle: '', per_piece: '', qty_rule: '', selling_line: ''}),
-      regular_price: saved.regular_price || '',
+      regular_price: saved.regular_price || '', page_price: codOf(val('price')),
       // Where the shipping fee first shows: the saved choice, else the company's default (the site decides when unknown).
       shipping_show: saved.shipping_show || (offer ? offer.default_show : ''),
       vars: obj(saved.vars, {}), ai_details: !!saved.ai_details, images: obj(saved.images, {}), steps: stepsFrom(val)
@@ -46,6 +47,19 @@
    */
   function arrivedShow(saved, offer) {
     return (offer.choices || []).indexOf(saved) !== -1 ? saved : offer.default_show;
+  }
+  /** Amendment 456-8: the COD of a price value as SHOP DETAILS reads it (its first amount, "₱139"), or ''. */
+  function codOf(v) {
+    var s = String(v || '').split(/\r?\n/)[0].trim().replace(/^(₱|PHP|P)/i, '').replace(/\s+/g, '');
+    var m = s.match(/^\d[\d,]*(?:\.\d+)?/);
+    return m ? '₱' + m[0] : '';
+  }
+  /** Amendment 456-8: the review's COD before and after (from the price row), or null when Generate wrote no price. */
+  function codChange(fields) {
+    var f = (fields || []).filter(function (x) { return x.key === 'price' && !x.error && x.new; })[0];
+    if (!f) return null;
+    var was = codOf(f.was), now = codOf(f.new);
+    return {was: was, new: now, changed: was !== now};
   }
   /** Spec 456: the saved form (gen_inputs JSON), or {} when there is none or it cannot be read. */
   function inputsFrom(text) {
@@ -204,6 +218,7 @@
       var fixed = choices.length < 2;
       return field('Price mode', sel('data-gf="price_mode"', m, modes, 'g-mode'), 'g-mode')
         + '<div class="grid grid-cols-2 gap-3">' + inputs.map(function (x) { return field(esc(x[1]), minput(m + '.' + x[0], o[x[0]] || '', 'g-' + m + '-' + x[0], x[2]), 'g-' + m + '-' + x[0]); }).join('') + '</div>'
+        + (form.page_price ? '<p data-gpageprice class="rounded-lg bg-blue-50 px-3 py-2 text-[13px] text-blue-800">' + 'Current price on this page: ' + esc(form.page_price) + ' (all-in, used as COD). Type the item price and the shipping fee: the COD becomes their total.' + '</p>' : '')
         + field('Regular price (shown crossed out, optional)', input('regular_price', form.regular_price, 'g-reg'), 'g-reg')
         + field('Shipping fee first shows in', sel('data-gf="shipping_show"', fixed ? 'main_flow' : form.shipping_show, choices, 'g-ship', fixed || m === 'pure')
           + '<p class="mt-1 text-xs text-gray-500">' + (m === 'pure' ? 'Pure Selling is free shipping.' : fixed ? 'This company shows the shipping fee in the Main Flow (set by the platform).' : 'Before this step no text states the fee amount; from it on every part does. The Loop 3 Form total always shows it.') + '</p>', 'g-ship');
@@ -272,12 +287,15 @@
       var failed = (result.fields || []).filter(function (f) { return f.error; });
       var list = filter === 'text' ? texts : filter === 'image' ? imgs : all;
       var seg = function (k, l, n) { return '<button type="button" data-gfilter="' + k + '" class="rounded-md px-2.5 py-1 ' + (filter === k ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100') + '">' + l + ' ' + n + '</button>'; };
-      var allOn = all.length && all.every(function (f) { return !off[f.key]; });
+      var allOn = all.length && all.every(function (f) { return !off[f.key]; }), cod = codChange(result.fields);
       var html = '<div class="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200">'
         + '<button type="button" data-gall class="flex items-center gap-2 text-sm font-medium">' + u.cbx(allOn, !allOn && picked().length > 0) + 'Select all</button>'
         + '<span class="text-sm text-gray-500">' + u.plural(all.length, 'field') + ' · ' + changed().length + ' changed</span>'
         + '<div class="flex rounded-lg border border-gray-200 p-0.5 text-xs font-medium">' + seg('all', 'All', all.length) + seg('text', 'Text', texts.length) + seg('image', 'Images', imgs.length) + '</div>'
         + '<div class="ml-auto hidden xl:flex items-center gap-3 text-xs text-gray-500"><span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-red-100 ring-1 ring-red-200"></span>Removed</span><span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-green-100 ring-1 ring-green-200"></span>Added</span></div></div>'
+        // Amendment 456-8: the order's COD before and after, above the rows, so a change is seen before Save.
+        + (cod ? '<div data-gcod class="px-4 sm:px-5 py-2.5 border-b text-[13px] font-medium ' + (cod.changed ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-emerald-50 border-emerald-100 text-emerald-800') + '" role="status">'
+          + (cod.changed ? 'The COD changes from ' + esc(cod.was) + ' to ' + esc(cod.new) + '. Check the price before you Save.' : 'COD stays ' + esc(cod.new) + '.') + '</div>' : '')
         + '<div class="hidden md:grid grid-cols-[20px_150px_1fr_1fr_32px] gap-4 px-5 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-400 border-b border-gray-200"><span></span><span>Field</span><span>Was</span><span>New</span><span></span></div>'
         + '<div class="flex-1 lg:overflow-y-auto">';
       var groupNames = (ctx.st.data && ctx.st.data.groups) || {};
@@ -500,6 +518,6 @@
     next(0);
   }
 
-  window.CbGenerate = {open: open, bulk: bulk, bulkSkip: bulkSkip, formFrom: formFrom, arrivedShow: arrivedShow, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor, handAsk: handAsk,
+  window.CbGenerate = {open: open, bulk: bulk, bulkSkip: bulkSkip, codOf: codOf, codChange: codChange, formFrom: formFrom, arrivedShow: arrivedShow, samePage: samePage, pricesFrom: pricesFrom, changeFor: changeFor, handAsk: handAsk,
     inputsFrom: inputsFrom, hasPrice: hasPrice, listed: listed};
 })();

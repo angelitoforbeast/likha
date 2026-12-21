@@ -56,7 +56,9 @@ class PageGenerate450ScriptTest extends TestCase
         // saved Generate form starts in Current Setup with the first amount as the price per piece.
         $form = $this->call('formFrom', ['$fn' => 'function (k) { return k === "price" ? "₱499 - 1 box / ₱899 - 2 boxes" : (k === "quantity" ? "2" : ""); }'], null);
         $this->assertSame('current', $form['price_mode']);
-        $this->assertSame(['per_piece' => '499', 'min_qty' => '2', 'shipping_fee' => '', 'offer' => ''], $form['current']);
+        // Amendment 456-8: the saved price is the all-in COD, so it is never the price per piece (was '499'); a hint.
+        $this->assertSame(['per_piece' => '', 'min_qty' => '2', 'shipping_fee' => '', 'offer' => ''], $form['current']);
+        $this->assertSame('₱499', $form['page_price']);
         $this->assertArrayNotHasKey('prices', $form);
     }
 
@@ -127,6 +129,32 @@ class PageGenerate450ScriptTest extends TestCase
         $this->assertSame('Fill in the product name and price first (open the page, then Generate).', $this->call('bulkSkip', $f, ['gen_inputs' => $saved]));
         $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-generate.js');
         $this->assertStringContainsString("var why = bulkSkip(form, v.data.values || {});\n        if (why) { r.state = 'skipped'; r.note = why; paint(); next(i + 1); return; }", $src);
+    }
+
+    /**
+     * Amendment 456-8: a page's saved price is the all-in COD (item + shipping). A page without a saved Generate form
+     * never prefills the item price from it, so the fee cannot be added twice; the form shows it as a hint. The review
+     * shows the COD before and after.
+     */
+    public function test_S_456_8_the_all_in_price_is_a_hint_never_the_item_price(): void
+    {
+        $val = ['$fn' => 'function (k) { return {price: "₱139 - 1 pc", quantity: "1", promo: "1 PC PROMO", product_name: "Mini Fan"}[k] || ""; }'];
+        $f = $this->call('formFrom', $val, null);
+        $this->assertSame(['', '1', ''], [$f['current']['per_piece'], $f['current']['min_qty'], $f['current']['shipping_fee']]);
+        $this->assertSame(['', ''], [$f['flexible']['item_price'], $f['pure']['promo_price']]);
+        $this->assertSame('₱139', $f['page_price']);
+        $this->assertFalse($this->call('hasPrice', $f), 'the price fields are required');
+        // With a saved form the saved amounts are used, as before.
+        $saved = ['$fn' => 'function (k) { return {price: "₱139 - 1 pc", gen_inputs: ' . json_encode(json_encode(['price_mode' => 'current', 'current' => ['per_piece' => '99', 'min_qty' => '1', 'shipping_fee' => '40', 'offer' => '']])) . '}[k] || ""; }'];
+        $this->assertSame('99', $this->call('formFrom', $saved, null)['current']['per_piece']);
+        // The COD of the review, before and after.
+        $this->assertSame(['was' => '₱139', 'new' => '₱139', 'changed' => false], $this->call('codChange', [['key' => 'price', 'was' => '₱139 - 1 pc', 'new' => '₱139 - 1 PC PROMO']]));
+        $this->assertSame(['was' => '₱139', 'new' => '₱179', 'changed' => true], $this->call('codChange', [['key' => 'price', 'was' => '₱139 - 1 pc', 'new' => '₱179 - 1 PC PROMO']]));
+        $this->assertNull($this->call('codChange', [['key' => 'seq_1', 'was' => 'a', 'new' => 'b']]));
+        $src = (string) file_get_contents(dirname(__DIR__, 3) . '/public/js/chatbot-page-generate.js');
+        $this->assertStringContainsString("'Current price on this page: ' + esc(form.page_price) + ' (all-in, used as COD). Type the item price and the shipping fee: the COD becomes their total.'", $src);
+        $this->assertStringContainsString("'The COD changes from ' + esc(cod.was) + ' to ' + esc(cod.new) + '. Check the price before you Save.'", $src);
+        $this->assertStringContainsString("'COD stays ' + esc(cod.new) + '.'", $src);
     }
 
     /** Amendment 456-7 (1, 2): Pure Selling's promo price is an amount and its quantity its own field (default 1). */
