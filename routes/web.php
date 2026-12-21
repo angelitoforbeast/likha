@@ -164,9 +164,9 @@ Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Ht
         Route::post('/templates/reset', 'resetTemplate')->middleware('throttle:60,1')->name('templates.reset');
         Route::get('/history', 'history')->name('history');
     });
-// Spec 454 part E: the server's own Meta app values, for the platform admins (403 for everyone else signed in), on the
+// Spec 454 part E: the server's own Meta app values, for the platform admins (404 for everyone else, as its siblings), on the
 // platform's own host only (as the other platform screens).
-Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', 'allowed_ip'])->prefix('platform/meta-app')->name('platform.meta-app')
+Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/meta-app')->name('platform.meta-app')
     ->controller(\App\Http\Controllers\PlatformMetaAppController::class)->group(function () {
         Route::get('/', 'index');
         Route::post('/', 'save')->middleware('throttle:30,1')->name('.save');

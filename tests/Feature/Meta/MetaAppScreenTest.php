@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Spec 454 part E (S-01): /platform/meta-app, the server's Meta app values as app_settings rows, for the platform admins
- * only. The secrets are encrypted, never sent back (not in the page, a redirect, the session or a log), and a field with
+ * only (404 for everyone else, as the other platform screens: review fix 8). The secrets are encrypted, never sent back (not in the page, a redirect, the session or a log), and a field with
  * no row uses the server file (.env).
  */
 class MetaAppScreenTest extends MetaTestCase
@@ -38,8 +38,8 @@ class MetaAppScreenTest extends MetaTestCase
     {
         $this->get('/platform/meta-app')->assertRedirect();
         $ceo = $this->user('CEO', 'ceo-only@example.test');
-        $this->actingAs($ceo)->get('/platform/meta-app')->assertForbidden();
-        $this->actingAs($ceo)->post('/platform/meta-app', ['app_id' => '111222333'])->assertForbidden();
+        $this->actingAs($ceo)->get('/platform/meta-app')->assertNotFound(); // as the other platform screens
+        $this->actingAs($ceo)->post('/platform/meta-app', ['app_id' => '111222333'])->assertNotFound();
         $this->assertSame(0, DB::table('app_settings')->where('key', 'like', 'meta_app.%')->count());
         $this->actingAs($this->admin())->get('/platform/meta-app')->assertOk()->assertSee('App values')->assertSee('Meta app');
     }

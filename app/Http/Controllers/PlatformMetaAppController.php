@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Auth;
 
 /**
  * Spec 454 part E (S-01): /platform/meta-app, the server's own Meta app (App ID, App Secret, Verify token, Graph version,
- * Login configuration ID), for the platform admins only (403 for everyone else signed in). The values are saved as
+ * Login configuration ID), for the platform admins only (404 for everyone else, PlatformAdminOnly in the route, as the other
+ * platform screens; the check here stays as a second guard). The values are saved as
  * app_settings rows (MetaAppSettings; the secrets encrypted); a field with no row uses the server file (.env). The
  * secrets are never sent back: the screen shows only whether one is set and where it comes from. Also lists the
  * addresses to enter in the Meta app (webhook, callbacks, OAuth redirect per company, privacy and data-deletion pages).
