@@ -13,7 +13,10 @@ Branch `feat/456-generate-templates` (base `origin/main` 8b3bfab6). Nothing has 
 | 58ab8256 | the new "written by hand" rule and the new Generate form and dialog |
 | 87351b65 | Platform: the Generate templates editor and the shipping fee setting per company |
 | 78e0d820 | full-suite fixes: the company's steps come with the estimate; scan reasons; the 424 hand-rule assertions |
-| (last) | this result |
+| 6a3442a0 | docs(specs): 456 result |
+| 37b529f4 | 456-4 parts 1–4: the team's own values kept, own business rules for public companies, the customer's name and details in the Loop 3 Form, one "Shipping Fee:" label |
+| 9448182a | 456-4 part 5: texts read naturally (real discount, whole-phrase cuts, "2 PCS", the split sentence) and the sample file |
+| (last) | this result, updated for 456-4 |
 
 ## Amendments (verbatim, part of the spec)
 
@@ -48,6 +51,34 @@ Amendment 456-3 (owner, 2026-12-21: "settable kung saang loop magsasabi" — set
 - From the chosen step on, `DELIVERY_FEE_MESSAGE` becomes "Plus ₱X shipping fee po.".
 - The Loop 3 prompt and the Loop 3 Form always state the fee and the TOTAL.
 - The "standard" set and its review text are gone (456-1).
+
+Amendment 456-4 (owner, 2026-12-21: "basta ayusin mo na maganda yung pagkakagenerate" — he left these to the reviewer's judgment; record them in the result as reviewer decisions). Same worktree/branch, test-first, no push.
+
+| Change | Why |
+|---|---|
+| 1. Hand rule: on a page never generated (no generate marker), a value already saved that differs from the new one stays UNTICKED with "Written by hand: tick to replace", and Select all skips it — as amendment 421b-2. Keep the new rule only for values that were generated before and then edited. Update tests. | Don't overwrite the team's own text without asking |
+| 2. Business-rule defaults from the staff tool (FREE Lifetime Warranty, monthly raffle, "Strictly no refunds and returns.", assistant "Mae", any other policy/persona default): defaults only for companies whose shipping setting allows hidden shipping (Likha, Incepxion). For every other company these fields start empty and are required where the template needs them (clear English field error), so no invented warranty/raffle/policy reaches a public company's customers. | Public pages must not claim policies they didn't set |
+| 3. Loop 3 Form keeps the customer's name and details: add `{{first_name}}` and `{{CXD}}` back as variables at the natural place in the confirmation (e.g. greeting by name, then the details block before the price lines), for every company. List it as the one exception to "same as the staff tool" in the result. | The customer must see the details they confirm |
+| 4. Double label: Loop 2 "Shipping Fee: Shipping Fee: ₱80" → one label (fix the template/variable so the label appears once). | Clean output |
+| 5. Quality sample: add docs/specs/456-generate-samples.md with the full generated texts (Main Flow, Main Flow 2, Fill-Up Form, Loop 3 Form, Seq 1–20, and the price/shipping lines of Loop 1/2) for one realistic product ("Rechargeable Mini Fan", ₱299 -> e.g. 2 pcs) in three cases: Likha + Current Setup + fee first shown at Loop 3; Likha + Pure Selling; a new company + Flexible Offer (fee upfront). AI slots: write plausible Taglish slot texts by hand in a test fixture (no live AI call) that obey the limits and forbidden list. Check the texts read naturally: no doubled lines/labels, no empty bullets, no leftover {{placeholders}}, prices/totals consistent; fix the templates/engine where they don't. | Owner wants the output to look good |
+
+Then rerun the Generate tests and the affected units, and the full suite once at the end (compare with base 8b3bfab6 as before). Reply with commits, totals and the sample file path.
+
+**Reviewer decisions (456-4).**
+
+1. **Hand rule, per field.** See "The written by hand rule" below. A field Generate never wrote, whose saved value differs from the new one, is the team's own: it comes unticked with "Written by hand: tick to replace" (`hand` and `keep` set), and Select all skips it. A field Generate wrote and a person then edited is a hand value as in 456 (unticked, but Select all still ticks it). The rule is decided per field, not per page, so one Generate of one field no longer makes the page's other own fields replaceable.
+2. **Business rules for public companies.**
+   - The house defaults apply only to a company whose `generate.shipping_display` is `later` (Likha, Incepxion). For every other company these fields start empty, show "(needed)" and are required: `DELIVERY_TIMEFRAME`, `DELIVERY_COVERAGE`, `DELIVERY_AREA_RESPONSE`, `COURIER_NAME`, `WARRANTY_OFFER`, `WARRANTY_CLAIM`, `WARRANTY_RESPONSE`, `REFUND_RETURN_POLICY`, `OPEN_POLICY_NAME`, `OPEN_BEFORE_PAYMENT_RULE`, `OPEN_BEFORE_PAYMENT_POLICY`, `PREORDER_OPTION`, `LEGITIMACY_RESPONSE`, `LOYALTY_REWARD_RESPONSE`, `SPECIAL_OFFER_RESPONSE`, `STOCK_URGENCY`, `ASSISTANT_NAME` (`GenerateOffer::HOUSE_ONLY`). Each appears in at least one Loop prompt.
+   - An empty one is refused with 422 on `vars.<KEY>`: "Fill in <label>: this company has no default for it." The editor gets `default: ''` and `required: true` for them.
+   - Three house words were literal text in the tool's locked Loop prompts, not variables: "You are Mae," and "Ako po si Mae," (Loop 3), and "Confirm the discounted promo price and raffle entry." (Loop 1). They are now `{{ASSISTANT_NAME}}` and `{{RAFFLE_ENTRY_POINT}}`. `RAFFLE_ENTRY_POINT` is " and raffle entry" only when the loyalty answer mentions a raffle. For Likha and Incepxion both render the tool's exact words; the byte-for-byte test maps them back.
+3. **Loop 3 Form: the one exception to "same as the staff tool".** Both layouts greet by name and list the details before the price lines: "Salamat po, {{first_name}}!" / "Salamat po sa inyong order, {{first_name}}! 🎉", then "Order Details 📦" / "📦 𝐎𝐑𝐃𝐄𝐑 𝐃𝐄𝐓𝐀𝐈𝐋𝐒" followed by `{{CXD}}` and a blank line, then "Promo Price:". These two are the flow's own placeholders, filled when the message is sent, and they are the only `{{…}}` left in any generated text.
+4. **One "Shipping Fee:" label.** Loop 2 had "Shipping Fee: {{Shipping_Fee}}" and the tool's value "Shipping Fee: ₱80". `GenerateOffer::prompt()` renders every Loop prompt and replaces "Shipping Fee: {{Shipping_Fee}}" with the label once (a leading "Shipping Fee:" in the value is dropped), so the output is "Shipping Fee: ₱80". The house value is unchanged, so other places that use it keep reading well.
+5. **Samples and what was fixed after reading them.** `docs/specs/456-generate-samples.md` is the output of `PageGenerate456SamplesTest`, from the hand-written slots in `tests/Fixtures/456/sample_slots.json`. The test fails when the file is out of date (`WRITE_456_SAMPLES=1` writes it again). Fixes made after reading the texts:
+   - **The Main Flow's discount.** The tool always printed "🔥 70% OFF TODAY ONLY 🔥", also with no regular price. It now shows the real percent (`GenerateOffer::discount`, regular price against the offer, rounded) and the crossed-out price, both only when the regular price is above the offer; otherwise neither line. Same words as the tool when the discount is 70%.
+   - **Cut slot lines.** A line slot over its word limit was cut by the template in the middle of a phrase ("… KAHIT NASA LOOB NG"). The slot is now cut at the same word count when it is cleaned, and words that cannot end a line ("ng", "sa", "na", "at", "and", "the", …) and a trailing comma are dropped (`GenerateSlots::words`).
+   - Main Flow 2: "minimum 2 PCS" (the tool had "2PCS"). Loop 3 Form (paid): "…being processed. Hintayin lang…" (the tool ran the two sentences together).
+   - The fixture's follow-ups now match each one's role and fixed heading (the first draft was one step off).
+   - Checked by the test on every text of the three cases: no `{{` except the two above, no doubled line or label, no empty bullet, no double space, no line ending in ":" outside the Fill-Up Form, every amount is one of the case's amounts, free shipping never says "Plus Express Delivery" or a fee, the COD price starts with the total, and the Main Flow shows the fee only when it is upfront.
 
 ## Where the templates live and how to edit them
 
@@ -138,17 +169,20 @@ The house Loop 2 prompt already contains “Thank you po! Your order is all set�
 - `2026_12_21_456000_seed_generate_shipping_display.php` is data only and idempotent. It writes `company.likha.generate.shipping_display = later` and `company.incepxion.generate.shipping_display = later` only when each row is absent. Its `down()` deletes only rows whose value is still `later`.
 - No schema change and no new table.
 
-## The "written by hand" rule (new)
+## The "written by hand" rule (456, refined by 456-4)
 
-A field counts as written by hand only when its newest active row:
-- was saved after the page's last Generate row (the newest row with `source = 'generate'`), and
-- was saved by a person (`created_by` set), not by Generate.
+Decided per field (`PageSettingsScreen::handInfo`):
+- **A field Generate never wrote** (no row with `source = 'generate'` for that key): when its saved value is not empty and differs from the new one, it is the team's own. It comes unticked with "Written by hand: tick to replace" (`hand` and `keep`), Use asks before replacing it, and Select all skips it (as 421b-2).
+- **A field Generate wrote:** it is a hand value when its newest active row was saved after that field's last Generate row, by a person (`created_by` set), not by Generate. It comes unticked and Use asks, but Select all ticks it.
+- Anything else comes ticked. A value equal to the new one is "Same as now".
 
-A page that was never generated has no hand values, so every field comes ticked. The old rules (saved before 450, edited slightly, or saved more than 2 h after Generate) are gone. A hand value comes unticked and Use still asks before replacing it, but Select all now ticks every field, hand ones included.
+The old rules (saved before 450, edited slightly, or saved more than 2 h after Generate) are gone.
 
 ## Tests
 
-Full suite (`likha-prun.sh`, 12 workers): 465 units, **12,070 tests**, 10 units had failures. Every one was checked:
+**After 456-4 (final run, on 9448182a):** full suite (`likha-prun.sh`, 12 workers): 466 units, **12,078 tests**, 7 units with failures, all known: ChatbotDataSpeedTest S_207_9, CopyValuesScreenTest S_343_4, CopyValuesServerTest S_343_3, ExampleTest, ItemTableFitScriptTest, OwnerPrivate (MarketingSummaryPerfTest × 2, Read395PinTest × 2), which fail the same way on base 8b3bfab6; and NightRun/AstraReplayCommandTest, parallel only (alone: 19 tests OK). No failure is caused by 456. Before that, these were run green one by one: PageGenerate456Test (12), PageGenerate456OfferTest (10), PageGenerate456TemplateTest (5), PageGenerate456SamplesTest (4), PageGenerate421Test (9), PageGenerate450Test (13), PageGenerate450ScriptTest (5), PageType424Test (9), PageType424ScriptTest (2), PageSettings4214Test (6), PageSettings4214ScriptTest (4), PageSettings421Test (9), PageSettingsIdentity421Test (4), CompanyScanTest (6), PlatformGenerate456Test (3), DefaultFlow441Test (8), DefaultFlow441PlatformTest (6), ImportBotcakeDefaultFlow441Test (1), BookingSetup436Test (10).
+
+First run, before 456-4: full suite (`likha-prun.sh`, 12 workers): 465 units, **12,070 tests**, 10 units had failures. Every one was checked:
 - **Also fail on a clean copy of base 8b3bfab6, with the same assertion (not caused by 456):** 9 tests.
   - ChatbotDataSpeedTest S_207_9 (61 queries on base too)
   - CopyValuesServerTest S_343_3
@@ -170,7 +204,7 @@ New tests:
   - the three modes' math and errors
   - one test per fee step for Likha (Main Flow, Loop 1, Loop 2, Loop 3), plus a refusal for a fixed company
   - the migration (idempotent, rows written only when absent)
-- `PageGenerate456Test`: 8 tests.
+- `PageGenerate456Test`: 12 tests (4 for 456-4: the hand rule per field; a public company's own rules, the 422 and no house words in its prompts, Likha's defaults; the Loop 3 Form's name and details; one "Shipping Fee:" label).
   - slots with limits and the forbidden list
   - prompts with variables only
   - photo picks
@@ -179,6 +213,7 @@ New tests:
   - the refusal, and the legacy form's 422
   - template edit and reset
   - the steps and variables sent to the editor
+- `PageGenerate456SamplesTest` (456-4): 4 tests. The three sample cases through `PageGenerate::fill` with the fixture's slots and every check listed under decision 5; the sample file is the current output; whole-phrase slot cuts; the computed discount.
 - `PlatformGenerate456Test`: 3 tests. Template edit, refusal and reset on the platform screen; the shipping setting per company; 404 for company users and on likhaaitech.com.
 - `PageGenerate450ScriptTest`: 2 new tests. The form starts from the saved form and the company's steps, every field is listed, and Select all ticks every field.
 
@@ -201,7 +236,8 @@ New tests:
   - the asked index is 2 and the call counts are [0,0,15,2] (one slots call replaces the prompts call);
   - `comment_pm` is checked instead of `main_flow` (main_flow is a template now);
   - `seq_1` has a null error.
-- `test_421b_2_own_fields_with_a_value_come_unticked`: a Generate row is made first, then values are saved by a person. A value saved before any Generate comes ticked (the new hand rule).
+- `form()` adds the house business rules as the company's own (the test company is `upfront`, so they are required, 456-4).
+- `test_421b_2_own_fields_with_a_value_come_unticked` (456-4): `seq_1`, saved before any Generate, comes unticked with `keep`; `comment_pm`, which Generate wrote, comes ticked.
 
 **PageGenerate450Test**
 - The form is new (price mode, `vars.PRODUCT_DESCRIPTION`).
@@ -209,26 +245,29 @@ New tests:
 - S_450_1: Loop 1 starts with the house text "General Instructions for Creative, Variable, and Affectionate Chatbot Responses" and keeps its double-space line (was the role block).
 - S_450_2: prompt_2 equals the plain template plus the variables. The exit phrase appears once and hitsExit is true.
 - The untrusted-input test is rewritten: the values are cleaned and put on one line inside the locked text, and nothing is added around them.
-- S_450_3: the house Loop 3 has "Shipping Fee: ₱80\n𝐓𝐎𝐓𝐀𝐋: ₱579 (COD)". The Loop 3 Form has "✅ Order Confirmed!" with the totals and no `{{`.
+- `form()` adds the house business rules as the company's own (456-4).
+- S_450_2 compares with `GenerateOffer::prompt()` (456-4).
+- S_450_3: the house Loop 3 has "Shipping Fee: ₱80\n𝐓𝐎𝐓𝐀𝐋: ₱579 (COD)". The Loop 3 Form has "✅ Order Confirmed!" with the totals and no `{{` other than `{{first_name}}` and `{{CXD}}` (456-4).
 - S_450_4: cases per price mode, with a `(TOTAL|𝐓𝐎𝐓𝐀𝐋)` pattern.
 - S_450_5:
   - the length check is rewritten (template lengths, not the 900-character instruction);
   - a failed prompts call became a failed slots call.
-- S_450_8: rewritten for the new hand rule:
-  - seq_2 saved before any Generate is ticked;
-  - prompt_1 and seq_1 saved by a person after Generate are hand values;
-  - main_flow_2 saved with no user is not a hand value.
+- S_450_8: rewritten for the per-field hand rule (456-4):
+  - seq_2 and seq_1, typed before Generate ever wrote them, are unticked with `hand` and `keep`;
+  - prompt_1, generated and then edited by a person, is a hand value without `keep`;
+  - main_flow_2, generated and then saved with no user, is ticked and not a hand value;
+  - price and product_name saved by a person are unticked.
 - S_450_9: the language style is 'Natural Taglish, mostly Tagalog' (the tool's default).
 
 **PageGenerate450ScriptTest**
 - formFrom: a page without a saved form starts in Current Setup with the first amount as the price per piece (was the price-options list).
-- Select all: the old `changed().filter(… !f.hand)` code must be gone. Select all ticks every field.
+- Select all: the old `changed().filter(… !f.hand)` code must be gone. Select all is `shown().filter(function (f) { return !f.keep; })`: every field but the team's own (456-4; the test is now `…select_all_ticks_all_but_the_teams_own`).
 
 **PageType424Test**
 - The form uses a price mode.
 - The question's line is 'Price: ₱399 for 1 PC (COD, shipping included)'.
-- `test_424_1_a_company_column_named_like_a_generate_input_stays_its_column`: `business_name` with a value now comes **ticked** (was unticked), because the page was never generated.
-- `test_424_generate_on_an_appointments_page_…`: `branch_note` with a value now comes **ticked** (was unticked), for the same reason.
+- `test_424_1_a_company_column_named_like_a_generate_input_stays_its_column` and `test_424_generate_on_an_appointments_page_…`: back to the original assertion (`business_name` and `branch_note` with a value come **unticked**), by the 456-4 hand rule.
+- The Orders form adds the house business rules as the company's own (456-4).
 
 **CompanyScanTest (scan-allow.php)**
 - Two reasons added: `GenerateTemplates::rows` and `GenerateTemplates::save` read only the reserved `_all` page.
@@ -238,6 +277,11 @@ New tests:
 - `main_flow` contains PANALONG-PANALO (the house text).
 - comment_pm 'Bago {name}'.
 - The error check is on `after_order_img_1` (picture is a pick now).
+- The form adds the house business rules as the company's own (456-4).
+
+**PageGenerate456OfferTest / PageGenerate456TemplateTest (456-4)**
+- Offer: the form adds the house business rules; the Loop texts come from `GenerateOffer::prompt()`; the leftover-variable check allows `{{first_name}}` and `{{CXD}}`.
+- Template: `HOUSE_CHANGES` maps `{{ASSISTANT_NAME}}` and `{{RAFFLE_ENTRY_POINT}}` back to the tool's words for the byte-for-byte check; the loop key lists add the two keys; `withCustomer()` adds the Loop 3 Form's name and details to the tool's builder output; the builders show the computed discount (both lines only when there is one), "2 PCS" and the split Loop 3 Form sentence.
 
 **DefaultFlow441PlatformTest**
 - The route list of `/platform/page-defaults` adds `templates` and `templates/reset`.
@@ -249,19 +293,18 @@ New tests:
 3. **Photos:** the person picks a photo, or none, for the Main Flow picture and for each follow-up. The default is none. A follow-up with a pick gets that photo without an AI call. With no pick, no picture row is written, so an older picture stays.
 4. **The dialog:**
    - It lists every field Generate wrote, including unchanged ones (marked "Same as now"), each with its own Regenerate and tick.
-   - Select all ticks every field.
+   - Select all ticks every field but the team's own (456-4).
    - The product details the AI filled go back into the form.
-5. **Written by hand:** only values a person saved after the last Generate (see the rule above).
+5. **Written by hand:** a value the team saved in a field Generate never wrote (kept, as 421b-2), or one a person edited after Generate wrote it (see the rule above).
 6. **The saved form:** Generate saves its form with the page (`gen_inputs`, Generate inputs; editor only, never a grid or Sheets column). The next Generate starts from it.
 7. **A legacy form (no price mode)** is refused with 422 "Pick a price mode: Current Setup, Flexible Offer or Pure Selling."
+8. **Business rules (456-4):** a company without hidden shipping types its own warranty, policies, courier, assistant name and the other rules; nothing from Likha's defaults reaches its customers.
 
 ## Open items
 
-- **Own fields lose their 421b-2 protection on never-generated pages.** Under the new hand rule, a value the team typed into a company column (or any field) before the page's first Generate comes ticked. Select all then replaces it, and Use does not ask. This follows spec 456 (values saved before 450 count as not hand), but it is the opposite of amendment 421b-2 for own fields. The owner should confirm. If he wants it, the safer variant is: on a page with no Generate row, an own field with a value comes unticked.
 - **The bot copy must go out with this release.** The bot's Generate form has no price mode, so a Generate from incepxionbot would get the 422 above.
-- **The house business-rule defaults are the staff tool's own and apply to every company** unless changed on the form: "FREE Lifetime Warranty", "kahit masira, papalitan agad", monthly raffle, "Strictly no refunds and returns.", No Open Policy, assistant "Mae", J&T Express, 3–7 days. The owner should decide whether new sign-up companies get these defaults.
-- "Shipping Fee: Shipping Fee: ₱80" in Loop 2 (the tool's own value, kept). To fix it, change the value or the template on the platform screen.
-- The Loop 3 Form no longer carries `{{CXD}}` or `{{first_name}}` (the tool's form doesn't).
+- **Existing Likha/Incepxion pages keep the tool's business rules** (Mae, the raffle, no refunds…) as defaults. Any other company that uses Generate today must fill its own rules before its next Generate (the 422 names each field).
+- **The discount is now computed.** A Likha page whose regular price is only a little above the offer shows the real percent (e.g. "18% OFF"), not the tool's fixed "70% OFF"; with no regular price there is no "% OFF" line.
 - In the follow-ups, the fee is stated only where the layout has a price or shipping line.
 - When a slot is missing from the AI's answer, or breaks the forbidden list, that slot uses the house fallback. When the slots call fails, the slotted fields show an error and are not offered.
 
@@ -271,6 +314,7 @@ New tests:
 - These come from the site's API:
   - `generate_offer` (modes, steps, choices, default step, business and details lists) in the `generate-estimate` response, which the dialog asks for when it opens;
   - `gen_inputs` from the page's values, to start the form from.
-- The dialog's list: every field with `new` set and no error, including unchanged ones ("Same as now"); Select all ticks every field; "Written by hand" from the site's `hand`; `details` from the result fill the form; `notes` are shown.
+- The dialog's list: every field with `new` set and no error, including unchanged ones ("Same as now"); Select all ticks every field without `keep`; "Written by hand" from the site's `hand`; `details` from the result fill the form; `notes` are shown.
+- The business rules: `required` entries start empty, show "(needed)" and must be filled (the site's 422 names the field).
 - The bot stores nothing new. It needs no migration and no template copy, because the site renders everything.
 - The Generate templates and shipping settings are site platform screens and are not copied to the bot.
