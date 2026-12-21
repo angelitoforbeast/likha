@@ -329,6 +329,6 @@ class ReviewFixesCompanyTest extends SliceCTestCase
         });
         $this->assertSame(['Shop I' => 1], $byPage);
         $this->assertSame([], $this->lockingSideReads($sql), '_mo_norm is filled by id');
-        $this->assertNotEmpty(array_filter($sql, fn ($s) => str_starts_with(ltrim($s), 'SELECT mo.id FROM macro_output mo') && str_contains($s, 'macro_output_pages')));
+        $this->assertNotEmpty(array_filter($sql, fn ($s) => str_starts_with(ltrim($s), 'SELECT mo.id, ') && str_contains($s, 'FROM macro_output mo') && str_contains($s, 'macro_output_pages')));
     }
 }

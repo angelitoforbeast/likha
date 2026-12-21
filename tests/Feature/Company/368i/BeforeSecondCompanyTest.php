@@ -306,14 +306,17 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $this->assertSame($whole, $batched, 'the same totals in batches of 2 ids');
         $starts = fn (string $p) => array_values(array_filter($sent, fn ($l) => str_starts_with(ltrim($l['query']), $p)));
         // Spec 453: no MIN/MAX bounds read; the ids are read page by page over incepxion's 5 matching orders (4 of Shop I,
-        // TELE 1 with an incepxion row): after id 0, then after each page's last id, the last page (1 id) shorter.
+        // TELE 1 with an incepxion row), all on one day: the first page with no cursor, then each after the page before's
+        // last (ts_date, id), the last page (1 id) shorter.
         $this->assertSame([], $starts('SELECT MIN(mo.id)'), 'no bounds read');
         $mine = DB::table(\App\Services\OrderEncode\OrderPages::TABLE)->where('host_scope', 'incepxion')->orderBy('macro_output_id')
             ->pluck('macro_output_id')->map(fn ($id) => (int) $id)->all();
         $this->assertCount(5, $mine);
-        $idReads = $starts('SELECT mo.id FROM macro_output mo');
-        $this->assertSame([0, $mine[1], $mine[3]], array_map(fn ($l) => end($l['bindings']), $idReads), 'each read after the last id of the page before');
-        foreach ($idReads as $l) $this->assertStringContainsString('AND mo.id > ? ORDER BY mo.id LIMIT 2', $l['query']);
+        $idReads = $starts('SELECT mo.id');
+        $cursor = 'AND (mo.ts_date > ? OR (mo.ts_date = ? AND mo.id > ?))';
+        $this->assertSame([null, $mine[1], $mine[3]], array_map(fn ($l) => str_contains($l['query'], $cursor) ? end($l['bindings']) : null, $idReads),
+            'each read after the last row of the page before');
+        foreach ($idReads as $l) $this->assertStringContainsString('ORDER BY mo.ts_date, mo.id LIMIT 2', $l['query']);
         $this->assertCount(3, $starts('INSERT INTO _mo_norm'), "each page's ids inserted");
     }
     // ---- I4: tag-own --from-id note ----

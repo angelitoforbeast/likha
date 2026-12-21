@@ -333,18 +333,26 @@ class SummaryOverallController extends Controller
         // Spec 368h: the company clause reads macro_output_pages, which must not be read inside CREATE ... SELECT (a locking
         // read on MySQL: it would hold the side table's rows against the encoders' inserts). So with that clause the order
         // ids are selected first (a plain SELECT, no lock), _mo_norm is created empty, and it is filled by id below. Spec
-        // 453: the ids are read page by page over the matching orders only: the date, page and company clauses plus
-        // `AND mo.id > ? ORDER BY mo.id LIMIT <$moNormBatch>`, starting after id 0, each next page after the last id of the
-        // page before, until a page comes back shorter than the batch. Each page's ids are inserted (INSERT ... SELECT on
-        // the primary key) as it is read, so a range years long is never held in PHP at once, and the number of reads
-        // follows the number of matching orders, not the gap between the range's first and last id (the rows moved in
-        // from the other server have ids near 1,000,000,000, the rest near 2,000,000: fixed id windows over that gap were
-        // ~500,000 reads, almost all empty). One company: the one CREATE ... SELECT as before.
+        // 453: the ids are read page by page over the matching orders only, in the order of the date the WHERE uses and
+        // then id: the date, page and company clauses, `ORDER BY <date>, mo.id LIMIT <$moNormBatch>`; every page after the
+        // first also gets `AND (<date> > ? OR (<date> = ? AND mo.id > ?))` with the date and id of the page before's last
+        // row; the reads stop when a page comes back shorter than the batch. The date is mo.ts_date (its index gives that
+        // order, so each page starts where the last one stopped; ordering by id alone walked the primary key across the
+        // whole table, ~10 s a page on the live server). Each page's ids are inserted (INSERT ... SELECT on the primary
+        // key) as it is read, so a range years long is never held in PHP at once, and the number of reads follows the
+        // number of matching orders, not the gap between the range's first and last id (the rows moved in from the other
+        // server have ids near 1,000,000,000, the rest near 2,000,000: fixed id windows over that gap were ~500,000 reads,
+        // almost all empty). There is always a date clause (no dates = the last 30 days), so no page key is NULL.
+        // One company: the one CREATE ... SELECT as before.
         $idSql = null;
+        $idNextSql = null;
         $idBindings = [];
         if ($byId) {
             // The batch is a whole number set in code (never a request value), so LIMIT takes it as written.
-            $idSql = "SELECT mo.id FROM macro_output mo $moWhereSql AND mo.id > ? ORDER BY mo.id LIMIT " . max(1, (int) self::$moNormBatch);
+            $idOrder = "ORDER BY $dateExpr, mo.id LIMIT " . max(1, (int) self::$moNormBatch);
+            $idSql = "SELECT mo.id, $dateExpr AS page_day FROM macro_output mo $moWhereSql";
+            $idNextSql = "$idSql AND ($dateExpr > ? OR ($dateExpr = ? AND mo.id > ?)) $idOrder";
+            $idSql .= " $idOrder";
             $idBindings = $moBindings;
             $moWhereSql = 'WHERE 1 = 0';
             $moBindings = [];
@@ -370,15 +378,18 @@ class SummaryOverallController extends Controller
         ", $moBindings);
         if ($idSql !== null) {
             $batch = max(1, (int) self::$moNormBatch);
-            $after = 0;
+            $last = null;
             do {
-                $chunk = array_map(fn ($r) => (int) $r->id, DB::select($idSql, [...$idBindings, $after]));
-                if ($chunk === []) break;
+                $rows = $last === null
+                    ? DB::select($idSql, $idBindings)
+                    : DB::select($idNextSql, [...$idBindings, $last->page_day, $last->page_day, (int) $last->id]);
+                if ($rows === []) break;
+                $chunk = array_map(fn ($r) => (int) $r->id, $rows);
                 DB::insert("INSERT INTO _mo_norm (day_key, page_key, page_label, status_n, wb, item_key, item_label, cod_raw)"
                     . " SELECT $dateExpr, $pageKeyExpr, $pageLabelExpr, $statusNorm, $moWaybillSql, $itemNorm, $itemLabel, $moCodExpr"
                     . ' FROM macro_output mo WHERE mo.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk);
-                $after = end($chunk);
-            } while (count($chunk) === $batch);
+                $last = end($rows);
+            } while (count($rows) === $batch);
         }
 
         // =====================================================
