@@ -151,6 +151,38 @@ With no Meta app the queries are the same as at 54869df4: the page map reads met
 4. The privacy and data-deletion pages have placeholder text: the owner writes the final text before going Live.
 5. Not done (out of scope): moving production pages, Meta console setup, failover, Messenger profile, release.
 
+## Review fixes
+
+One commit per group, tests first (each new test fails on the code before its fix).
+
+| # | Commit | Fix | Test |
+|---|---|---|---|
+| 1, 3 | 384480fa | The pools try a meta ticket once (`MetaProvider::handBack`: no slot or retry wait inside the loop). A send stopped by the page limit or a Meta rate limit goes back in its own `meta:<page>` lane with a delay (`send_backoff` by try, at most `send_max_attempts`), then fails with Meta's reason. A flow run's direct send waits at most `send_max_wait_seconds` (120) in all; past it, failed with "gave up: Meta asked to wait longer than 120 s in one send". | S_454_06_8 (a rate-limited meta page and a gateway page in one pool: the gateway reply goes out in the first tick, no sleep, meta tried 5 times on its backoff), S_454_08_9 |
+| 2 | b800c7c2 | The webhook signature is checked before the failed-check limit (a validly signed delivery always passes), and the limit is per REMOTE_ADDR, never X-Forwarded-For. Past it a failed check is 429 instead of 403. | S_454_03_8 |
+| 4 | 759af0f1 | Connecting keeps the page's `chatbot.provider` as `meta.previous_provider`; disconnect sets it back (a gateway page goes back to the gateway). | S_454_02_6 |
+| 5 | 1ab1f3a6 | Platform > Meta app refuses an App ID that is a bot's (ChatEchoes::APPS, the IncepxionBot app id, `services.gateway.app_ids`). | S_454_01_5 |
+| 6 | 96378cad | An unknown or malformed data-deletion code is 404. | S_454_12_1 (changed: 404 instead of a "not known" page) |
+| 7 | 67dfad33 | `MetaApp::current()` is kept 5 s in the app container (one per process; each test starts fresh), so echoes, menus and sends add no settings, config or marker-file read per call; a save forgets it at once. | S_454_01_6 |
+| 8 | 4ddc65c9 | `PlatformAdminOnly` on `/platform/meta-app`: 404 for non-admins, as its siblings (the controller's own check stays). | S_454_01_1 (changed: 404 instead of 403) |
+| 9 | c7258649 | Saving or removing a `meta.page_id` row flushes the company map, as `botcake.page_id` does (`PageSetting::booted`). | S_454_13_3 |
+| 10 | 8830a87d | `routes/api.php`: the gateway events line is back as it was (no stray change). | diff |
+| - | 7066e86e | SequenceSendPool reads the page's way once per claim and per take (as before 454), after the throughput test showed the extra read. | SequencePoolThroughputTest BP_2_H |
+| 11 | - | Note: the saved-settings marker file (`storage/framework/meta-app-rows`) is per host. Fine while the app runs on one host; a server with several app hosts sharing one database would need it on each (or the rows written once per host). | - |
+
+S-01 now reads "non-admin 404" (fix 8) instead of 403.
+
+Tests after the review fixes:
+- Meta tests (tests/Feature/Meta + tests/Unit/Meta): 87 tests, 954 assertions, all pass (and tests/Feature/Chatblast --filter Sequence: 224 tests, all pass, after the read-once commit).
+- Full suite (likha-prun.sh, 12 jobs, after fix 10; outdir with a short path so the OrderEncode files run): 461 units,
+  12,107 tests. Failures, each checked:
+  - Same as base: ExampleTest, ItemTableFitScriptTest, ChatbotDataSpeedTest (61 queries, the base count),
+    CopyValuesScreenTest S_343_4, CopyValuesServerTest S_343_3, Read395PinTest S_395_1 (2 data sets),
+    MarketingSummaryPerfTest (no MySQL), AstraReplayCommandTest (flaky).
+  - Under load only, pass alone: JntLabelsAheadTest, AdsUploadVideoColumnsTest, AstraAddressRulesTest.
+  - SequencePoolThroughputTest BP_2_H (a steps-per-second floor of 8.0, measured 7.94 to 7.98): with the pool's extra
+    read of the page's way it failed 1 run in 3 alone (base 0 in 3). After the read-once commit it passed 4 of 4 alone.
+  - No new failure from this work.
+
 ## Release notes
 
 - No migrations. Ships OFF until the server has a Meta app (env or Platform > Meta app).
