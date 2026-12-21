@@ -20,7 +20,9 @@ Branch `feat/456-generate-templates` (base `origin/main` 8b3bfab6). Nothing has 
 | 85b52cae | 456-5: the % OFF rounded to the nearest 10, its test, and this result |
 | 4e1e4c59 | 456-6: the fee step on opening is the saved one or the company's default, its test, and this result |
 | eb3824bd | 456-7: Pure Selling amount and quantity, the held-back fee kept out of the AI's texts, the wider forbidden list, a 0 fee is free, template bytes, bulk skip, the setting read once |
-| (last) | this result, updated for 456-7 |
+| a0dc5778 | this result, updated for 456-7 |
+| bedeb918 | 456-8: the all-in page price is a hint, never the item price; the COD before and after in the review |
+| (last) | this result, updated for 456-8 (finding 8 corrected) |
 
 ## Amendments (verbatim, part of the spec)
 
@@ -153,16 +155,30 @@ Then rerun all Generate tests, the script tests, the order-encode/ShopDetails te
 
 | Key | Before 456 (8b3bfab6) | Now (Current ₱299 × min 2, fee ₱80, offer "2 PCS PROMO") |
 |---|---|---|
-| `price` | The typed price options, `₱598 - 2 pcs` (several joined by " / "); no shipping field | `₱678 - 2 PCS PROMO` (the total with the fee) |
+| `price` | The typed price options (several joined by " / "), no shipping field. **On live pages it is the all-in total** (item + shipping = Loop 3 TOTAL = the order's COD), e.g. `₱139` = ₱99 + ₱40 fee (checked read-only on 15 Likha and 15 Incepxion pages, 2026-12-22) | `₱678 - 2 PCS PROMO` (item total + fee, the same all-in shape) |
 | `quantity` | The form's free text as typed (`2`, `2 pcs`) | `2` |
 | `promo` | The form's free text as typed | `2 PCS PROMO` |
 
 The readers:
 - `ShopDetails::price`/`part`; order encode (`LiveOrder`, `Parse::itemPrice`, `Encoder`); the J&T payload; the macro check (`MacroOutputController`, `MacroChecker`); the Likha sheet import; Telesms; Forbeast order PUT; `PageContentCheck`; and the flow placeholders `{{PRICE}}`, `{{QUANTITY}}` and `{{promo}}`.
 - Every one still parses all three values. The bare `2` reads better than `2 pcs` did: the macro's `QUANTITY:\s*(\d+)$` now matches, but it isn't used there.
-- **No column needs its old shape.** Two things do behave differently, both on purpose:
-  - **The COD amount now includes the shipping fee.** The order's COD, the J&T COD and `PageContentCheck`'s PRICE are 678, not 598. This is spec 456's intent, since the customer pays the total, and the macro check agrees because it reads the same SHOP DETAILS.
+- **No column needs its old shape.** Two points, after the live check:
+  - **The COD amount: no change on live pages** (corrected after the live check). An earlier version of this table showed a "before ₱598" for the example; that came from a test fixture, not a live page. Live pages already save the all-in total, which is what 456 saves (item total + fee), so the order's COD, the J&T COD and `PageContentCheck`'s PRICE keep their meaning. The risk was the form's prefill: see 456-8.
   - **Pure Selling's quantity.** It came from a digit of the bundle text, so "BUY 1 TAKE 1" gave 1. Item 2 fixes that with its own field.
+Amendment 456-8 (live data check, read-only, 2026-12-22: on every page checked, 15 Likha and 15 Incepxion, the saved `price` is the ALL-IN total = Loop 3 TOTAL = item + shipping = order COD, e.g. ₱139 = ₱99 + ₱40 fee; ₱199 = ₱99 + ₱100). Correct finding 8 (its "before ₱598" was a fixture, not live). Test-first:
+
+> On a page without gen_inputs (all live pages today), when Generate opens, what does the form prefill as the item price / promo price from the saved `price`, `quantity`, `promo` values? If it prefills the all-in ₱139 as the item price and then adds the ₱40 fee, the new COD becomes ₱179 (double shipping). Required: never prefill the item price from the saved all-in `price` for pages without gen_inputs — leave the price fields empty (required) with a hint showing the current saved price ("Current price on this page: ₱139 (all-in, used as COD)"), so staff type the item price and fee themselves; and the review dialog must show the old vs new COD/price row clearly so a change is visible before Save. Test: page with price "₱139 - 1 pc" and no gen_inputs → form price fields empty, hint shown; after entering ₱99 + ₱40 fee → saved price ₱139.
+
+**What it was and how it was fixed (456-8).**
+- **The risk was real.** Without `gen_inputs`, `formFrom` set Current Setup's price per piece to the first amount of the saved `price` (₱139), with an empty fee field. Typing the ₱40 fee would have saved ₱179. Quantity came from the first digit of `quantity` (a count, not a price), and Pure Selling's offer from `promo` (words, not a price). Neither of those could double the fee.
+- **The form (`public/js/chatbot-page-generate.js`):**
+  - Without a saved form, every price field starts empty: per piece, shipping fee, Flexible's item price, and the Pure Selling promo price. They are required (`hasPrice`).
+  - The page's current price is shown above the price fields: "Current price on this page: ₱139 (all-in, used as COD). Type the item price and the shipping fee: the COD becomes their total." The new `codOf` reads it the way SHOP DETAILS does.
+  - A page with a saved form still starts from its saved amounts.
+- **The review:** a line above the rows (`codChange`) shows the COD before and after. When it is the same it reads "COD stays ₱139." in green. When it changes it reads "The COD changes from ₱139 to ₱179. Check the price before you Save." in amber. The price row itself is still in its group.
+- **The server was already right:** a page priced "₱139 - 1 pc" with ₱99 + ₱40 typed saves "₱139 - 1 PC PROMO", the same ₱139 COD. It is now tested (`PageGenerate456ReviewTest::test_S_456_8_…`).
+- **Tests:** `PageGenerate450ScriptTest::test_S_456_8_the_all_in_price_is_a_hint_never_the_item_price`. It checks that the fields are empty and the hint holds ₱139, that a saved form keeps ₱99, and the COD before and after for both cases. It failed before the fix. `test_S_450_4` changed its assertion: the per-piece price was '499' from the saved price and is now '' with `page_price` '₱499'.
+
 ## Where the templates live and how to edit them
 
 - **Data file:** `resources/generate/house.json` (40 entries plus `loop_keys` and `source_hashes`). It was built from the staff tool's own text. `tests/Fixtures/456/loop_templates.json` keeps the tool's Loop prompts, and they are checked against the tool's SHA-256.
