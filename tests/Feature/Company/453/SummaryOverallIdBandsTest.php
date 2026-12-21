@@ -12,10 +12,11 @@ use Illuminate\Support\Facades\DB;
 use Tests\Feature\Company\Slice368dC\SliceCTestCase;
 
 /**
- * Spec 453 (amendment 1): with two companies /summary/overall/data reads the range's order ids page by page over the
- * matching rows (`ORDER BY mo.ts_date, mo.id LIMIT <batch>`, each page after the last row's (ts_date, id)), so the number
- * of id reads follows the number of matching orders, not the span between the range's first and last id. The orders sit in two far-apart id bands (around 10 and around
- * 1,000,000,010), as on the server where the rows moved in from the other server have ids near 1e9.
+ * Spec 453: with two companies /summary/overall/data reads the range's order ids by the matching rows, so the number of id
+ * reads never follows the span between the range's first and last id. The orders sit in two far-apart id bands (around 10
+ * and around 1,000,000,010), as on the server where the rows moved in from the other server have ids near 1e9. Spec 455
+ * replaced 453's (ts_date, id) pages with one id read per day of the range (`WHERE mo.ts_date = ?`, no ORDER BY), the
+ * day's ids inserted in chunks of the batch: these tests now count one read per day and the chunks.
  *
  * Shop L is likha's page (its orders have no side-table row), Shop I incepxion's (each order stamped with incepxion).
  */
@@ -107,35 +108,44 @@ class SummaryOverallIdBandsTest extends SliceCTestCase
         foreach ([...$this->ids(20, 2), ...$this->ids(self::HIGH + 20, 2)] as $id) $this->order('Shop L', $id);
         $this->actAs('incepxion');
 
-        // One chunk (the default batch holds all 7 matching orders): one id read, shorter than the batch.
-        [$whole, $reads, $res] = $this->fetch(self::DAY);
+        // The default batch: one id read for the one day, one insert.
+        $inserts = $this->insertsOf(function () use (&$whole, &$reads, &$res) {
+            [$whole, $reads, $res] = $this->fetch(self::DAY);
+        });
         $res->assertOk();
         $this->assertSame(['Shop I' => 7], $whole, 'both bands counted, only the company\'s page');
-        $this->assertCount(1, $reads, 'one id read: the chunk is shorter than the batch');
+        $this->assertCount(1, $reads, 'one id read: one day');
+        $this->assertSame([7], $inserts);
 
-        // Chunks of 2: 7 matching rows = 2 + 2 + 2 + 1, so 4 id reads (ceil(7 / 2)), not one per 2 ids of the ~1e9 span.
+        // Chunks of 2: still one id read (one day); its 7 ids inserted as 2 + 2 + 2 + 1, not one read per 2 ids of the span.
         SummaryOverallController::$moNormBatch = 2;
         Cache::flush();
-        [$batched, $reads, $res] = $this->fetch(self::DAY);
+        $inserts = $this->insertsOf(function () use (&$batched, &$reads, &$res) {
+            [$batched, $reads, $res] = $this->fetch(self::DAY);
+        });
         $res->assertOk();
         $this->assertSame($whole, $batched, 'the same totals in chunks of 2');
-        $this->assertCount(4, $reads, 'ceil(matching rows / batch) id reads');
-        $this->assertSame([null, ['2026-12-01', 11], ['2026-12-01', self::HIGH + 10], ['2026-12-01', self::HIGH + 12]],
-            array_map(fn ($l) => $this->cursorOf($l), $reads), 'each read starts after the last row of the chunk before');
+        $this->assertCount(1, $reads, 'one id read per day');
+        $this->assertSame([2, 2, 2, 1], $inserts, 'the day\'s ids in chunks of the batch');
         foreach ($reads as $l) {
-            $this->assertStringContainsString('ORDER BY mo.ts_date, mo.id LIMIT 2', $l['query']);
+            $this->assertStringContainsString('WHERE mo.ts_date = ?', $l['query']);
+            $this->assertStringNotContainsStringIgnoringCase('ORDER BY', $l['query']);
             $this->assertStringContainsString(\App\Services\OrderEncode\OrderPages::TABLE, $l['query'], 'the company clause in the plain SELECT');
         }
     }
 
-    /** The (ts_date, id) a read starts after: null for the first page (no cursor clause). */
-    private function cursorOf(array $read): ?array
+    /** @return list<int> the number of ids of each INSERT INTO _mo_norm $work sends */
+    private function insertsOf(callable $work): array
     {
-        if (!str_contains($read['query'], 'AND (mo.ts_date > ? OR (mo.ts_date = ? AND mo.id > ?))')) return null;
-        [$after, $same, $id] = array_slice($read['bindings'], -3);
-        $this->assertSame($after, $same, 'the same day in both places of the cursor');
+        $sizes = [];
+        DB::listen(function ($q) use (&$sizes) {
+            if (str_starts_with(ltrim($q->sql), 'INSERT INTO _mo_norm')) $sizes[] = count($q->bindings);
+        });
+        $work();
+        $out = $sizes;
+        $sizes = [];
 
-        return [$after, $id];
+        return $out;
     }
 
     public function test_amendment_1_a_day_split_over_two_pages_with_ids_out_of_date_order_loses_no_row_and_reads_none_twice(): void
@@ -161,8 +171,8 @@ class SummaryOverallIdBandsTest extends SliceCTestCase
         [$byPage, $reads, $res] = $this->fetch($range);
         $res->assertOk();
         $this->assertSame(['Shop L' => 6], $byPage);
-        $this->assertCount(4, $reads, 'three full pages of 2, then an empty read');
-        $this->assertSame([null, ['2026-12-01', 41], ['2026-12-02', 30], ['2026-12-03', 5]], array_map(fn ($l) => $this->cursorOf($l), $reads));
+        $this->assertCount(3, $reads, 'one id read per day of the 3-day range');
+        $this->assertSame(['2026-12-01', '2026-12-02', '2026-12-03'], array_map(fn ($l) => $l['bindings'][0], $reads));
         sort($inserted);
         $expected = array_column($orders, 0);
         sort($expected);
@@ -170,12 +180,12 @@ class SummaryOverallIdBandsTest extends SliceCTestCase
         $twoCompanies = $shopL($res);
         $this->assertNotEmpty($twoCompanies);
 
-        // A batch of 4: the page boundary falls inside Dec 2, after (12-02, 30); the next page is (12-02, HIGH + 5), (12-03, 5).
+        // A batch of 4: the same one read per day; each day's ids fit one insert.
         SummaryOverallController::$moNormBatch = 4;
         Cache::flush();
         $inserted = [];
         [, $reads, $res] = $this->fetch($range);
-        $this->assertCount(2, $reads);
+        $this->assertCount(3, $reads);
         sort($inserted);
         $this->assertSame($expected, $inserted);
         $this->assertSame($twoCompanies, $shopL($res));
@@ -203,7 +213,7 @@ class SummaryOverallIdBandsTest extends SliceCTestCase
         [$byPage, $reads, $res] = $this->fetch(self::DAY);
         $res->assertOk();
         $this->assertSame(['Shop I' => 4], $byPage);
-        $this->assertCount(3, $reads, '4 matching rows in chunks of 2: two full chunks, then an empty read (ceil + 1)');
+        $this->assertCount(1, $reads, 'one read for the one day, whatever the batch (no empty read after a full chunk)');
     }
 
     public function test_story_1_no_min_max_bounds_read_and_side_table_never_in_create_or_insert(): void
@@ -230,13 +240,13 @@ class SummaryOverallIdBandsTest extends SliceCTestCase
         [$likha, $reads, $res] = $this->fetch(self::DAY);
         $res->assertOk();
         $this->assertSame(['Shop L' => 6], $likha);
-        $this->assertCount(4, $reads, '6 rows in chunks of 2: three full chunks and an empty read');
+        $this->assertCount(1, $reads, 'one read for the one day');
 
         $this->actAs('incepxion');
         [$inc, $reads, $res] = $this->fetch(self::DAY);
         $res->assertOk();
         $this->assertSame(['Shop I' => 4], $inc);
-        $this->assertCount(3, $reads);
+        $this->assertCount(1, $reads);
     }
 
     public function test_story_4_a_range_with_no_orders_is_empty_without_error(): void
@@ -248,6 +258,6 @@ class SummaryOverallIdBandsTest extends SliceCTestCase
         [$byPage, $reads, $res] = $this->fetch(['start_date' => '2026-11-01', 'end_date' => '2026-11-02', 'page_name' => 'all']);
         $res->assertOk();
         $this->assertSame([], array_filter($byPage), 'no orders in the range');
-        $this->assertCount(1, $reads, 'one empty id read');
+        $this->assertCount(2, $reads, 'one empty id read per day of the 2-day range');
     }
 }

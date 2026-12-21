@@ -300,24 +300,29 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $this->assertSame(4, $whole['Shop I'] ?? null);
 
         SummaryOverallController::$moNormBatch = 2;
+        Cache::flush(); // spec 455: the answer above is cached; read it again
         $sent = $this->sent(function () use ($answer, &$batched) {
             $batched = $answer();
         });
         $this->assertSame($whole, $batched, 'the same totals in batches of 2 ids');
         $starts = fn (string $p) => array_values(array_filter($sent, fn ($l) => str_starts_with(ltrim($l['query']), $p)));
-        // Spec 453: no MIN/MAX bounds read; the ids are read page by page over incepxion's 5 matching orders (4 of Shop I,
-        // TELE 1 with an incepxion row), all on one day: the first page with no cursor, then each after the page before's
-        // last (ts_date, id), the last page (1 id) shorter.
+        // Spec 455: no MIN/MAX bounds read; the ids of incepxion's 5 matching orders (4 of Shop I, TELE 1 with an incepxion
+        // row), all on the one day of the range, are read with one SELECT for that day (no ORDER BY) and inserted in chunks
+        // of 2, 2 and 1.
         $this->assertSame([], $starts('SELECT MIN(mo.id)'), 'no bounds read');
         $mine = DB::table(\App\Services\OrderEncode\OrderPages::TABLE)->where('host_scope', 'incepxion')->orderBy('macro_output_id')
             ->pluck('macro_output_id')->map(fn ($id) => (int) $id)->all();
         $this->assertCount(5, $mine);
         $idReads = $starts('SELECT mo.id');
-        $cursor = 'AND (mo.ts_date > ? OR (mo.ts_date = ? AND mo.id > ?))';
-        $this->assertSame([null, $mine[1], $mine[3]], array_map(fn ($l) => str_contains($l['query'], $cursor) ? end($l['bindings']) : null, $idReads),
-            'each read after the last row of the page before');
-        foreach ($idReads as $l) $this->assertStringContainsString('ORDER BY mo.ts_date, mo.id LIMIT 2', $l['query']);
-        $this->assertCount(3, $starts('INSERT INTO _mo_norm'), "each page's ids inserted");
+        $this->assertCount(1, $idReads, 'one id read for the one day');
+        $this->assertStringContainsString('WHERE mo.ts_date = ?', $idReads[0]['query']);
+        $this->assertSame('2026-12-01', $idReads[0]['bindings'][0]);
+        $this->assertStringNotContainsStringIgnoringCase('ORDER BY', $idReads[0]['query']);
+        $inserts = $starts('INSERT INTO _mo_norm');
+        $this->assertSame([2, 2, 1], array_map(fn ($l) => count($l['bindings']), $inserts), "the day's ids inserted in chunks of 2");
+        $inserted = array_merge(...array_map(fn ($l) => $l['bindings'], $inserts));
+        sort($inserted);
+        $this->assertSame($mine, $inserted);
     }
     // ---- I4: tag-own --from-id note ----
 

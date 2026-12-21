@@ -50,6 +50,7 @@
         "  55      2      * * *    php artisan stock:warm --closed-days=7 ............................................................................................................................. Next Due: 17 hours from now",
         "  25      */2    * * *    php artisan supply:warm .............................................................................................................................................. Next Due: 1 hour from now",
         "  2-59/10 *      * * *    php artisan checker1:idle-warm .................................................................................................................................... Next Due: 2 minutes from now",
+        "  8-59/10 *      * * *    php artisan summary:warm .......................................................................................................................................... Next Due: 8 minutes from now",
         "  *       *      * * *    php artisan bookings:remind ........................................................................................................................................ Next Due: 1 minute from now"
     ],
     "entries": [
@@ -552,6 +553,16 @@
             "expires": 15,
             "background": true,
             "one_server": false
+        },
+        {
+            "command": "summary:warm",
+            "expression": "8-59/10 * * * *",
+            "timezone": "Asia/Manila",
+            "mutex": "framework\\schedule-b542447a32e65a5d96469d57fb267dc0865fa741",
+            "overlap": true,
+            "expires": 15,
+            "background": true,
+            "one_server": true
         },
         {
             "command": "bookings:remind",
