@@ -119,4 +119,29 @@ class MetaWebhookTest extends MetaTestCase
         for ($i = 0; $i < 3; $i++) $this->webhook($body, 'forged')->assertForbidden();
         $this->webhook($body, 'forged')->assertStatus(429);
     }
+
+    public function test_S_454_03_8_a_spoofed_forwarded_address_never_gets_a_valid_delivery_refused(): void
+    {
+        $this->metaApp();
+        Queue::fake();
+        config(['services.meta_app.failed_verifications_per_minute' => 3]);
+        $raw = json_encode(self::delivery([self::message()]));
+        $send = function (string $remote, string $sig, ?string $xff = null) use ($raw) {
+            $server = ['CONTENT_TYPE' => 'application/json', 'REMOTE_ADDR' => $remote, 'HTTP_X_HUB_SIGNATURE_256' => $sig] + ($xff !== null ? ['HTTP_X_FORWARDED_FOR' => $xff] : []);
+
+            return $this->call('POST', '/api/meta/webhook', [], [], [], $server, $raw);
+        };
+        $good = 'sha256=' . hash_hmac('sha256', $raw, self::SECRET);
+        $forged = 'sha256=' . hash_hmac('sha256', $raw, 'forged');
+
+        // An attacker floods forged deliveries claiming to be forwarded for Meta's address 173.252.127.1.
+        for ($i = 0; $i < 3; $i++) $send('203.0.113.9', $forged, '173.252.127.1')->assertForbidden();
+        $send('203.0.113.9', $forged, '173.252.127.1')->assertStatus(429);
+        // Meta's real delivery (through the same proxy, the same forwarded address) still goes through.
+        $send('203.0.113.9', $good, '173.252.127.1')->assertOk();
+        $send('198.51.100.7', $good)->assertOk();
+        // The limit is the connecting address's, not the forwarded one's.
+        $send('198.51.100.7', $forged, '203.0.113.9')->assertForbidden();
+        Queue::assertPushed(ProcessMetaWebhook::class, 2);
+    }
 }
