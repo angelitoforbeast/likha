@@ -148,6 +148,25 @@ class MetaConnectTest extends MetaTestCase
         $this->post('/meta/pages/disconnect', ['page' => 'Page Uno'])->assertNotFound();
     }
 
+    public function test_S_454_02_6_a_gateway_page_connected_to_meta_goes_back_to_the_gateway_on_disconnect(): void
+    {
+        $s = app(PageSettings::class);
+        $s->set('Page Uno', 'botcake', 'page_id', '1001', false, null, true);
+        $s->set('Page Uno', 'chatbot', 'provider', 'gateway');
+        $this->fakeLogin([['id' => '1001', 'name' => 'Page Uno']]);
+        $this->signIn();
+        $this->post('/meta/pages/connect', ['pages' => ['1001']]);
+        $this->assertSame(['meta', 'gateway'], [$s->get('Page Uno', 'chatbot', 'provider'), $s->get('Page Uno', 'meta', 'previous_provider')]);
+        // Reconnecting keeps the way it had before Meta.
+        $this->signIn(User::first());
+        $this->post('/meta/pages/connect', ['pages' => ['1001']]);
+        $this->assertSame('gateway', $s->get('Page Uno', 'meta', 'previous_provider'));
+
+        $this->post('/meta/pages/disconnect', ['page' => 'Page Uno'])->assertRedirect('/meta/pages');
+
+        $this->assertSame(['gateway', null, '1001'], [$s->get('Page Uno', 'chatbot', 'provider'), $s->get('Page Uno', 'meta', 'previous_provider'), $s->get('Page Uno', 'botcake', 'page_id')]);
+    }
+
     public function test_S_454_11_1_a_page_meta_refused_shows_reconnect_and_connecting_again_heals_it(): void
     {
         $this->metaPage();

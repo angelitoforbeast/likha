@@ -75,6 +75,9 @@ class MetaConnect
         $s->set($name, MetaPages::PROVIDER, 'token_status', MetaPages::OK, false, $userId, true, $src);
         $s->set($name, MetaPages::PROVIDER, 'connected_by', (string) $userId, false, $userId, true, $src);
         $s->set($name, MetaPages::PROVIDER, 'fb_user', $fbUser['id'], false, $userId, true, $src);
+        // The page's way before Meta (gateway or Botcake), so a disconnect puts it back as it was.
+        $prev = trim((string) $s->get($name, 'chatbot', 'provider'));
+        if ($prev !== '' && $prev !== ChatbotProvider::META) $s->set($name, MetaPages::PROVIDER, 'previous_provider', $prev, false, $userId, true, $src);
         $s->set($name, 'chatbot', 'provider', ChatbotProvider::META, false, $userId, false, $src);
         if ($isNewName) {
             try {
@@ -88,7 +91,10 @@ class MetaConnect
         return ['ok' => true, 'page' => $name, 'message' => $reconnect ? 'Reconnected.' : 'Connected: replies now go straight through Meta.'];
     }
 
-    /** Stops the page's webhooks to the app (a failure is only logged) and removes its connection rows. */
+    /**
+     * Stops the page's webhooks to the app (a failure is only logged), removes its connection rows and puts back the way the
+     * page had before it was connected (meta.previous_provider, e.g. gateway).
+     */
     public function disconnect(string $page, int $userId): void
     {
         $token = app(MetaPages::class)->token($page);
@@ -100,12 +106,15 @@ class MetaConnect
                 Log::warning('Meta page disconnect: unsubscribe failed', ['page' => $page, 'code' => $e->metaCode]);
             }
         }
+        $prev = trim((string) $this->settings->get($page, MetaPages::PROVIDER, 'previous_provider'));
         foreach ($this->settings->pageQuery($page)->where('active', true)->get() as $row) {
             $drop = $row->provider === MetaPages::PROVIDER
                 || ($row->provider === 'chatbot' && $row->key === 'provider' && $row->plainValue() === ChatbotProvider::META)
                 || ($row->provider === 'botcake' && $row->key === 'page_id' && ($row->source ?? null) === MetaPages::SOURCE);
             if ($drop) $this->settings->deactivate($row, $userId, MetaPages::SOURCE);
         }
+        // The way the page had before it was connected (e.g. gateway) comes back; none: Botcake, as with no row.
+        if ($prev !== '' && $prev !== ChatbotProvider::META) $this->settings->set($page, 'chatbot', 'provider', $prev, false, $userId, false, MetaPages::SOURCE);
         Log::info('Meta page disconnected', ['page' => $page, 'by' => $userId]);
     }
 
