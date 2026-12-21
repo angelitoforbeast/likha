@@ -274,6 +274,21 @@ class MetaConnectTest extends MetaTestCase
         $this->assertSame('EAAShopI', Company::as('incepxion', fn () => app(PageSettings::class)->get('Shop I', 'meta', 'token')));
     }
 
+    public function test_S_454_13_3_saving_a_meta_page_id_refreshes_the_company_map_as_a_botcake_page_id_does(): void
+    {
+        $this->twoMetaCompanies();
+        $this->assertNull(Company::tagOf('Shop I3')); // the company map is read and kept
+        // A company row written past the model (no event): the kept map does not know it yet.
+        DB::table('page_settings')->insert(['page_name' => 'Shop I3', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'incepxion',
+            'is_secret' => false, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $this->assertNull(Company::tagOf('Shop I3'));
+
+        Company::as('incepxion', fn () => app(PageSettings::class)->set('Shop I3', 'meta', 'page_id', '4004', false, null, true));
+
+        $this->assertSame('incepxion', Company::tagOf('Shop I3'));
+        $this->assertContains('4004', Company::pageIds('incepxion'));
+    }
+
     public function test_S_454_13_2_an_event_of_each_companys_page_answers_with_that_pages_own_token(): void
     {
         $this->twoMetaCompanies();
