@@ -230,9 +230,11 @@ class PageSettingsScreen
     {
         $pages = $this->list->pages();
         $keys = ['active', 'flow_id', 'provider', Gateways::KEY, 'price', 'quantity', 'item_name_in_jnt_dashboard', 'picture', 'product_name'];
+        // Spec 457: the stored Promo (AI) analysis (its pricing check) comes in the same read; never an AI call here.
         $rows = Company::scope(PageSetting::query(), 'page_name')->where('active', true)
             ->where(fn ($q) => $q->where(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereIn('key', $keys))
-                ->orWhere(fn ($b) => $b->where('provider', 'botcake')->where('key', 'page_id')))
+                ->orWhere(fn ($b) => $b->where('provider', 'botcake')->where('key', 'page_id'))
+                ->orWhere(fn ($c) => $c->where('provider', PromoAi::PROVIDER)->where('key', PromoAi::KEY)))
             ->orderBy('id')->get(['id', 'page_name', 'provider', 'key', 'value', 'is_secret']);
         $by = [];
         foreach ($rows as $s) $by[$this->settings->pageKey($s->page_name)][$s->provider . '.' . $s->key] = (string) $s->plainValue();
@@ -266,6 +268,8 @@ class PageSettingsScreen
                 'today' => (int) ($today[(string) $pageId] ?? 0),
                 'edited' => $edits[$k] ?? null,
                 'team' => $teams[Company::pageKey($page)] ?? null,
+                // Spec 457: the "Pricing (AI)" column: price, SF, misc fee, total, where first shown, the red checks.
+                'pricing' => PromoAi::pricing(self::json($v[PromoAi::PROVIDER . '.' . PromoAi::KEY] ?? null), $v['chatbot.price'] ?? ''),
             ];
         }
 
@@ -404,6 +408,14 @@ class PageSettingsScreen
         $text = trim(preg_replace('/\s+/u', ' ', $text));
 
         return mb_strlen($text) > $max ? rtrim(mb_substr($text, 0, $max - 1)) . '…' : $text;
+    }
+
+    /** Spec 457: a stored JSON value decoded, or null. */
+    private static function json(?string $v): ?array
+    {
+        $a = $v === null || $v === '' ? null : json_decode($v, true);
+
+        return is_array($a) ? $a : null;
     }
 
     /**

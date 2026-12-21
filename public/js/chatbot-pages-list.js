@@ -5,6 +5,28 @@
 // The bot's copy of this screen (its React page) mounts the same code: CbPagesList.mount(element) gives the unmount.
 (function () {
   'use strict';
+
+  // Spec 457: the lines of the pricing check cell, from the row's `pricing` (PromoAi::pricing on the site): each amount
+  // with its quote as the hover, where the SF or misc fee is first shown, the red checks and when it was analysed.
+  // tone: '' | 'red' | 'muted'. A row without `pricing` (an older answer) reads as not analysed yet.
+  function pricingLines(pr) {
+    pr = pr || {status: 'none'};
+    if (pr.status === 'failed') {
+      return [{text: pr.text || 'Analysis failed', tone: 'red', title: pr.error || ''}].concat(pr.at ? [{text: 'Tried ' + pr.at, tone: 'muted', title: ''}] : []);
+    }
+    if (pr.status !== 'ok') return [{text: pr.text || 'Not analysed yet', tone: 'muted', title: ''}];
+    var out = [];
+    [['price', 'Price'], ['sf', 'SF'], ['misc_fee', 'Misc'], ['total', 'Total']].forEach(function (k) {
+      var a = pr[k[0]] || {}, text = a.text || '—', q = a.quote || '';
+      var title = q ? (/^\(.*\)$/.test(q) ? q : '"' + q + '"') : (text === '—' ? 'Not stated' : 'No quote');
+      out.push({text: k[1] + ' ' + text, tone: '', title: title});
+    });
+    out.push({text: 'First shown: ' + (pr.first_shown_label || 'Not shown'), tone: '', title: 'The first of Main flow, Loop 1, Loop 2 and Loop 3 that states the SF or a misc fee amount'});
+    (pr.checks || []).forEach(function (c) { out.push({text: c, tone: 'red', title: ''}); });
+    if (pr.at) out.push({text: 'Analysed ' + pr.at, tone: 'muted', title: ''});
+    return out;
+  }
+
   function mount(root) {
   var U = window.CbUi, P = window.ChatbotPaste, esc = U.esc, ic = U.ic, D = U.D;
   var cfg = root.dataset;
@@ -14,7 +36,8 @@
   var PER = 50;
   // Spec 421b: the whole window wide; Bot type after Bot; flow and product wrap to two lines instead of being cut.
   // The minimums fit a 1440 window with the bot's sidebar (about 1100 px); Open / Copy / More show over the row's end.
-  var COLS = 'grid grid-cols-[32px_minmax(140px,1.5fr)_64px_minmax(92px,0.6fr)_minmax(76px,0.7fr)_minmax(104px,1.3fr)_minmax(124px,1fr)_minmax(140px,1.3fr)_minmax(68px,0.5fr)_minmax(96px,0.8fr)_24px] items-center gap-x-3';
+  // Spec 457: the pricing check column after Product, its lines wrap (no fixed width).
+  var COLS = 'grid grid-cols-[32px_minmax(140px,1.5fr)_64px_minmax(92px,0.6fr)_minmax(76px,0.7fr)_minmax(104px,1.3fr)_minmax(124px,1fr)_minmax(140px,1.3fr)_minmax(108px,1fr)_minmax(68px,0.5fr)_minmax(96px,0.8fr)_24px] items-center gap-x-3';
 
   // st.f: the column filters (spec 421b amendment 1 B), applied by the site; in the address as f_<name>=….
   var st = {data: null, q: '', filter: 'all', level: '', sort: 'active', page: 1, selected: new Set(), error: '', f: U.filterRead(location.search)};
@@ -139,6 +162,7 @@
       + '<span role="columnheader" class="flex items-center">Type' + colf('page_type', 'Type') + '</span>'
       + '<span role="columnheader" class="flex items-center whitespace-nowrap">Bot type' + colf('type', 'Bot type') + '</span><span role="columnheader" class="flex items-center">Flow' + colf('flow', 'Flow') + '</span>'
       + '<span role="columnheader" class="flex items-center">' + sortHead('problems', 'Status') + colf('status', 'Status') + '</span><span role="columnheader" class="flex items-center">Product' + colf('product', 'Product') + '</span>'
+      + '<span role="columnheader" class="flex items-center" title="From the stored AI analysis of the page (no AI call here)">Pricing (AI)</span>'
       + '<span role="columnheader" class="flex items-center justify-end text-right">' + sortHead('chats', 'Chats today') + colf('today', 'Chats today') + '</span><span role="columnheader" class="flex items-center">' + sortHead('edited', 'Last edited') + colf('edited', 'Last edited') + '</span><span></span></div>'
       + (rows.length ? rows.map(row).join('') : '<div class="px-6 py-10 text-center text-sm text-gray-500">No page matches the search and filters.</div>')
       + '</div>';
@@ -253,6 +277,12 @@
     return '<div class="min-w-0"><div class="line-clamp-2 break-words text-[13px] font-medium text-gray-800" title="' + esc(pr.name || '') + '">' + esc(pr.name || '-') + '</div><div class="truncate text-xs text-gray-500">' + esc(pr.price || '')
       + (pr.options > 1 ? '<span class="text-gray-300"> · </span>' + pr.options + ' options' : '') + '</div></div>';
   }
+  // Spec 457: the pricing check cell (read only; red lines are the checks, the hover of an amount is its quote).
+  function pricingCell(pr) {
+    return '<div class="min-w-0 text-[12px] leading-[1.35]">' + pricingLines(pr).map(function (l) {
+      return '<div class="break-words ' + (l.tone === 'red' ? 'font-medium text-red-700' : l.tone === 'muted' ? 'text-gray-400' : 'text-gray-700') + '"' + (l.title ? ' title="' + esc(l.title) + '"' : '') + '>' + esc(l.text) + '</div>';
+    }).join('') + '</div>';
+  }
   function maxToday() { return Math.max(1, Math.max.apply(null, st.data.pages.map(function (p) { return p.today || 0; }))); }
 
   function row(p) {
@@ -270,6 +300,7 @@
       + '<span role="cell" class="flex min-w-0 items-start gap-1.5 text-[13px] ' + (p.flow ? 'text-gray-700' : 'text-gray-400') + '">' + (p.flow ? '<span class="mt-0.5 text-gray-400">' + ic(D.flow, 'w-3.5 h-3.5') + '</span><span class="line-clamp-2 break-words" title="' + esc(p.flow) + '">' + esc(p.flow) + '</span>' : 'None') + '</span>'
       + '<span role="cell" class="min-w-0">' + U.statusCell(p.status, p.active) + '</span>'
       + '<div role="cell" class="min-w-0">' + product(p) + '</div>'
+      + '<div role="cell" class="min-w-0">' + pricingCell(p.pricing) + '</div>'
       + '<div role="cell" class="text-right">' + (p.today ? '<div class="text-[14px] font-semibold tabular-nums text-gray-900">' + p.today + '</div><div class="ml-auto mt-1 h-1 w-14 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-emerald-400" style="width:' + pct + '%"></div></div>' : '<span class="text-[14px] text-gray-300">0</span>') + '</div>'
       + '<div role="cell" class="min-w-0 text-[13px] text-gray-700">' + (ed.at ? esc(U.ago(ed.at)) + '<div class="truncate text-xs text-gray-400">by ' + esc(ed.by) + '</div>' : '<span class="text-gray-400">-</span>') + '</div>'
       + '<div role="cell" class="flex items-center justify-end">'
@@ -296,6 +327,7 @@
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Product</div><div class="truncate text-gray-800">' + esc((p.product || {}).price || (p.product || {}).name || 'Not set') + '</div></div>'
       + '<div><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Chats today</div><div class="font-semibold tabular-nums ' + (p.today ? 'text-gray-900' : 'text-gray-300') + '">' + (p.today || 0) + '</div></div>'
       + '<div class="min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Last edited</div><div class="truncate text-gray-700">' + (ed.at ? esc(U.ago(ed.at)) + ' <span class="text-gray-400">by ' + esc(ed.by) + '</span>' : '-') + '</div></div>'
+      + '<div class="col-span-2 min-w-0"><div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">Pricing (AI)</div>' + pricingCell(p.pricing) + '</div>'
       + '</a>'
       + '<div class="mt-3 flex gap-2"><button type="button" data-copy="' + esc(p.page) + '" class="' + U.btn.ghost + ' flex-1 justify-center">' + ic(D.copy) + 'Copy values</button>'
       + '<button type="button" data-more="' + esc(p.page) + '" aria-haspopup="menu" aria-label="More for ' + esc(p.page) + '" class="' + U.btn.ghost + ' px-2.5">' + ic(D.dots) + '</button></div>'
@@ -423,6 +455,7 @@
       + '<p>Each row is a Facebook page with a Botcake ID and token. <b>On</b> with a flow: the bot answers. On without a flow: chats are only received. <b>Off</b>: chats are not kept.</p>'
       + '<p><b>Open</b> a page to edit its product, messages, follow-ups, after order, comments and AI prompts. Nothing goes live until you press Save there; every change is kept in History with who made it.</p>'
       + '<p><b>Copy values</b> copies the whole row for Google Sheets. <b>Paste values</b> takes a Sheets row or a copied row, or values from another page, and shows each change before it is applied.</p>'
+      + '<p><b>Pricing (AI)</b> is what the page tells the customer about money: price, SF, misc fee and total, and the first of Main flow, Loop 1, 2 and 3 that states the SF or a misc fee. Red lines: the total is not the page\'s COD (PRICE), the amounts do not add up, or stages state different amounts. It is read from the stored AI analysis (daily, and after a save), never asked when the list opens.</p>'
       + '<p>Tick pages for the bulk bar: Bot on or off, Replies via, Copy values and Paste into selected. Tools has the old wide table and the AI and webhook settings.</p>'
       + '<p>You see the pages of your company' + (cfg.teamScoped === '1' ? ' that your team handles' : '') + '.</p></div>', {width: 'max-w-[560px]'});
     return d;
@@ -598,7 +631,7 @@
   return function () { offs.forEach(function (f) { f(); }); if (bar) bar.remove(); U.closeMenus(); };
   }
 
-  window.CbPagesList = {mount: mount};
+  window.CbPagesList = {mount: mount, pricingLines: pricingLines};
   var el = document.getElementById('cbp-list');
   if (el && el.dataset.mount !== 'manual') mount(el);
 })();
