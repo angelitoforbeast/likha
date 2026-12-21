@@ -23,6 +23,11 @@ class GatewayTyping
     {
         try {
             if (!BotcakeOutbox::enabled()) return;
+            // Spec 454: a meta page's typing goes straight to Meta.
+            if (ChatbotProvider::name($pageName) === ChatbotProvider::META) {
+                \App\Services\Meta\MetaTyping::start($pageName, $pageId, $psid);
+                return;
+            }
             if (ChatbotProvider::name($pageName) !== ChatbotProvider::GATEWAY) return;
             // Ang aktibong gateway ng page lang, ang URL at key ay gaya ng padala (GatewayProvider): ang token ng page doon, o
             // ang global key ng gateway. Ang typing ay off kada gateway (GATEWAY_TYPING, INCEPXIONBOT_TYPING).

@@ -117,6 +117,8 @@ class ChatbotReply extends Model
         if (!self::hasConfirm()) return [];
         $out = ['client_ref' => $clientRef];
         if ($via === \App\Services\Chatbot\ChatbotProvider::BOTCAKE && $status === 'sent') $out += ['confirmed_at' => $sentAt, 'confirmed_status' => 'sent'];
+        // Spec 454: a direct send to Meta has Meta's answer already (MetaProvider): confirmed at once, with its message ids.
+        if ($via === \App\Services\Chatbot\ChatbotProvider::META) $out += \App\Services\Meta\MetaProvider::confirmed($clientRef, $status, $sentAt);
 
         return $out;
     }

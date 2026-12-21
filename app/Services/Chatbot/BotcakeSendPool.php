@@ -490,6 +490,11 @@ class BotcakeSendPool extends TicketPool
         $id = (string) $row->request_id;
         try {
             if ($row->kind === 'chatbot') {
+                // Spec 454: a meta page's ticket (one queued before the page moved to meta) goes straight to Meta.
+                if (ChatbotProvider::name((string) $row->page_name) === ChatbotProvider::META) {
+                    $this->takeMeta($id, $row);
+                    return;
+                }
                 if (($why = $this->mismatch($row)) !== null) {
                     $this->refuse($row, $why);
                     return;
@@ -1118,6 +1123,25 @@ class BotcakeSendPool extends TicketPool
         }
         BotcakeSendQueue::finishChatbot($job['row'], $this->owner, ['status' => $fb['status'], 'error' => $fb['error'], 'http' => $fb['http'] ?? null,
             'fallback' => $job['fb']['a']['ref']] + (!empty($fb['retried']) ? ['retried' => true] : []) + self::via($job) + ['recorded' => true]);
+    }
+
+    /**
+     * Spec 454: a meta page's bot reply, sent straight to Meta now (MetaProvider, its own tries and order). The client ref is
+     * the ticket's, so a ticket taken twice never sends a message Meta already took. The page ID must still be the page's.
+     */
+    private function takeMeta(string $id, object $row): void
+    {
+        $page = (string) $row->page_name;
+        if (app(\App\Services\Meta\MetaPages::class)->pageId($page) !== (string) $row->page_id) {
+            $this->refuse($row, 'page');
+            return;
+        }
+        $ref = 'likha-pool-' . $row->request_id;
+        $messages = (array) (json_decode((string) $row->payload, true)['messages'] ?? []);
+        $o = app(\App\Services\Meta\MetaProvider::class)->send($page, (string) $row->page_id, (string) $row->psid, $messages, $ref, MessagingProvider::RESPONSE);
+        unset($o['message_ids']);
+        $this->forget($id);
+        BotcakeSendQueue::finishChatbot($row, $this->owner, $o + ['via' => ChatbotProvider::META, 'ref' => $ref]);
     }
 
     private function forget(string $id): void

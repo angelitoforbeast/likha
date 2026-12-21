@@ -329,6 +329,7 @@ class SequenceSendPool extends TicketPool
     private function laneOf(string $page): array
     {
         if (ChatbotProvider::name($page) === ChatbotProvider::GATEWAY) return ['gw:' . sha1($page), false];
+        if (ChatbotProvider::name($page) === ChatbotProvider::META) return ['meta:' . sha1($page), false]; // spec 454
         $token = $this->token($page);
 
         return [$token === '' ? '' : sha1($token), true];
@@ -405,6 +406,11 @@ class SequenceSendPool extends TicketPool
         try {
             $page = (string) $row->page_name;
             $ref = ChatbotProvider::ref();
+            // Spec 454: a meta page's step (one queued before the page moved to meta) goes straight to Meta, as UPDATE.
+            if (ChatbotProvider::name($page) === ChatbotProvider::META) {
+                $this->takeMeta($id, $row);
+                return;
+            }
             // Ang page ID ng ticket ay ang page ID ng page ngayon: kapag nagbago, walang padala (ang step ay ibinabalik).
             if (trim((string) app(PageSettings::class)->get($page, 'botcake', 'page_id')) !== (string) $row->page_id) {
                 $this->forget($id);
@@ -440,6 +446,22 @@ class SequenceSendPool extends TicketPool
         } catch (Throwable $e) {
             $this->failed($row, $e);
         }
+    }
+
+    /** Spec 454: a meta page's step, sent straight to Meta now (MetaProvider); the ref is the ticket's (never sent twice). */
+    private function takeMeta(string $id, object $row): void
+    {
+        $page = (string) $row->page_name;
+        $ref = 'likha-seq-' . $row->request_id;
+        $this->forget($id);
+        if (app(\App\Services\Meta\MetaPages::class)->pageId($page) !== (string) $row->page_id) {
+            BotcakeSendQueue::finishSequence($row, $this->owner, ['status' => 'skipped', 'error' => 'The page ID changed before the send went out', 'http' => null, 'check' => 'page_changed']);
+            return;
+        }
+        $messages = (array) (json_decode((string) $row->payload, true)['messages'] ?? []);
+        $o = app(\App\Services\Meta\MetaProvider::class)->send($page, (string) $row->page_id, (string) $row->psid, $messages, $ref, MessagingProvider::UPDATE);
+        unset($o['message_ids']);
+        BotcakeSendQueue::finishSequence($row, $this->owner, $o + ['via' => ChatbotProvider::META, 'ref' => $ref]);
     }
 
     private function queue(string $id, array $job, bool $botcake): void
