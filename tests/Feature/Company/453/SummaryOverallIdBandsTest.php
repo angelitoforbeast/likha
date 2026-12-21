@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\DB;
 use Tests\Feature\Company\Slice368dC\SliceCTestCase;
 
 /**
- * Spec 453: with two companies /summary/overall/data reads the range's order ids page by page over the matching rows
- * (`AND mo.id > ? ORDER BY mo.id LIMIT <batch>`), so the number of id reads follows the number of matching orders, not
- * the span between the range's first and last id. The orders sit in two far-apart id bands (around 10 and around
+ * Spec 453 (amendment 1): with two companies /summary/overall/data reads the range's order ids page by page over the
+ * matching rows (`ORDER BY mo.ts_date, mo.id LIMIT <batch>`, each page after the last row's (ts_date, id)), so the number
+ * of id reads follows the number of matching orders, not the span between the range's first and last id. The orders sit in two far-apart id bands (around 10 and around
  * 1,000,000,010), as on the server where the rows moved in from the other server have ids near 1e9.
  *
  * Shop L is likha's page (its orders have no side-table row), Shop I incepxion's (each order stamped with incepxion).
@@ -40,7 +40,7 @@ class SummaryOverallIdBandsTest extends SliceCTestCase
         // Every id read is kept; past READ_CAP the request is stopped (a statement error), so a walk over the whole id
         // span fails fast instead of running ~500 million reads.
         DB::listen(function ($q) {
-            if (!str_starts_with(ltrim($q->sql), 'SELECT mo.id FROM macro_output mo')) return;
+            if (!str_starts_with(ltrim($q->sql), 'SELECT mo.id')) return;
             $this->reads[] = ['query' => $q->sql, 'bindings' => $q->bindings];
             if (count($this->reads) > self::READ_CAP) throw new \RuntimeException('more than ' . self::READ_CAP . ' id reads');
         });
@@ -120,12 +120,78 @@ class SummaryOverallIdBandsTest extends SliceCTestCase
         $res->assertOk();
         $this->assertSame($whole, $batched, 'the same totals in chunks of 2');
         $this->assertCount(4, $reads, 'ceil(matching rows / batch) id reads');
-        $this->assertSame([0, 11, self::HIGH + 10, self::HIGH + 12], array_map(fn ($l) => end($l['bindings']), $reads),
-            'each read starts after the last id of the chunk before');
+        $this->assertSame([null, ['2026-12-01', 11], ['2026-12-01', self::HIGH + 10], ['2026-12-01', self::HIGH + 12]],
+            array_map(fn ($l) => $this->cursorOf($l), $reads), 'each read starts after the last row of the chunk before');
         foreach ($reads as $l) {
-            $this->assertStringContainsString('AND mo.id > ? ORDER BY mo.id LIMIT 2', $l['query']);
+            $this->assertStringContainsString('ORDER BY mo.ts_date, mo.id LIMIT 2', $l['query']);
             $this->assertStringContainsString(\App\Services\OrderEncode\OrderPages::TABLE, $l['query'], 'the company clause in the plain SELECT');
         }
+    }
+
+    /** The (ts_date, id) a read starts after: null for the first page (no cursor clause). */
+    private function cursorOf(array $read): ?array
+    {
+        if (!str_contains($read['query'], 'AND (mo.ts_date > ? OR (mo.ts_date = ? AND mo.id > ?))')) return null;
+        [$after, $same, $id] = array_slice($read['bindings'], -3);
+        $this->assertSame($after, $same, 'the same day in both places of the cursor');
+
+        return [$after, $id];
+    }
+
+    public function test_amendment_1_a_day_split_over_two_pages_with_ids_out_of_date_order_loses_no_row_and_reads_none_twice(): void
+    {
+        // Shop L's orders (likha, no side-table row) by (ts_date, id): (12-01, 40) (12-01, 41) | (12-02, 10) (12-02, 30) |
+        // (12-02, HIGH + 5) (12-03, 5). Dec 2 straddles pages 2 and 3; Dec 3's id 5 is lower than every id before it.
+        $orders = [[40, '2026-12-01'], [41, '2026-12-01'], [10, '2026-12-02'], [30, '2026-12-02'], [self::HIGH + 5, '2026-12-02'], [5, '2026-12-03']];
+        foreach ($orders as [$id, $day]) $this->order('Shop L', $id, null, $day);
+        foreach ([[20, '2026-12-02'], [self::HIGH + 6, '2026-12-03']] as [$id, $day]) $this->order('Shop I', $id, 'incepxion', $day);
+        foreach (['2026-12-02', '2026-12-03'] as $n => $day) {
+            DB::table('ads_manager_reports')->insert(['day' => $day, 'page_name' => 'Shop L', 'amount_spent_php' => 10 + $n,
+                'ad_id' => '1202500000000001' . $n, 'host_scope' => null]);
+        }
+        $range = ['start_date' => '2026-12-01', 'end_date' => '2026-12-03', 'page_name' => 'all'];
+        $shopL = fn ($res) => collect($res->json('ads_daily'))->where('page', 'Shop L')->values()->all();
+        $inserted = [];
+        DB::listen(function ($q) use (&$inserted) {
+            if (str_starts_with(ltrim($q->sql), 'INSERT INTO _mo_norm')) array_push($inserted, ...$q->bindings);
+        });
+
+        $this->actAs('likha');
+        SummaryOverallController::$moNormBatch = 2;
+        [$byPage, $reads, $res] = $this->fetch($range);
+        $res->assertOk();
+        $this->assertSame(['Shop L' => 6], $byPage);
+        $this->assertCount(4, $reads, 'three full pages of 2, then an empty read');
+        $this->assertSame([null, ['2026-12-01', 41], ['2026-12-02', 30], ['2026-12-03', 5]], array_map(fn ($l) => $this->cursorOf($l), $reads));
+        sort($inserted);
+        $expected = array_column($orders, 0);
+        sort($expected);
+        $this->assertSame($expected, $inserted, 'every order inserted once: none lost, none twice');
+        $twoCompanies = $shopL($res);
+        $this->assertNotEmpty($twoCompanies);
+
+        // A batch of 4: the page boundary falls inside Dec 2, after (12-02, 30); the next page is (12-02, HIGH + 5), (12-03, 5).
+        SummaryOverallController::$moNormBatch = 4;
+        Cache::flush();
+        $inserted = [];
+        [, $reads, $res] = $this->fetch($range);
+        $this->assertCount(2, $reads);
+        sort($inserted);
+        $this->assertSame($expected, $inserted);
+        $this->assertSame($twoCompanies, $shopL($res));
+
+        // The one-company path (one CREATE ... SELECT, no id reads) gives the same Shop L rows.
+        DB::table('page_settings')->where('value', 'incepxion')->delete();
+        DB::table(\App\Services\OrderEncode\OrderPages::TABLE)->delete();
+        DB::table('app_settings')->where('key', 'like', Company::USER_PREFIX . '%')->delete();
+        \Tests\Feature\Company\ActiveCompanies::onlyDefault();
+        \App\Services\OrderEncode\OrderPages::flush();
+        $this->assertTrue(Company::single());
+        Cache::flush();
+        [, $reads, $res] = $this->fetch($range);
+        $res->assertOk();
+        $this->assertSame([], $reads, 'one company: no id reads');
+        $this->assertSame($twoCompanies, $shopL($res), 'the same Shop L rows as the one-company path');
     }
 
     public function test_story_1_a_full_last_chunk_takes_one_more_empty_read(): void
