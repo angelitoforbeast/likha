@@ -18,7 +18,9 @@ Branch `feat/456-generate-templates` (base `origin/main` 8b3bfab6). Nothing has 
 | 9448182a | 456-4 part 5: texts read naturally (real discount, whole-phrase cuts, "2 PCS", the split sentence) and the sample file |
 | 760e7ab6 | this result, updated for 456-4 |
 | 85b52cae | 456-5: the % OFF rounded to the nearest 10, its test, and this result |
-| (last) | 456-6: the fee step on opening is the saved one or the company's default, its test, and this result |
+| 4e1e4c59 | 456-6: the fee step on opening is the saved one or the company's default, its test, and this result |
+| eb3824bd | 456-7: Pure Selling amount and quantity, the held-back fee kept out of the AI's texts, the wider forbidden list, a 0 fee is free, template bytes, bulk skip, the setting read once |
+| (last) | this result, updated for 456-7 |
 
 ## Amendments (verbatim, part of the spec)
 
@@ -113,6 +115,54 @@ Amendment 456-6 (reviewer's decision, bug found by the bot copy; record it in th
   - an unknown step falls back to the company's default;
   - source checks for the handler's order and for `read()` skipping the placeholder.
 
+Amendment 456-7 (reviewer's decisions after an independent review of 8b3bfab6..4e1e4c59; record in the result). Same branch, test-first, no push. Fix each with a test that fails before:
+
+| # | Change | Why |
+|---|---|---|
+| 1 | Pure Selling promo price: require a clean amount field (digits, optional ₱ and commas) separate from the free-text selling line; `price` saved for SHOP DETAILS must always parse with ShopDetails::price; discount() uses that amount, never a digit inside free text (GenerateOffer.php ~200, 258). | "Buy 1 Take 1 ₱299" gave an empty COD and "100% OFF" |
+| 2 | Pure quantity: don't take the first digit of the bundle text (GenerateOffer ~267, 290); use an explicit quantity field (default 1, required ≥1), shown as "PC"/"PCS" correctly. | "BUY 1 TAKE 1" saved quantity 1 |
+| 3 | Hidden fee leaking: when the fee first shows after Main Flow (Loop 1/2/3), nothing written before that point may state the fee or a fee-included total — including comment_reply_* and comment_pm and any other field the main AI call still writes. Give those calls the price without the fee and add the fee-free check to their output. | Owner: Likha/Incepxion hide the fee until the chosen loop |
+| 4 | AI slot forbidden list: also catch "P299"/"Php 299", bare amounts next to price words ("299 lang", "299 na lang"), and shipping phrases ("libreng padala", "free delivery", "shipping"); apply the same to the details filter (GenerateSlots.php:28, 158). Drop/regenerate a slot that fails, as for other forbidden words. | No prices in AI text |
+| 5 | Zero fee: a shipping fee of 0 in Current/Flexible is treated as free shipping (free layouts), never "+ ₱0". | Clean output |
+| 6 | Bulk Generate on pages without gen_inputs: don't fire a request that is sure to 422; skip those pages with a clear English reason in the bulk list ("Open Generate on this page once to set its price mode"), or prefill from gen_inputs when present. State which. | No silent bulk failures |
+| 7 | Template size: validate by bytes (≤ 60,000 bytes UTF-8) with a clear error, not chars, so a save never hits "data too long". | No 500 |
+| 8 | Check (no change unless broken): what `quantity` and `promo` held before 456 for a typical page vs now ("2", "2 PCS PROMO"), and every downstream reader (order encode / J&T / macro / ShopDetails / sheets). If any reader changes behaviour, keep the old shape for that column and list it. | Order flow must not change |
+| 9 | Perf: memoize GenerateOffer::display() per request/company; companies.blade.php must not query per row (one read for all companies). | Public server scale |
+
+Then rerun all Generate tests, the script tests, the order-encode/ShopDetails tests touched, and the full suite once (compare with base 8b3bfab6). Reply with commits, totals, whether chatbot-page-generate.js / chatbot-page-editor.js changed, and finding 8's answer.
+
+**How it was built (456-7, commit eb3824bd).** Every item has a test that failed before the fix: `PageGenerate456ReviewTest` (8 tests), two new tests in `PageGenerate450ScriptTest`, and one in `PlatformGenerate456Test`.
+1. **Pure Selling promo price.** `GenerateOffer::errors()` accepts only an amount: digits with an optional ₱, thousands commas and up to 2 decimals, above 0 (`pureAmount`). Anything else is refused with "Type the promo price as an amount, e.g. 299 or ₱1,299 (what the customer pays; the offer goes in its own field)." The offer, bundle and selling line stay free text in their own fields. The saved `price` is `₱<amount> - <offer>` and always parses with `ShopDetails::price`; the test checks this for every accepted shape. `discount()` gets that amount. The form's label is "Promo price, an amount (what the customer pays)", and the form's `hasPrice` uses the same rule.
+2. **Pure Selling quantity.** There is a new field, `pure.quantity`: "Quantity per order", default 1. When it is typed it must be a whole number of at least 1, or the form gets "Type the quantity per order: a whole number of at least 1." `Quantity` and the basics read it, never a digit of the bundle, so "BUY 1 TAKE 1" with quantity 2 gives `2` and "2 PCS". It is saved in `gen_inputs`. A saved form from before 456-7 has no quantity, so it gives 1 until the field is filled.
+3. **Held-back fee.** When the fee first shows after the Main Flow, the main and own-field AI calls get "Price: <price without the fee> for <qty> (COD; the shipping fee is added later: never state a shipping fee amount or a total with it)".
+   - Each text they write (not the templated ones; the after-order texts come after the order, so they are not checked) goes through `GenerateOffer::leaksFee`. That check reads every amount after ₱, P or PHP, the total with the fee as a bare number, and the fee as a bare number next to a shipping word.
+   - A text that states either is not offered: "The AI stated the shipping fee before Loop N: Regenerate it." A picture's words that state it are replaced by the product name.
+   - From the Main Flow on, nothing changes: the total and the fee are allowed.
+4. **Forbidden list.** The new `GenerateSlots::PRICES` covers:
+   - ₱, P or PHP with an amount ("P299", "P 299", "Php 299", "php299"), and amounts in pesos;
+   - a bare amount of 2 or more digits before "lang" or "na lang", or after "only", "for", "presyo", "price" or "halaga";
+   - "shipping", "SF", "COD", "cash on delivery", "libreng padala/delivery/shipping/hatid", "free delivery/padala" and "delivery fee".
+   The slots' forbidden list and the details filter both use it. A slot or detail that fails is dropped, so the slot gets the template's fallback and the detail stays empty. Phrases like "Isang pindot lang" and "24 oras na presko" still pass.
+5. **Zero fee.** A shipping fee of 0 in Current Setup or Flexible Offer sets the free wording ("FREE SHIPPING", "FREE SHIPPING po."), so every layout is the free one: "🚚 FREE SHIPPING FEE NA!", "Shipping Fee: FREE", no "Plus Express Delivery", never "₱0". The COD is the price alone ("₱118 - 2 PCS PROMO").
+6. **Bulk Generate: both.** A page with a saved Generate form (`gen_inputs`) starts from it. That was already the case, because `formFrom` reads it; the test now checks it. A page without one is skipped before any request, with "Open Generate on this page once to set its price mode." The check is the new `bulkSkip` (exported, tested in node).
+7. **Template size.** `GenerateTemplates::MAX` is now 60,000 bytes (UTF-8), checked with `strlen`; it was 50,000 characters. The error is "At most 60,000 bytes (bold letters and emoji count as 4): this text has N." The `page_settings.value` column is TEXT (65,535 bytes).
+8. **Finding (no change).** See "Finding 8" below.
+9. **Scale.** `GenerateOffer::display()` keeps each company's value for the current request. The cache is tied to the request object, so a new request, or `forget()`, reads again; `setDisplay()` updates it. The new `displays($slugs)` reads many companies in one query. `companies.blade.php` calls it once before the rows, and each row reads from it; the test checks for one query covering every company, and that each row still shows its own value.
+
+**Finding 8: `quantity`, `promo` and `price` before and after 456.**
+
+| Key | Before 456 (8b3bfab6) | Now (Current ₱299 × min 2, fee ₱80, offer "2 PCS PROMO") |
+|---|---|---|
+| `price` | The typed price options, `₱598 - 2 pcs` (several joined by " / "); no shipping field | `₱678 - 2 PCS PROMO` (the total with the fee) |
+| `quantity` | The form's free text as typed (`2`, `2 pcs`) | `2` |
+| `promo` | The form's free text as typed | `2 PCS PROMO` |
+
+The readers:
+- `ShopDetails::price`/`part`; order encode (`LiveOrder`, `Parse::itemPrice`, `Encoder`); the J&T payload; the macro check (`MacroOutputController`, `MacroChecker`); the Likha sheet import; Telesms; Forbeast order PUT; `PageContentCheck`; and the flow placeholders `{{PRICE}}`, `{{QUANTITY}}` and `{{promo}}`.
+- Every one still parses all three values. The bare `2` reads better than `2 pcs` did: the macro's `QUANTITY:\s*(\d+)$` now matches, but it isn't used there.
+- **No column needs its old shape.** Two things do behave differently, both on purpose:
+  - **The COD amount now includes the shipping fee.** The order's COD, the J&T COD and `PageContentCheck`'s PRICE are 678, not 598. This is spec 456's intent, since the customer pays the total, and the macro check agrees because it reads the same SHOP DETAILS.
+  - **Pure Selling's quantity.** It came from a digit of the bundle text, so "BUY 1 TAKE 1" gave 1. Item 2 fixes that with its own field.
 ## Where the templates live and how to edit them
 
 - **Data file:** `resources/generate/house.json` (40 entries plus `loop_keys` and `source_hashes`). It was built from the staff tool's own text. `tests/Fixtures/456/loop_templates.json` keeps the tool's Loop prompts, and they are checked against the tool's SHA-256.
@@ -213,6 +263,8 @@ The old rules (saved before 450, edited slightly, or saved more than 2 h after G
 
 ## Tests
 
+**After 456-7 (final run, on eb3824bd):** full suite (`likha-prun.sh`, 12 workers): 467 units, **12,091 tests**. The same 7 units fail as after 456-4: ChatbotDataSpeedTest S_207_9, CopyValuesScreenTest S_343_4, CopyValuesServerTest S_343_3, ExampleTest, ItemTableFitScriptTest and OwnerPrivate (× 4) fail the same way on base 8b3bfab6; NightRun/AstraReplayCommandTest fails only in the parallel run (alone: 19 tests OK). No failure is caused by 456. Also run green for 456-7: every Generate test file, the script tests, PlatformGenerate456Test (4) and the 78 order-encode and ShopDetails files (1,589 tests; only the PHPUnit deprecation notices they already had).
+
 **After 456-4 (final run, on 9448182a):** full suite (`likha-prun.sh`, 12 workers): 466 units, **12,078 tests**, 7 units with failures, all known: ChatbotDataSpeedTest S_207_9, CopyValuesScreenTest S_343_4, CopyValuesServerTest S_343_3, ExampleTest, ItemTableFitScriptTest, OwnerPrivate (MarketingSummaryPerfTest × 2, Read395PinTest × 2), which fail the same way on base 8b3bfab6; and NightRun/AstraReplayCommandTest, parallel only (alone: 19 tests OK). No failure is caused by 456. Before that, these were run green one by one: PageGenerate456Test (12), PageGenerate456OfferTest (10), PageGenerate456TemplateTest (5), PageGenerate456SamplesTest (4), PageGenerate421Test (9), PageGenerate450Test (13), PageGenerate450ScriptTest (5), PageType424Test (9), PageType424ScriptTest (2), PageSettings4214Test (6), PageSettings4214ScriptTest (4), PageSettings421Test (9), PageSettingsIdentity421Test (4), CompanyScanTest (6), PlatformGenerate456Test (3), DefaultFlow441Test (8), DefaultFlow441PlatformTest (6), ImportBotcakeDefaultFlow441Test (1), BookingSetup436Test (10).
 
 First run, before 456-4: full suite (`likha-prun.sh`, 12 workers): 465 units, **12,070 tests**, 10 units had failures. Every one was checked:
@@ -248,7 +300,9 @@ New tests:
   - the steps and variables sent to the editor
 - `PageGenerate456SamplesTest` (456-4): 4 tests. The three sample cases through `PageGenerate::fill` with the fixture's slots and every check listed under decision 5; the sample file is the current output; whole-phrase slot cuts; the computed discount.
 - `PlatformGenerate456Test`: 3 tests. Template edit, refusal and reset on the platform screen; the shipping setting per company; 404 for company users and on likhaaitech.com.
-- `PageGenerate450ScriptTest`: 3 new tests (the third for 456-6). The form starts from the saved form and the company's steps, every field is listed, and Select all ticks every field.
+- `PageGenerate450ScriptTest`: 5 new tests (the third for 456-6; the fourth and fifth for 456-7: the bulk skip, and Pure Selling's amount and quantity).
+- `PageGenerate456ReviewTest` (456-7): 8 tests, one or more per item (1, 2, 3 ×2, 4, 5, 7, 9).
+- `PlatformGenerate456Test`: a fourth test (456-7): one read of the shipping settings for the companies screen. The form starts from the saved form and the company's steps, every field is listed, and Select all ticks every field.
 
 ### Changed assertions (behaviour changed by this spec)
 
@@ -297,6 +351,7 @@ New tests:
 - Select all: the old `changed().filter(… !f.hand)` code must be gone. Select all is `shown().filter(function (f) { return !f.keep; })`: every field but the team's own (456-4; the test is now `…select_all_ticks_all_but_the_teams_own`).
 
 **PageType424Test**
+- `test_424_an_orders_page_generates_as_before` (456-7): its form has a shipping fee of 0, so the question says 'Price: ₱399 for 1 PC (COD, free shipping)' (was 'shipping included').
 - The form uses a price mode.
 - The question's line is 'Price: ₱399 for 1 PC (COD, shipping included)'.
 - `test_424_1_a_company_column_named_like_a_generate_input_stays_its_column` and `test_424_generate_on_an_appointments_page_…`: back to the original assertion (`business_name` and `branch_note` with a value come **unticked**), by the 456-4 hand rule.
@@ -338,6 +393,8 @@ New tests:
 - **The bot copy must go out with this release.** The bot's Generate form has no price mode, so a Generate from incepxionbot would get the 422 above.
 - **Existing Likha/Incepxion pages keep the tool's business rules** (Mae, the raffle, no refunds…) as defaults. Any other company that uses Generate today must fill its own rules before its next Generate (the 422 names each field).
 - **The discount is now computed** (456-5: rounded to the nearest 10). A Likha page whose regular price is only a little above the offer shows the rounded real percent (e.g. "20% OFF"), not the tool's fixed "70% OFF". With no regular price, or under 5% off, there is no "% OFF" line.
+- **Pure Selling pages saved before 456-7** have no quantity in `gen_inputs`, so they count 1 until the field is filled. A Pure Selling promo price saved as free text (e.g. "Buy 1 Take 1 ₱299") is now refused; the person types the amount once.
+- **The page field values are still capped by characters** (`ChatbotFields::MAX_VALUE`, 50,000), not bytes. 456-7 (7) is about templates only. A generated value that is mostly bold letters is far below that.
 - In the follow-ups, the fee is stated only where the layout has a price or shipping line.
 - When a slot is missing from the AI's answer, or breaks the forbidden list, that slot uses the house fallback. When the slots call fails, the slotted fields show an error and are not offered.
 
@@ -349,5 +406,6 @@ New tests:
   - `gen_inputs` from the page's values, to start the form from.
 - The dialog's list: every field with `new` set and no error, including unchanged ones ("Same as now"); Select all ticks every field without `keep`; "Written by hand" from the site's `hand`; `details` from the result fill the form; `notes` are shown.
 - The business rules: `required` entries start empty, show "(needed)" and must be filled (the site's 422 names the field).
+- 456-6 and 456-7: `public/js/chatbot-page-generate.js` changed (`arrivedShow`, `bulkSkip`, the Pure Selling amount and quantity fields), so the bot needs it copied again. `chatbot-page-editor.js` is unchanged.
 - The bot stores nothing new. It needs no migration and no template copy, because the site renders everything.
 - The Generate templates and shipping settings are site platform screens and are not copied to the bot.
