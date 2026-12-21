@@ -70,6 +70,7 @@ final class MetaAppSettings
         }
         self::mark(DB::table('app_settings')->whereIn('key', array_map(fn ($f) => self::PREFIX . $f, self::FIELDS))->exists());
         Cache::forget(self::CACHE);
+        MetaApp::forget();
         \App\Models\BotcakeChat::forgetPageMap(); // meta page ids join the page map only while the app is on
         if ($changed !== []) Log::info('Meta app settings saved', ['fields' => $changed, 'by' => $by]);
 
@@ -122,5 +123,6 @@ final class MetaAppSettings
     public static function forget(): void
     {
         Cache::forget(self::CACHE);
+        MetaApp::forget();
     }
 }

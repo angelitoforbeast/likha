@@ -96,6 +96,20 @@ class MetaAppScreenTest extends MetaTestCase
         $this->assertSame(0, DB::table('app_settings')->where('key', 'like', 'meta_app.%')->count());
     }
 
+    public function test_S_454_01_6_the_app_is_read_once_per_few_seconds_and_a_save_is_seen_at_once(): void
+    {
+        $this->metaApp();
+        $this->assertSame(self::APP_ID, MetaApp::current()->appId);
+        $reads = 0;
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Database\Events\QueryExecuted::class, function () use (&$reads) { $reads++; });
+        config(['services.meta_app.app_id' => '111000111']); // a read now would see this
+        for ($i = 0; $i < 50; $i++) $this->assertSame(self::APP_ID, MetaApp::current()->appId);
+        $this->assertSame(0, $reads);
+
+        $this->actingAs($this->admin())->post('/platform/meta-app', ['app_id' => '222000222']);
+        $this->assertSame('222000222', MetaApp::current()->appId);
+    }
+
     public function test_S_454_01_4_an_app_saved_on_the_screen_turns_the_webhook_on(): void
     {
         $this->actingAs($this->admin())->post('/platform/meta-app', ['app_id' => self::APP_ID, 'app_secret' => self::SECRET, 'verify_token' => self::VERIFY]);

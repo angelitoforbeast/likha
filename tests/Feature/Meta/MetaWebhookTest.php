@@ -70,6 +70,7 @@ class MetaWebhookTest extends MetaTestCase
         $this->handshake(['hub.mode' => 'subscribe', 'hub.verify_token' => '', 'hub.challenge' => '1'])->assertForbidden();
         // Only a secret: no valid app id, still off.
         config(['services.meta_app.app_secret' => self::SECRET, 'services.meta_app.app_id' => 'not-digits']);
+        \App\Services\Meta\MetaApp::forget();
         $this->webhook($body)->assertForbidden();
         Queue::assertNothingPushed();
     }

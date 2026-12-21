@@ -47,6 +47,7 @@ abstract class MetaTestCase extends ChatblastTestCase
     {
         config(['services.meta_app.app_id' => $on ? self::APP_ID : '', 'services.meta_app.app_secret' => $on ? self::SECRET : '',
             'services.meta_app.verify_token' => $on ? self::VERIFY : '', 'services.meta_app.graph_version' => 'v26.0']);
+        \App\Services\Meta\MetaApp::forget();
     }
 
     /** A page connected to the server's Meta app, as the connect flow leaves it (rows only, no Graph call). */

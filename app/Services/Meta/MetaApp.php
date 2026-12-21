@@ -25,12 +25,34 @@ final class MetaApp implements \JsonSerializable
     ) {
     }
 
-    /** The app as it is now: the saved rows (part E), else the env. */
+    /** Container key of the memo: one per app instance (a new app, e.g. each test, starts with none). */
+    private const MEMO = 'meta.app.current';
+
+    /** How long the app read is kept in a long-lived process (a queue worker), seconds. */
+    private const MEMO_SECONDS = 5.0;
+
+    /**
+     * The app as it is now: the saved rows (part E), else the env. Kept 5 s per process (echoes, menus and every send read
+     * it), so a busy worker makes no settings read per call; a save on the screen forgets it at once (forget()).
+     */
     public static function current(): self
     {
+        $c = app();
+        if ($c->bound(self::MEMO)) {
+            [$at, $app] = $c->make(self::MEMO);
+            if (microtime(true) - $at < self::MEMO_SECONDS) return $app;
+        }
         $v = MetaAppSettings::values();
+        $app = new self(trim($v['app_id']), trim($v['app_secret']), trim($v['verify_token']), self::version($v['graph_version']), trim($v['login_config_id']));
+        $c->instance(self::MEMO, [microtime(true), $app]);
 
-        return new self(trim($v['app_id']), trim($v['app_secret']), trim($v['verify_token']), self::version($v['graph_version']), trim($v['login_config_id']));
+        return $app;
+    }
+
+    /** Forgets the kept app read (after a save, or a test changing the config). */
+    public static function forget(): void
+    {
+        app()->forgetInstance(self::MEMO);
     }
 
     /** Is the server's Meta app set up (a valid app id and a secret)? */

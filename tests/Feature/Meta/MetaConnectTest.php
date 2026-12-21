@@ -29,6 +29,7 @@ class MetaConnectTest extends MetaTestCase
         \Illuminate\Support\Facades\Artisan::call('migrate', ['--path' => ['database/migrations/2026_11_03_100000_add_replaced_by_to_page_settings.php']]);
         $this->metaApp();
         config(['services.meta_app.login_config_id' => '555000111']);
+        \App\Services\Meta\MetaApp::forget();
     }
 
     /** @param list<array{id: string, name: string, tasks?: list<string>}> $pages */
