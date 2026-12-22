@@ -3,7 +3,7 @@
 <html lang="en" x-data="overallUI({{ ($isCEO ?? false) ? 'true' : 'false' }}, {{ ($isMarketingOIC ?? false) ? 'true' : 'false' }})" x-cloak>
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1" />
   <title>Overall Summary • Likha</title>
 
   <script src="https://cdn.tailwindcss.com"></script>
@@ -13,7 +13,6 @@
   <style>
     [x-cloak]{display:none!important}
     .flatpickr-calendar{z-index:9999!important}
-    body { overflow-x: hidden; }
     /* Items column auto-width */
     .items-cell { min-width: 320px; max-width: 500px; }
     /* A single page's rows also hold Net Profit: a narrower minimum keeps the table inside 1366 px */
@@ -24,6 +23,44 @@
     .items-cell .item-name:hover { text-decoration: underline; }
     .items-cell .item-cost { white-space: nowrap; color: #6b7280; text-align: right; flex-shrink: 0; font-size: 10px; }
     .items-cell .item-cod { white-space: nowrap; color: #059669; text-align: right; flex-shrink: 0; font-size: 10px; }
+    /* 461-1: the column header and the Total row (the same row, not a copy) stay in view while the rows move. A sticky cell does
+       not take its row's border along: ::before draws the same two pixels. */
+    @media screen {
+      .table-head { position: sticky; top: 0; z-index: 20; }
+      .total-row > td { position: sticky; bottom: 0; z-index: 10; background-color: #eff6ff; }
+      .total-row > td::before { content: ""; position: absolute; left: 0; right: 0; top: -2px; height: 2px; background-color: #93c5fd; }
+    }
+    /* 461-1: frozen() below says when there is room for it: the page is as high as the screen, everything above the rows stays
+       where it is (with tighter spacing) and only the table's own box scrolls. Without room the whole page scrolls. */
+    @media screen {
+      body.frozen { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+      body.frozen .title-bar { height: 40px; }
+      body.frozen > main { flex: 1 1 0%; min-height: 0; gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+      body.frozen > main > * { flex: none; }
+      body.frozen .card { padding: 6px 12px 8px; }
+      body.frozen .filters label { margin-bottom: 0; }
+      body.frozen .filters input:not([type=checkbox]) { padding-top: 4px; padding-bottom: 4px; }
+      body.frozen .filters svg.absolute { top: 9px; }
+      body.frozen .filters .checks { gap: 2px; }
+      body.frozen .filters .buttons { margin-top: 6px; }
+      body.frozen .filters .buttons button { padding-top: 4px; padding-bottom: 4px; }
+      body.frozen .page-cards { flex-direction: row; gap: 8px; }
+      body.frozen .page-cards .kpis { flex: 1 1 0%; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+      body.frozen .page-cards .kpis > div { padding: 2px 12px; }
+      body.frozen .page-cards .card { flex: 2 1 0%; }
+      body.frozen .page-cards th, body.frozen .page-cards td { padding-top: 3px; padding-bottom: 3px; }
+      body.frozen .card-title { margin-bottom: 4px; }
+      body.frozen .card-title .note { order: 0; width: auto; flex: 1 1 0%; }
+      body.frozen > main > .table-card { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+      body.frozen .table-box { flex: 0 1 auto; min-height: 0; overflow: auto; outline: none; scroll-padding: 80px 0 100px; }
+      /* Lower rows: less space around the values, and the texts of the date and of Realized → Expected break less. */
+      body.frozen .table-box th, body.frozen .table-box td { padding: 4px 6px; }
+      body.frozen .table-box [data-col=date] { min-width: 88px; }
+      body.frozen .table-box [data-col=items_with_costs] { min-width: 90px; }
+      body.frozen .table-box [data-col=settlement] { min-width: 135px; }
+      body.frozen .table-box .items-cell { min-width: 220px; }
+      body.frozen .table-box .items-cell-narrow { min-width: 160px; }
+    }
     /* Loading spinner inline */
     .spinner-inline { border: 2px solid #e5e7eb; border-top: 2px solid #3b82f6; border-radius: 50%; width: 18px; height: 18px; animation: spin 0.8s linear infinite; display: inline-block; vertical-align: middle; }
     @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
@@ -56,20 +93,21 @@
     .col-sort-item .col-idx { color: #9ca3af; font-size: 11px; flex-shrink: 0; }
   </style>
 </head>
-<body class="bg-gray-100 text-gray-900">
+<body class="bg-gray-100 text-gray-900" :class="frozen() && 'frozen'"
+      @resize.window="viewport = [innerWidth, innerHeight]" @keydown.window="scrollKey($event)">
   <!-- Top bar -->
-  <nav class="bg-white border-b sticky top-0 z-40">
+  <nav class="bg-white border-b">
     <div class="w-full mx-auto px-2 sm:px-3 lg:px-4">
-      <div class="h-16 flex items-center justify-between">
+      <div class="title-bar h-16 flex items-center justify-between">
         <div class="font-semibold text-lg">Overall Summary</div>
         <div class="text-sm text-gray-500" x-text="dateLabel"></div>
       </div>
     </div>
   </nav>
 
-  <main class="w-full mx-auto px-2 sm:px-3 lg:px-4 py-4 space-y-4">
+  <main class="w-full mx-auto px-2 sm:px-3 lg:px-4 py-4 flex flex-col gap-4">
     <!-- Filters -->
-    <section class="bg-white rounded-xl shadow p-3">
+    <section class="card filters bg-white rounded-xl shadow p-3">
       <div class="grid md:grid-cols-6 gap-3 items-end">
         <!-- Page filter (searchable) -->
         <div class="md:col-span-2 relative" x-data="{ open: false, search: '' }">
@@ -134,7 +172,7 @@
                  class="w-full border border-gray-300 p-2 rounded-md shadow-sm cursor-pointer bg-white" readonly>
         </div>
 
-        <div class="flex flex-col gap-2">
+        <div class="checks flex flex-col gap-2">
           <template x-if="isCEO">
             <div class="flex items-center gap-2">
               <input id="showAllColumns" type="checkbox" class="w-4 h-4" x-model="showAllColumns" @change="writeAddress()">
@@ -149,7 +187,7 @@
       </div>
 
       <!-- Quick Date Filter Buttons -->
-      <div class="flex flex-wrap gap-2 mt-3">
+      <div class="buttons flex flex-wrap gap-2 mt-3">
         <!-- All Pages: one row per page or one row per date (a single page is always per date) -->
         <div x-show="filters.page_name === 'all'" role="group" aria-label="Rows" class="inline-flex rounded border border-blue-600 overflow-hidden text-sm font-medium">
           <button type="button" class="px-3 py-2 transition-colors" :aria-pressed="!isPerDate()"
@@ -209,7 +247,8 @@
     </section>
 
     <!-- KPI row: Actual RTS + Target CPP + Breakeven CPP (top, single line) -->
-    <section class="grid grid-cols-1 md:grid-cols-3 gap-3" x-show="filters.page_name !== 'all'">
+    <div class="page-cards flex flex-col gap-4" x-show="filters.page_name !== 'all'">
+    <section class="kpis grid grid-cols-1 md:grid-cols-3 gap-3">
       <div class="bg-white rounded-xl shadow p-4 flex items-center justify-between">
         <div>
           <div class="font-semibold">Actual RTS</div>
@@ -234,8 +273,8 @@
     </section>
 
     <!-- Page Summary (single page only) -->
-    <section class="bg-white rounded-xl shadow p-3" x-show="filters.page_name !== 'all'">
-      <div class="flex items-center justify-between mb-2">
+    <section class="card bg-white rounded-xl shadow p-3">
+      <div class="card-title flex items-center justify-between mb-2">
         <div class="font-semibold">Page Summary</div>
         <div class="text-xs text-gray-500">Computed on the server</div>
       </div>
@@ -275,25 +314,26 @@
       </div>
     </section>
 
+    </div>
+
     <!-- Daily Table -->
-    <section class="bg-white rounded-xl shadow p-3">
-      <div class="flex items-center justify-between mb-2">
+    <section class="card table-card bg-white rounded-xl shadow p-3">
+      <div class="card-title flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-2">
         <div class="font-semibold">Daily Ad Spend</div>
+        <p x-show="isByDate()" class="note order-last w-full text-xs text-gray-600">Net Profit of recent dates is not final: their parcels are still in transit. Realized → Expected shows how much is settled.</p>
         <div class="text-xs text-gray-500">
           Source: ads_manager_reports + macro_output + from_jnts + cogs
         </div>
       </div>
 
-      <p x-show="isByDate()" class="mb-2 text-xs text-gray-600">Net Profit of recent dates is not final: their parcels are still in transit. Realized → Expected shows how much is settled.</p>
-
-      <div class="overflow-x-visible">
+      <div class="table-box" x-ref="tableBox" tabindex="0" role="region" aria-label="Daily Ad Spend">
         <!-- LIMITED COLUMNS -->
         <template x-if="!isCEO || (isCEO && !showAllColumns)">
         <table class="min-w-full w-full text-xs">
-          <thead class="bg-gray-50 sticky top-16 z-20">
+          <thead class="table-head bg-gray-50">
             <tr class="text-left text-gray-600">
               <template x-for="col in activeColumns('limited')" :key="col.key">
-                <th class="px-2 py-2 col-draggable"
+                <th class="px-2 py-2 col-draggable" :data-col="col.key"
                     :class="[col.align === 'right' ? 'text-right' : '', col.sortable ? 'sortable' : '']"
                     @click="col.sortable && sortBy(col.sortKey || col.key)"
                     draggable="true"
@@ -319,9 +359,9 @@
             </template>
             <template x-for="row in filteredRows()" :key="(row.date ?? '') + '|' + (row.page ?? '') + '|' + (row.is_total?'1':'0')">
               <tr class="border-t"
-                  :class="row.is_total ? 'bg-blue-50 font-bold border-t-2 border-blue-300' : 'hover:bg-gray-50'">
+                  :class="row.is_total ? 'total-row bg-blue-50 font-bold border-t-2 border-blue-300' : 'hover:bg-gray-50'">
                 <template x-for="col in activeColumns('limited')" :key="col.key">
-                  <td class="px-2 py-2"
+                  <td class="px-2 py-2" :data-col="col.key"
                       :class="[col.align === 'right' ? 'text-right' : '', col.key === 'items_with_costs' && !isPerDate() ? (isByDate() ? 'items-cell items-cell-narrow' : 'items-cell') : '']">
                     <template x-if="col.key === 'items_with_costs'">
                       <span x-html="fmtItemsWithCosts(row.items_with_costs)"></span>
@@ -340,10 +380,10 @@
         <!-- FULL COLUMNS (CEO) -->
         <template x-if="isCEO && showAllColumns">
         <table class="min-w-full w-full text-xs">
-          <thead class="bg-gray-50 sticky top-16 z-20">
+          <thead class="table-head bg-gray-50">
             <tr class="text-left text-gray-600">
               <template x-for="col in activeColumns('full')" :key="col.key">
-                <th class="px-2 py-2 col-draggable"
+                <th class="px-2 py-2 col-draggable" :data-col="col.key"
                     :class="[col.align === 'right' ? 'text-right' : '', col.sortable ? 'sortable' : '']"
                     @click="col.sortable && sortBy(col.sortKey || col.key)"
                     draggable="true"
@@ -369,9 +409,9 @@
             </template>
             <template x-for="row in filteredRows()" :key="(row.date ?? '') + '|' + (row.page ?? '') + '|' + (row.is_total?'1':'0')">
               <tr class="border-t"
-                  :class="row.is_total ? 'bg-blue-50 font-bold border-t-2 border-blue-300' : 'hover:bg-gray-50'">
+                  :class="row.is_total ? 'total-row bg-blue-50 font-bold border-t-2 border-blue-300' : 'hover:bg-gray-50'">
                 <template x-for="col in activeColumns('full')" :key="col.key">
-                  <td class="px-2 py-2"
+                  <td class="px-2 py-2" :data-col="col.key"
                       :class="[col.align === 'right' ? 'text-right' : '', col.key === 'items_with_costs' && !isPerDate() ? 'items-cell' : '']">
                     <template x-if="col.key === 'items_with_costs'">
                       <span x-html="fmtItemsWithCosts(row.items_with_costs)"></span>
@@ -554,6 +594,22 @@
         isPerDate(){ return this.filters.page_name === 'all' && this.filters.view === 'date'; },
         // Each row is a date: per date, or a single page
         isByDate(){ return this.filters.page_name !== 'all' || this.filters.view === 'date'; },
+
+        // 461-1: the top stays only where three rows or more fit between the column header and the Total row (the heights were
+        // measured per view); on a phone or a lower screen the whole page scrolls.
+        viewport: [0, 0], // the window's width and height: init() and each resize
+        frozen(){
+          const [width, height] = this.viewport;
+          const least = (this.filters.page_name !== 'all' ? 720 : 600) + (width < 1200 ? 60 : 0); // narrower: the buttons take two lines
+          return width >= 1024 && height >= least;
+        },
+        // The keys that scroll go to the rows, unless they are typed in a field: the page itself has nothing to scroll then.
+        scrollKey(e){
+          if (!this.frozen() || this.showColModal || e.ctrlKey || e.altKey || e.metaKey) return;
+          if (!['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+          if (e.target.closest?.('input:not([type=checkbox]), select, textarea, .flatpickr-calendar')) return;
+          this.$refs.tableBox.focus({ preventScroll: true });
+        },
 
         // ===== Column order helpers =====
         activeColumns(type) {
@@ -1058,6 +1114,7 @@
         },
 
         async init(){
+          this.viewport = [window.innerWidth, window.innerHeight];
           this.readAddress();
           this.setDateLabel();
           window.addEventListener('popstate', () => { // Back and Forward
