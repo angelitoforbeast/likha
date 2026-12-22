@@ -56,7 +56,7 @@ class IndustryTest extends Signup414TestCase
     {
         $owner = $this->person('likha', 'Owner', 'owner.likha@example.test');
         $this->actingAs($owner);
-        $page = $this->get(self::INCEPXION . '/company/profile');
+        $page = $this->get(self::INCEPXION . '/company/settings');
         $page->assertOk()->assertSee('Company profile')->assertSee('Industry')->assertSee('Business type')->assertSee('Likha');
 
         // Spec 436 (was: the Owner also changed the Business type here): another business type is refused and nothing
@@ -65,7 +65,7 @@ class IndustryTest extends Signup414TestCase
             ->assertForbidden();
         $this->assertNull(CompanyProfile::industry('likha'));
         $this->post(self::INCEPXION . '/company/profile', ['industry' => 'medical_clinic', 'profile' => 'Clinic.'])
-            ->assertRedirect('/company/profile');
+            ->assertRedirect('/company/settings');
         $this->assertSame('medical_clinic', CompanyProfile::industry('likha'));
         $this->assertSame('orders', CompanyProfile::businessType('likha'));
         $this->assertSame('Clinic.', CompanyProfile::profile('likha'));
@@ -74,16 +74,16 @@ class IndustryTest extends Signup414TestCase
         $this->assertSame('orders', CompanyProfile::businessType('incepxion'));
 
         $this->post(self::INCEPXION . '/company/profile', ['industry' => 'other', 'industry_other' => 'Vet'])
-            ->assertRedirect('/company/profile');
+            ->assertRedirect('/company/settings');
         $this->assertSame(['other', 'Vet'], [CompanyProfile::industry('likha'), CompanyProfile::industryOther('likha')]);
-        $this->post(self::INCEPXION . '/company/profile', ['industry' => '', 'business_type' => 'orders'])->assertRedirect('/company/profile');
+        $this->post(self::INCEPXION . '/company/profile', ['industry' => '', 'business_type' => 'orders'])->assertRedirect('/company/settings');
         $this->assertNull(CompanyProfile::industry('likha'));
         $this->post(self::INCEPXION . '/company/profile', ['industry' => 'casino', 'business_type' => 'orders'])->assertSessionHasErrors('industry');
 
         $this->signOut();
         $ceo = $this->person('incepxion', 'CEO', 'ceo.i@example.test');
         $this->actingAs($ceo);
-        $this->post(self::INCEPXION . '/company/profile', ['industry' => 'online_store', 'business_type' => 'orders'])->assertRedirect('/company/profile');
+        $this->post(self::INCEPXION . '/company/profile', ['industry' => 'online_store', 'business_type' => 'orders'])->assertRedirect('/company/settings');
         $this->assertSame('online_store', CompanyProfile::industry('incepxion'));
         $this->assertSame('', (string) CompanyProfile::industry('likha'));
     }

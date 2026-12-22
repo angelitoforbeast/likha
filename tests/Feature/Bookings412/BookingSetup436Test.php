@@ -168,8 +168,8 @@ class BookingSetup436Test extends BookingTestCase
             $this->assertSame(self::ONLY, $this->assertError($this->id('PUT', 'bookings/setup/settings', $who, ['page' => self::PAGE, 'business_type' => 'appointments']), 403, 'forbidden')['message']);
             // Company profile: a different type is refused; a save without one keeps it (the Industry no longer changes it).
             $this->actingAs($who)->post('/company/profile', ['industry' => 'dental_clinic', 'business_type' => 'appointments'])->assertForbidden()->assertSee(self::ONLY);
-            $this->actingAs($who)->post('/company/profile', ['industry' => 'dental_clinic', 'profile' => 'Clinic.'])->assertRedirect('/company/profile');
-            $this->actingAs($who)->post('/company/profile', ['industry' => 'dental_clinic', 'business_type' => 'orders'])->assertRedirect('/company/profile');
+            $this->actingAs($who)->post('/company/profile', ['industry' => 'dental_clinic', 'profile' => 'Clinic.'])->assertRedirect('/company/settings');
+            $this->actingAs($who)->post('/company/profile', ['industry' => 'dental_clinic', 'business_type' => 'orders'])->assertRedirect('/company/settings');
         }
         $this->assertSame('orders', BusinessType::of('likha'));
         $this->assertSame('orders', CompanyProfile::businessType('likha'));
@@ -177,7 +177,7 @@ class BookingSetup436Test extends BookingTestCase
         $this->assertNotSame(30, app(\App\Services\Bookings\BookingSettings::class)->of(self::PAGE)['slot_step'], 'nothing of the refused save is kept');
 
         // The screens show it, with no control.
-        $profile = $this->actingAs($this->ceo)->get('/company/profile')->assertOk()->assertSee('Business type')->assertSee('Orders')->getContent();
+        $profile = $this->actingAs($this->ceo)->get('/company/settings')->assertOk()->assertSee('Business type')->assertSee('Orders')->getContent();
         $this->assertStringNotContainsString('name="business_type"', $profile);
         $integrations = $this->actingAs($this->ceo)->get('/owner/integrations')->assertOk()->assertSee('Business type')->assertSee(self::ONLY)->getContent();
         $this->assertStringNotContainsString('id="business-type"', $integrations);
