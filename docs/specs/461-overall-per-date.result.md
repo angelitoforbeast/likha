@@ -117,3 +117,95 @@ The 12 base reds are red in both runs. The two others are not from this change:
 ## Way back
 Release f6ee0b45 again. There is no data to undo. Cached per-date answers expire in ten minutes, and saved column orders are
 read by the old page as before or replaced by its default order.
+
+## Amendment 461-1: the top, the column header and the Total row stay in view
+
+Base 95e85171 (fast-forward). View only: no change to the controller, the numbers or another page.
+
+### What it does
+- The page is as high as the window. The title bar, the filter card, a single page's cards and its Page Summary, the "Daily Ad
+  Spend" line with its note and the column header stay; the Total row stays at the bottom. Only the rows between them move.
+- With all columns, the header, the rows and the Total row move sideways together inside the table's box. Its sideways scrollbar is
+  at the bottom of the window, always in reach.
+- The Total row is the table's own last row, not a copy.
+
+### Where the switch lies
+The top stays when the window (without the browser's own bars) is at least 1024 px wide and at least this high:
+
+| Width | Per page, Per date | A single page |
+|---|---|---|
+| 1200 px or more | 600 px | 720 px |
+| 1024 to 1199 px (the buttons take two lines) | 660 px | 780 px |
+
+Below that, and on every phone, the whole page scrolls: the top scrolls away and only the column header and the Total row stay.
+So on a 1366x768 laptop, where the browser leaves about 650 px, Per page and Per date keep the top and a single page does not: its
+cards and Page Summary leave no room for three rows. A window zoomed in counts as a smaller one.
+
+### Whole rows on the screen (made-up data, 30 rows)
+"Opened" is right after opening; "scrolled" is the least and the most while the rows move. Before, the Total row was not on the
+screen, and scrolling took the filters away.
+
+| View | 1366x768 before | 1366x768 now | 1366x650 before | 1366x650 now |
+|---|---|---|---|---|
+| Per date | opened 4, scrolled 5-7 | opened 7, scrolled 6-7 | opened 3, scrolled 4-6 | opened 5, scrolled 4-5 |
+| Per date, all columns | 3, 3-6 | 5, 5-6 | 2, 2-4 | 3, 3-4 |
+| Per page | 3, 4-5 | 6, 6-7 | 2, 3-4 | 4, 4-5 |
+| Per page, all columns | 3, 3-4 | 5, 5-6 | 2, 2-3 | 4, 3-4 |
+| Single page | 0, 4-5 | 4, 3-4 | 0, 3-4 | 0, 2-4 (page scrolls) |
+| Single page, all columns | 0, 3-5 | 4, 3-4 | 0, 2-4 | 0, 2-3 (page scrolls) |
+
+A page or date with many items has a taller row, so fewer fit.
+
+### Lines (`resources/views/summary/overall.blade.php`)
+- 6 the phone's smallest zoom; 26-32 the sticky header and Total row; 33-63 the frozen layout, for the screen only.
+- 96-97 the class on the page, the window's size and the keys; 99-110 title bar, main and filter card; 250-316 the single page's
+  cards; 320-329 the table's card, its title line with the note, and the table's box; 333, 362, 383, 412 header and Total row.
+- 598-613 `frozen()` and `scrollKey()`; 1117 the size at the start.
+
+Removed: `sticky top-16` on the header, the sticky title bar and `overflow-x: hidden` on the page.
+
+### Tests
+`AddressTest`: `test_461_1_the_total_row_...`, `test_461_1_the_frozen_layout_...`, and `test_461_1_the_top_stays_only_...` (11 window
+sizes). All 13 fail on the page before.
+
+| Folder | Result |
+|---|---|
+| tests/Feature/SummaryOverall | OK, 68 tests |
+| tests/Feature/Company/461 | OK, 6 |
+| tests/Feature/Company/453 | OK, 6 |
+| tests/Feature/Company/455 | OK, 16 |
+
+### Checked in Chrome (made-up data, 30 dates, 30 pages, and a table of three dates)
+- 1366x768, 1366x650, 1366x560, 1024x768, 1024x600 and 390x844, at the top, middle and end. Where a table is wider, the sideways end
+  too: every header cell and Total cell in line, and with the frozen top the window itself has nothing to scroll.
+- The Total row's top edge has the same pixels in its normal place and when it stays at the bottom.
+- After scrolling: sorting, dragging a column (the row stays equal to its data and in line), the item filter, Show all rows.
+- Page Down, arrows, Home and End move the rows: right after opening, after a click on a button and on a checkbox. In a text field
+  the keys stay with the field.
+- The page list, item list, date picker and column window lie on top and inside the window.
+- Printing: all 30 rows and the Total row, the header repeated on each sheet, as a normal page.
+- Loading, no data and a failed request.
+
+### Rulings
+- The rows got lower too, only while the top stays: less space around the values, and a minimum width for the date and for Realized →
+  Expected, so they break into fewer lines. With the top tightened alone, a single page showed one row at 1366x768. Text sizes are
+  the same.
+- While the top stays, a single page's three cards stand in a column beside its Page Summary, not above it. One under the other
+  they left no room for the rows.
+- Where the whole page scrolls, the title bar scrolls away as well: only the header and the Total row stay.
+- On a phone the page can no longer be zoomed out below its normal size. Without that limit a phone takes the wide table as the
+  window's size, and the bottom of that "window" is far below the screen. In return the columns to the right can now be reached by
+  swiping, which replaces the last risk above.
+
+### Open
+- Ctrl+F itself was not tried: Chrome without a window has no find bar. The rows are all in the page, and a row brought into view by
+  the browser stops between the header and the Total row.
+- The phone was Chrome's phone mode at 390 px, not a real one, and Safari was not tried.
+- Where the whole page scrolls, the Total row shows once the table itself reaches the screen, not while only the cards above it are
+  on the screen.
+
+Screenshots in `docs/specs/461-screens/`: `461-1-all-columns-top-1366x768.png`, `461-1-all-columns-middle-1366x768.png`,
+`461-1-all-columns-sideways-1366x768.png`, `461-1-per-page-middle-1366x768.png`, `461-1-per-date-middle-1366x768.png`,
+`461-1-single-page-middle-1366x768.png`, `461-1-per-date-middle-390.png`.
+
+Way back: revert the commit "feat(summary): 461-1 ..."; nothing is stored.
