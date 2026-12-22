@@ -65,7 +65,7 @@ class MetaAppScreenTest extends MetaTestCase
         $this->assertNull(DB::table('app_settings')->where('key', 'meta_app.graph_version')->value('value')); // the same as the env: no row
         $this->get('/platform/meta-app')->assertSee('111222333444')->assertSee('Saved here')->assertDontSee(self::NEW_SECRET)->assertDontSee(self::NEW_VERIFY)
             ->assertSee('/api/meta/webhook')->assertSee('/api/meta/deauthorize')->assertSee('/api/meta/data-deletion')->assertSee('/meta/pages/callback')
-            ->assertSee('/privacy');
+            ->assertSee('/privacy')->assertSee('/terms');
         Log::shouldHaveReceived('info')->withArgs(fn ($m, $c = []) => $m === 'Meta app settings saved')->once();
         Log::shouldNotHaveReceived('info', [\Mockery::any(), \Mockery::on(fn ($c) => str_contains(json_encode($c), self::NEW_SECRET))]);
 

@@ -229,8 +229,13 @@ class MetaConnectTest extends MetaTestCase
 
     public function test_S_454_12_2_the_privacy_and_data_deletion_pages_are_public(): void
     {
-        $this->get('/privacy')->assertOk()->assertSee('Privacy policy');
+        // Amendment 454-1: public (no sign-in) while the server has a Meta app (setUp), 404 without one.
+        $this->get('/privacy')->assertOk()->assertSee('Privacy Policy');
         $this->get('/data-deletion')->assertOk()->assertSee('Data deletion');
+        $this->get('/terms')->assertOk()->assertSee('Terms of Service');
+        $this->metaApp(false);
+        $this->get('/privacy')->assertNotFound();
+        $this->get('/data-deletion')->assertNotFound();
     }
 
     private function twoMetaCompanies(): array
