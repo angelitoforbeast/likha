@@ -69,6 +69,11 @@ class ChatblastNav
         if (\App\Http\Controllers\ChatbotOwnersController::opens($role)) {
             $items[] = ['label' => 'Owners', 'url' => '/chatbot/owners', 'active' => request()->is('chatbot/owners*')];
         }
+        // Spec 454: the pages on the server's own Meta app, only when the server has one, for the Owner and CEOs.
+        $user = \Illuminate\Support\Facades\Auth::user();
+        if (\App\Services\Meta\MetaApp::on() && $user instanceof \App\Models\User && $user->isCeoOrOwner()) {
+            $items[] = ['label' => 'Meta pages', 'url' => '/meta/pages', 'active' => request()->is('meta/pages*')];
+        }
 
         return $items;
     }

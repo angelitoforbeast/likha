@@ -53,6 +53,8 @@ class BotcakeOutbox implements Outbox
     private static function leftOut(array $messages, ?string $via, ?string $route): array
     {
         if (in_array($via, Gateways::ALL, true) && Gateways::buttonsOn($route)) return $messages;
+        // Spec 454: a direct send to Meta carries the buttons and quick replies itself.
+        if ($via === ChatbotProvider::META) return $messages;
 
         return array_map(fn ($m) => is_array($m) && (!empty($m['buttons']) || !empty($m['quick_replies'])) ? $m + ['left_out' => true] : $m, $messages);
     }

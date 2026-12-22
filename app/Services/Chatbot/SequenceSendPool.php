@@ -328,7 +328,9 @@ class SequenceSendPool extends TicketPool
     /** Ang lane ng page: [key, botcake?]; ang key ng Botcake ay ang sha1 ng token (kahati ng lahat ng padala sa page). */
     private function laneOf(string $page): array
     {
-        if (ChatbotProvider::name($page) === ChatbotProvider::GATEWAY) return ['gw:' . sha1($page), false];
+        $way = ChatbotProvider::name($page); // read once (spec 454 review: no second read per claim)
+        if ($way === ChatbotProvider::GATEWAY) return ['gw:' . sha1($page), false];
+        if ($way === ChatbotProvider::META) return ['meta:' . sha1($page), false]; // spec 454
         $token = $this->token($page);
 
         return [$token === '' ? '' : sha1($token), true];
@@ -405,6 +407,12 @@ class SequenceSendPool extends TicketPool
         try {
             $page = (string) $row->page_name;
             $ref = ChatbotProvider::ref();
+            // Spec 454: a meta page's step (one queued before the page moved to meta) goes straight to Meta, as UPDATE.
+            $way = ChatbotProvider::name($page);
+            if ($way === ChatbotProvider::META) {
+                $this->takeMeta($id, $row);
+                return;
+            }
             // Ang page ID ng ticket ay ang page ID ng page ngayon: kapag nagbago, walang padala (ang step ay ibinabalik).
             if (trim((string) app(PageSettings::class)->get($page, 'botcake', 'page_id')) !== (string) $row->page_id) {
                 $this->forget($id);
@@ -412,7 +420,7 @@ class SequenceSendPool extends TicketPool
                 return;
             }
             $messages = (array) (json_decode((string) $row->payload, true)['messages'] ?? []);
-            if (ChatbotProvider::name($page) === ChatbotProvider::GATEWAY) {
+            if ($way === ChatbotProvider::GATEWAY) {
                 $gp = new GatewayProvider();
                 $q = $gp->request($page, (string) $row->page_id, (string) $row->psid, $messages, $ref, MessagingProvider::UPDATE);
                 if ($q === null) {
@@ -440,6 +448,52 @@ class SequenceSendPool extends TicketPool
         } catch (Throwable $e) {
             $this->failed($row, $e);
         }
+    }
+
+    /**
+     * Spec 454: a meta page's step goes straight to Meta, in the page's meta lane (every ready job at once); the ref is the
+     * ticket's (never sent twice).
+     */
+    private function takeMeta(string $id, object $row): void
+    {
+        $page = (string) $row->page_name;
+        if (app(\App\Services\Meta\MetaPages::class)->pageId($page) !== (string) $row->page_id) {
+            $this->forget($id);
+            BotcakeSendQueue::finishSequence($row, $this->owner, ['status' => 'skipped', 'error' => 'The page ID changed before the send went out', 'http' => null, 'check' => 'page_changed']);
+            return;
+        }
+        $this->queue($id, ['row' => $row, 'provider' => ChatbotProvider::META, 'req' => [], 'attempt' => 0, 'lane' => 'meta:' . sha1($page), 'secret' => '',
+            'gateway' => null, 'ref' => 'meta-seq-' . $row->request_id, 'notBefore' => 0.0,
+            'meta' => (array) (json_decode((string) $row->payload, true)['messages'] ?? [])], false);
+    }
+
+    /**
+     * Spec 454 review: one try to Meta (MetaProvider::handBack, no wait in the loop); a send the page limit or Meta's rate
+     * limit stopped goes back in its lane with a delay (BotcakeSendPool::metaDelay), never holding up the other lanes.
+     */
+    private function issueMeta(string $id): ?float
+    {
+        $job = $this->jobs[$id] ?? null;
+        if ($job === null) return null;
+        $row = $job['row'];
+        if (!BotcakeSendQueue::owns($row, $this->owner)) {
+            $this->forget($id);
+            return null;
+        }
+        $at = $this->clock->now();
+        $o = app(\App\Services\Meta\MetaProvider::class)->handBack()->send((string) $row->page_name, (string) $row->page_id, (string) $row->psid,
+            $job['meta'], $job['ref'], MessagingProvider::UPDATE);
+        if (($delay = BotcakeSendPool::metaDelay($o, $job['attempt'])) !== null) {
+            $this->jobs[$id]['attempt'] += ($o['retry'] ?? null) === 'meta' ? 1 : 0;
+            $this->jobs[$id]['notBefore'] = $this->clock->now() + $delay;
+            $this->lanes[$job['lane']]['queue'][] = $id;
+            return $at;
+        }
+        unset($o['retry'], $o['wait'], $o['message_ids']);
+        $this->forget($id);
+        BotcakeSendQueue::finishSequence($row, $this->owner, $o + ['via' => ChatbotProvider::META, 'ref' => $job['ref']]);
+
+        return $at;
     }
 
     private function queue(string $id, array $job, bool $botcake): void
@@ -580,6 +634,8 @@ class SequenceSendPool extends TicketPool
     /** Spec 368c #21: the call goes out as the ticket's company (TicketPool::asTicket). */
     private function issue(string $id): ?float
     {
+        if (isset($this->jobs[$id]['meta'])) return $this->asTicket($id, fn () => $this->issueMeta($id)); // spec 454
+
         return $this->asTicket($id, fn () => $this->issueNow($id));
     }
 

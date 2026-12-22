@@ -92,7 +92,7 @@ class CancelJntOrder implements ShouldQueue
                     'status'           => $ok ? 'CANCEL_OK' : 'CANCEL_FAIL',
                     'last_reason'      => $ok ? "CANCEL OK: prev_mailno={$mailno} prev_tx={$tx}" : null,
                     'last_error'       => $ok ? null : $msg,
-                    'reason'           => $ok ? null : ($code ?: 'CANCEL_FAIL'), // stores cancel fail code only when fail
+                    'reason'           => $ok ? null : JntShipment::reasonText($code ?: 'CANCEL_FAIL'), // stores cancel fail code only when fail
                     'response_payload' => $respToStore,
                     'updated_at'       => now(),
                 ];

@@ -490,6 +490,11 @@ class BotcakeSendPool extends TicketPool
         $id = (string) $row->request_id;
         try {
             if ($row->kind === 'chatbot') {
+                // Spec 454: a meta page's ticket (one queued before the page moved to meta) goes straight to Meta.
+                if (ChatbotProvider::name((string) $row->page_name) === ChatbotProvider::META) {
+                    $this->takeMeta($id, $row);
+                    return;
+                }
                 if (($why = $this->mismatch($row)) !== null) {
                     $this->refuse($row, $why);
                     return;
@@ -600,7 +605,7 @@ class BotcakeSendPool extends TicketPool
             // Ang oras ay binabasa sa bawat lane: ang naunang padala sa loop na ito ay may mga query (owns, called), kaya ang
             // lumang "ngayon" ay magpapalapit sa dalawang padala ng iisang page nang mas maikli sa interval.
             $now = $this->clock->now();
-            if (str_starts_with($key, 'gw:')) {
+            if (str_starts_with($key, 'gw:') || str_starts_with($key, 'meta:')) { // spec 454: a meta lane as a gateway lane
                 foreach ($lane['queue'] as $id) {
                     if (($this->jobs[$id]['notBefore'] ?? 0.0) > $now) continue;
                     $this->lanes[$key]['queue'] = array_values(array_diff($this->lanes[$key]['queue'], [$id]));
@@ -663,6 +668,8 @@ class BotcakeSendPool extends TicketPool
     /** Spec 368c #21: the call goes out as the ticket's company (TicketPool::asTicket). */
     private function issue(string $id): ?float
     {
+        if (isset($this->jobs[$id]['meta'])) return $this->asTicket($id, fn () => $this->issueMeta($id)); // spec 454
+
         return $this->asTicket($id, fn () => $this->issueNow($id));
     }
 
@@ -1118,6 +1125,68 @@ class BotcakeSendPool extends TicketPool
         }
         BotcakeSendQueue::finishChatbot($job['row'], $this->owner, ['status' => $fb['status'], 'error' => $fb['error'], 'http' => $fb['http'] ?? null,
             'fallback' => $job['fb']['a']['ref']] + (!empty($fb['retried']) ? ['retried' => true] : []) + self::via($job) + ['recorded' => true]);
+    }
+
+    /**
+     * Spec 454: a meta page's bot reply goes straight to Meta, in its own lane (meta:<page>, every ready job at once, as a
+     * gateway lane). The client ref is the ticket's, so a ticket taken twice never sends a message Meta already took. The
+     * page ID must still be the page's.
+     */
+    private function takeMeta(string $id, object $row): void
+    {
+        $page = (string) $row->page_name;
+        if (app(\App\Services\Meta\MetaPages::class)->pageId($page) !== (string) $row->page_id) {
+            $this->refuse($row, 'page');
+            return;
+        }
+        $this->queue($id, ['row' => $row, 'gen' => null, 'req' => [], 'attempt' => 0, 'blastTry' => 0, 'lane' => 'meta:' . sha1($page), 'token' => '',
+            'notBefore' => 0.0, 'meta' => ['ref' => 'meta-pool-' . $row->request_id, 'messages' => (array) (json_decode((string) $row->payload, true)['messages'] ?? [])]]);
+    }
+
+    /**
+     * Spec 454 review: one try to Meta (MetaProvider::handBack, no wait inside the loop). A send the page's limit or Meta's
+     * rate limit stopped goes back in its lane with a delay (the page limit's wait, or services.meta_app.send_backoff by try,
+     * at most send_max_attempts tries), so a rate-limited meta page never holds up the other pages of the pool.
+     */
+    private function issueMeta(string $id): ?float
+    {
+        $job = $this->jobs[$id] ?? null;
+        if ($job === null) return null;
+        $row = $job['row'];
+        if (!BotcakeSendQueue::owns($row, $this->owner)) {
+            $this->forget($id);
+            return null;
+        }
+        $at = $this->clock->now();
+        $o = app(\App\Services\Meta\MetaProvider::class)->handBack()->send((string) $row->page_name, (string) $row->page_id, (string) $row->psid,
+            $job['meta']['messages'], $job['meta']['ref'], MessagingProvider::RESPONSE);
+        if (($delay = self::metaDelay($o, $job['attempt'])) !== null) {
+            $this->jobs[$id]['attempt'] += ($o['retry'] ?? null) === 'meta' ? 1 : 0;
+            $this->jobs[$id]['notBefore'] = $this->clock->now() + $delay;
+            $this->lanes[$job['lane']]['queue'][] = $id;
+            return $at;
+        }
+        unset($o['retry'], $o['wait'], $o['message_ids']);
+        $this->forget($id);
+        BotcakeSendQueue::finishChatbot($row, $this->owner, $o + ['via' => ChatbotProvider::META, 'ref' => $job['meta']['ref']]);
+
+        return $at;
+    }
+
+    /**
+     * Spec 454 review: the delay before a meta ticket is tried again (seconds), or null when it is done (sent, failed for
+     * good, or out of tries). $attempt: the Meta tries made before this one that Meta asked to wait for.
+     */
+    public static function metaDelay(array $o, int $attempt): ?float
+    {
+        $retry = $o['retry'] ?? null;
+        if ($retry === 'slot') return max(0.05, (float) ($o['wait'] ?? 0.05));
+        if ($retry !== 'meta') return null;
+        $tries = $attempt + 1;
+        if ($tries >= max(1, (int) config('services.meta_app.send_max_attempts', 5))) return null;
+        $backoff = (array) config('services.meta_app.send_backoff', [2, 10, 30, 60]);
+
+        return (float) ($backoff[min($tries - 1, count($backoff) - 1)] ?? 60);
     }
 
     private function forget(string $id): void

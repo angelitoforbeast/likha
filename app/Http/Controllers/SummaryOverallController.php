@@ -179,6 +179,9 @@ class SummaryOverallController extends Controller
         $input['start_date'] = $start;
         $input['end_date'] = $end;
         $input['page_name'] = array_key_exists('page_name', $input) ? $input['page_name'] : 'all';
+        // Spec 461: `view=date` (one row per date) is a view of All Pages only. Any other value is the default view, so it is
+        // left out and the default view's key stays as it was.
+        if (($input['view'] ?? null) !== 'date' || $input['page_name'] !== 'all') unset($input['view']);
         ksort($input);
 
         return $input;
@@ -287,6 +290,22 @@ class SummaryOverallController extends Controller
         $text = ($total < 0 ? '-' : '') . ($scale ? substr($digits, 0, -$scale) . '.' . substr($digits, -$scale) : $digits);
 
         return (float) $text;
+    }
+
+    /**
+     * Spec 461: the values of $map (keyed "day|page key") for the pages in $pages, by day and page.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function byDay(array $map, array $pages): array
+    {
+        $days = [];
+        foreach ($map as $key => $value) {
+            [$day, $page] = explode('|', (string) $key, 2);
+            if (isset($pages[$page])) $days[$day][$page] = $value;
+        }
+
+        return $days;
     }
 
     private static function answer(array $entry)
@@ -421,6 +440,8 @@ class SummaryOverallController extends Controller
         // aggregate mode: All Pages?
         $AGGREGATE_RANGE = ($pageName === 'all');
         $pageNameNorm = $AGGREGATE_RANGE ? null : mb_strtolower(trim((string)$pageName));
+        // Spec 461: All Pages, one row per date. Read per (day, page) as one page's days are, then added up per day.
+        $PER_DATE = $AGGREGATE_RANGE && ($p['view'] ?? null) === 'date';
 
         // ======================
         // ADS (ads_manager_reports) — walang function sa `day` para magamit ang index
@@ -442,7 +463,14 @@ class SummaryOverallController extends Controller
             $adsBase->whereRaw("$adsPageKeyExpr = ?", [$pageNameNorm]);
         }
 
-        if ($AGGREGATE_RANGE) {
+        if ($PER_DATE) {
+            // No HAVING: a page counts by its spend over the whole range (below), so each of its days is kept.
+            $adsRows = (clone $adsBase)
+                ->whereNotNull('day')
+                ->selectRaw("DATE(day) AS day_key, $adsPageKeyExpr AS page_key, MIN($adsPageLabelExpr) AS page_label, SUM($castSpend) AS adspent")
+                ->groupByRaw("DATE(day), $adsPageKeyExpr")
+                ->get();
+        } elseif ($AGGREGATE_RANGE) {
             $adsRows = (clone $adsBase)
                 ->selectRaw("$adsPageKeyExpr AS page_key, MIN($adsPageLabelExpr) AS page_label, SUM($castSpend) AS adspent")
                 ->groupByRaw("$adsPageKeyExpr")
@@ -462,8 +490,10 @@ class SummaryOverallController extends Controller
 
         $adsMap   = [];
         $labelMap = [];
+        $spendPages = []; // Spec 461: per date, the pages with ad spend in the range (the pages Per page shows)
         foreach ($adsRows as $r) {
-            if ($AGGREGATE_RANGE) {
+            if ($PER_DATE) $spendPages[(string)$r->page_key][] = $r->adspent;
+            if ($AGGREGATE_RANGE && !$PER_DATE) {
                 $k = (string)$r->page_key;
                 $adsMap[$k] = (float)($r->adspent ?? 0);
                 if (!empty($r->page_label)) $labelMap[$k] = (string)$r->page_label;
@@ -473,6 +503,8 @@ class SummaryOverallController extends Controller
                 if (!empty($r->page_label)) $labelMap[$k] = (string)$r->page_label;
             }
         }
+
+        $spendPages = array_filter($spendPages, fn (array $days) => self::exactSum($days) > 0);
 
         // =====================================================
         // _mo_norm: ang macro_output rows sa range, na-normalize nang ISANG beses
@@ -699,8 +731,8 @@ class SummaryOverallController extends Controller
         // tatlong pass imbes na pito na hiwalay na join.
         // =====================================================
         $proceedCase = "n.status_n = 'proceed'";
-        $keyOf = fn($r) => $AGGREGATE_RANGE ? (string)$r->page_key : ((string)$r->day_key . '|' . (string)$r->page_key);
-        $selKey = $AGGREGATE_RANGE ? 'n.page_key' : 'n.day_key, n.page_key';
+        $keyOf = fn($r) => ($AGGREGATE_RANGE && !$PER_DATE) ? (string)$r->page_key : ((string)$r->day_key . '|' . (string)$r->page_key);
+        $selKey = ($AGGREGATE_RANGE && !$PER_DATE) ? 'n.page_key' : 'n.day_key, n.page_key';
 
         // 1) ORDERS / PROCEED / CANNOT / ODZ + PROCEED COD SUM (lahat ng rows)
         $orderAgg = DB::select("
@@ -813,6 +845,7 @@ class SummaryOverallController extends Controller
                 GROUP BY w.day_key, w.page_key
             ");
             $pages = [];
+            $delaySumMap = $delayCountMap = []; // Spec 461: per (day, page), for the day's average delay
             foreach ($rolled as $r) {
                 $pk = (string)$r->page_key;
                 $perDatePageShipMap[$pk][] = [
@@ -822,6 +855,22 @@ class SummaryOverallController extends Controller
                     'for_return' => (int)($r->for_return_total ?? 0),
                     'in_transit' => (int)($r->in_transit_total ?? 0),
                 ];
+                if ($PER_DATE) {
+                    // Spec 461: the page-share columns, so a waybill on two days of a page is one shipped order (on its first
+                    // day), as Per page counts it, and the days add up to the pages.
+                    $k = $keyOf($r);
+                    $shippedMap[$k]        = (int)($r->p_shipped ?? 0);
+                    $deliveredMap[$k]      = (int)($r->p_delivered ?? 0);
+                    $returnedMap[$k]       = (int)($r->p_returned ?? 0);
+                    $forReturnMap[$k]      = (int)($r->p_for_return ?? 0);
+                    $inTransitMap[$k]      = (int)($r->p_in_transit ?? 0);
+                    $actualShippingMap[$k] = (float)($r->total_actual_shipping ?? 0);
+                    $grossMap[$k]          = (float)($r->p_gross ?? 0);
+                    $allCodMap[$k]         = (float)($r->p_all_cod ?? 0);
+                    $delaySumMap[$k]       = (int)($r->p_delay_sum ?? 0);
+                    $delayCountMap[$k]     = (int)($r->p_delay_n ?? 0);
+                    continue;
+                }
                 $g = $pages[$pk] ?? ['shipped' => 0, 'delivered' => 0, 'returned' => 0, 'for_return' => 0, 'in_transit' => 0,
                     'ship' => [], 'gross' => [], 'all_cod' => [], 'delay_sum' => 0, 'delay_n' => 0, 'label' => null];
                 $g['shipped']    += (int)($r->p_shipped ?? 0);
@@ -856,7 +905,26 @@ class SummaryOverallController extends Controller
         }
 
         // 3) ITEMS: proceed items (qty, unit cost, COD range) + delivered items (COGS) — isang pass
-        $itemsRows = DB::select("
+        // Spec 461: per date, a delivered waybill of a page's item is counted once, on its first day, as Per page counts it
+        // once; the same one pass over the join.
+        $itemsRows = DB::select($PER_DATE ? "
+            SELECT x.day_key, x.page_key, x.item_key,
+                SUM(x.qty)             AS qty,
+                x.day_key              AS last_order_date,
+                SUM(x.first_delivered) AS delivered_qty,
+                x.day_key              AS delivered_last_date
+            FROM (
+                SELECT n.day_key, n.page_key, n.item_key, n.wb,
+                    SUM(CASE WHEN $proceedCase THEN 1 ELSE 0 END) AS qty,
+                    CASE WHEN MAX(ja.is_delivered) = 1
+                          AND ROW_NUMBER() OVER (PARTITION BY n.page_key, n.item_key, n.wb ORDER BY n.day_key) = 1
+                         THEN 1 ELSE 0 END AS first_delivered
+                FROM _mo_norm n
+                LEFT JOIN _jnt_agg ja ON ja.wb = n.wb
+                GROUP BY n.day_key, n.page_key, n.item_key, n.wb
+            ) x
+            GROUP BY x.day_key, x.page_key, x.item_key
+        " : "
             SELECT $selKey, n.item_key,
                 MIN(CASE WHEN $proceedCase THEN n.page_label END) AS page_label,
                 MIN(CASE WHEN $proceedCase THEN n.item_label END) AS item_label,
@@ -888,6 +956,10 @@ class SummaryOverallController extends Controller
         foreach ($itemsProceedRows as $r) {
             $key = $keyOf($r);
             $unitCost = $findUnitCost((string)$r->item_key, (string)$r->last_order_date);
+            if ($PER_DATE) { // a day lists no items: only their cost is needed
+                $proceedUnitCostSumMap[$key] = ($proceedUnitCostSumMap[$key] ?? 0.0) + ((int)$r->qty * $unitCost);
+                continue;
+            }
             $allCosts = $findAllUnitCosts((string)$r->item_key, $start, $end);
 
             $itemsListMap[$key] ??= [];
@@ -930,6 +1002,55 @@ class SummaryOverallController extends Controller
         DB::statement("$tmpDrop _jnt_agg");
         DB::statement("$tmpDrop _mo_norm");
 
+        // Estimated RTS% of a page from its days (All Pages): the days with < 3% In Transit; with none, all its days; with
+        // nothing delivered or returned yet, the default.
+        $pageRtsPctOf = function (array $perDateRows) use ($DEFAULT_RTS_PCT): float {
+            $settledNum = $settledDen = $allNum = $allDen = 0;
+            foreach ($perDateRows as $pd) {
+                $back = $pd['returned'] + $pd['for_return'];
+                $done = $pd['delivered'] + $back;
+                $allNum += $back;
+                $allDen += $done;
+                if ($pd['shipped'] > 0 && ($pd['in_transit'] / $pd['shipped']) * 100.0 < 3.0) {
+                    $settledNum += $back;
+                    $settledDen += $done;
+                }
+            }
+            if ($settledDen > 0) return ($settledNum / $settledDen) * 100.0;
+
+            return $allDen > 0 ? ($allNum / $allDen) * 100.0 : $DEFAULT_RTS_PCT;
+        };
+
+        // =====================================================
+        // Spec 461: per date. The (day, page) values of the pages with ad spend in the range, added up per day. The merge
+        // below then reads these maps with the day as the key, so a day's Net Profit is the same formula on the day's sums.
+        // =====================================================
+        $projGrossMap = $projCogsMap = []; // per day: its pages' proceed COD and unit cost x (1 - the page's Estimated RTS)
+        if ($PER_DATE) {
+            $sumDays = fn (array $map) => array_map('array_sum', self::byDay($map, $spendPages));
+            $kept = []; // page key => 1 - its Estimated RTS
+            foreach ($spendPages as $page => $_) {
+                $kept[$page] = max(0.0, min(1.0, 1.0 - ($pageRtsPctOf($perDatePageShipMap[$page] ?? []) / 100.0)));
+            }
+            $keptDays = fn (array $map) => array_map(function (array $pagesOfDay) use ($kept) {
+                $sum = 0.0;
+                foreach ($pagesOfDay as $page => $value) $sum += $value * $kept[$page];
+
+                return $sum;
+            }, self::byDay($map, $spendPages));
+            $projGrossMap = $keptDays($proceedCodSumMap);
+            $projCogsMap  = $keptDays($proceedUnitCostSumMap);
+
+            $delayCounts = $sumDays($delayCountMap);
+            foreach ($sumDays($delaySumMap) as $day => $daySum) {
+                if ($delayCounts[$day] > 0) $avgDelayMap[$day] = $daySum / $delayCounts[$day];
+            }
+            [$adsMap, $ordersMap, $proceedMap, $cannotMap, $odzMap, $shippedMap, $deliveredMap, $returnedMap, $forReturnMap,
+                $inTransitMap, $actualShippingMap, $grossMap, $allCodMap, $cogsMap, $proceedCodSumMap, $proceedUnitCostSumMap,
+            ] = array_map($sumDays, [$adsMap, $ordersMap, $proceedMap, $cannotMap, $odzMap, $shippedMap, $deliveredMap, $returnedMap, $forReturnMap,
+                $inTransitMap, $actualShippingMap, $grossMap, $allCodMap, $cogsMap, $proceedCodSumMap, $proceedUnitCostSumMap]);
+        }
+
         // ======================
         // Merge (+ derived metrics) — same logic as before
         // ======================
@@ -963,7 +1084,8 @@ class SummaryOverallController extends Controller
         $rows = [];
         foreach ($keys as $key) {
             $adspent = $adsMap[$key] ?? 0.0;
-            if ($adspent <= 0) continue;
+            // Spec 461: a date is shown when it has ad spend or orders; a page only when it has ad spend.
+            if ($PER_DATE ? (abs($adspent) < 0.005 && ($ordersMap[$key] ?? 0) === 0) : $adspent <= 0) continue;
 
             $itemsDisplay = null;
             $unitCostsArr = [];
@@ -1036,8 +1158,8 @@ class SummaryOverallController extends Controller
                 $hold           = $proc - $shipped;
 
                 $rows[] = [
-                    'date'                   => $rangeLabel,
-                    'page'                   => $pageLabelResolved ?: null,
+                    'date'                   => $PER_DATE ? (string)$key : $rangeLabel,
+                    'page'                   => $PER_DATE ? 'All Pages' : ($pageLabelResolved ?: null),
                     'adspent'                => $adspent,
                     'orders'                 => $orders,
                     'proceed'                => $proc,
@@ -1139,7 +1261,9 @@ class SummaryOverallController extends Controller
         }
 
         // sort rows
-        if ($AGGREGATE_RANGE) {
+        if ($PER_DATE) {
+            usort($rows, fn($a,$b) => strcmp($b['date'], $a['date'])); // newest first
+        } elseif ($AGGREGATE_RANGE) {
             usort($rows, fn($a,$b) => strcmp($a['page'] ?? '', $b['page'] ?? ''));
         } else {
             usort($rows, function ($a, $b) {
@@ -1189,7 +1313,25 @@ class SummaryOverallController extends Controller
         }
 
         // ===== Projected Net Profit per row
-        if ($AGGREGATE_RANGE) {
+        if ($PER_DATE) {
+            // Spec 461: a day's projection is the sum of its pages' projections, each with its own page's Estimated RTS (the
+            // one Per page shows). The day's Est. RTS% is the one its projection used: 1 - expected gross / proceed COD.
+            foreach ($rows as &$r) {
+                $day        = $r['date'];
+                $procCodSum = (float)$r['proceed_cod_sum'];
+                $projGross  = $projGrossMap[$day] ?? 0.0;
+                $projCodFee = $procCodSum * $COD_FEE_RATE;
+
+                $projNP = $projGross - $r['adspent'] - $projCodFee - $projCodFee * $COD_FEE_VAT_RATE - ($projCogsMap[$day] ?? 0.0)
+                    - $SHIPPING_PER_SHIPPED * $r['proceed'];
+
+                $r['actual_rts_pct']           = $procCodSum > 0 ? (1.0 - $projGross / $procCodSum) * 100.0 : null;
+                $r['projected_net_profit']     = $projNP;
+                $r['projected_net_profit_pct'] = $procCodSum > 0 ? ($projNP / $procCodSum) * 100.0 : null;
+                $r['_proj_cod_den']            = $procCodSum;
+            }
+            unset($r);
+        } elseif ($AGGREGATE_RANGE) {
             // ALL PAGES VIEW: compute per-page Estimated RTS using per-date In Transit < 3% filter
             // Same logic as single page view: only settled dates contribute to Estimated RTS
             foreach ($rows as &$r) {
@@ -1197,33 +1339,7 @@ class SummaryOverallController extends Controller
 
                 // Compute Estimated RTS from per-date data for this page
                 $pageKey = mb_strtolower(trim((string)($r['page'] ?? '')));
-                $perDateRows = $perDatePageShipMap[$pageKey] ?? [];
-
-                $estRtsNum = 0;
-                $estRtsDen = 0;
-                foreach ($perDateRows as $pd) {
-                    $pdShipped = $pd['shipped'];
-                    $pdInTransitPct = $pdShipped > 0 ? ($pd['in_transit'] / $pdShipped) * 100.0 : null;
-                    if ($pdInTransitPct !== null && $pdInTransitPct < 3.0) {
-                        $estRtsNum += ($pd['returned'] + $pd['for_return']);
-                        $estRtsDen += ($pd['delivered'] + $pd['returned'] + $pd['for_return']);
-                    }
-                }
-
-                $pageRtsPct = null;
-                if ($estRtsDen > 0) {
-                    $pageRtsPct = ($estRtsNum / $estRtsDen) * 100.0;
-                } else {
-                    // Fallback: no settled dates, use overall raw RTS for this page
-                    $fallbackNum = 0; $fallbackDen = 0;
-                    foreach ($perDateRows as $pd) {
-                        $fallbackNum += ($pd['returned'] + $pd['for_return']);
-                        $fallbackDen += ($pd['delivered'] + $pd['returned'] + $pd['for_return']);
-                    }
-                    $pageRtsPct = $fallbackDen > 0 ? ($fallbackNum / $fallbackDen) * 100.0 : null;
-                }
-
-                if ($pageRtsPct === null) $pageRtsPct = $DEFAULT_RTS_PCT;
+                $pageRtsPct = $pageRtsPctOf($perDatePageShipMap[$pageKey] ?? []);
                 $r['actual_rts_pct'] = $pageRtsPct;
                 $rtsFactor = max(0.0, min(1.0, 1.0 - ($pageRtsPct / 100.0)));
 
@@ -1351,8 +1467,8 @@ class SummaryOverallController extends Controller
                 : null;
 
             $rows[] = [
-                'date'            => $AGGREGATE_RANGE ? $rangeLabel : 'Total',
-                'page'            => (!$AGGREGATE_RANGE && $pageName && strtolower($pageName) !== 'all') ? $pageName : 'TOTAL',
+                'date'            => ($AGGREGATE_RANGE && !$PER_DATE) ? $rangeLabel : 'Total',
+                'page'            => $PER_DATE ? 'All Pages' : ((!$AGGREGATE_RANGE && $pageName && strtolower($pageName) !== 'all') ? $pageName : 'TOTAL'),
                 'adspent'         => $sum['adspent'],
                 'orders'          => $sum['orders'],
                 'proceed'         => $sum['proceed'],

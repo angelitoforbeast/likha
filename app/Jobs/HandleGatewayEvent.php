@@ -85,7 +85,10 @@ class HandleGatewayEvent implements ShouldQueue
             // Spec 366: delivery and read (Meta's watermark in ms, and the delivered mids, at most 100).
             + (in_array($e['type'] ?? null, self::LIFE_EVENTS, true) ? self::life($e) : [])
             // Ang gateway na naghatid (wala = forbeast, gaya ng dati).
-            + ($gateway !== Gateways::FORBEAST && Gateways::valid($gateway) ? ['gateway' => $gateway] : []);
+            + ($gateway !== Gateways::FORBEAST && Gateways::valid($gateway) ? ['gateway' => $gateway] : [])
+            // Spec 454: an event straight from the server's Meta app (MetaInbound), with the customer's name from Meta's
+            // profile when the site read one. A gateway's event never has these.
+            + ($gateway === ChatbotProvider::META ? ['gateway' => ChatbotProvider::META] + (is_string($e['name'] ?? null) && trim($e['name']) !== '' ? ['name' => $s($e['name'], 255)] : []) : []);
     }
 
     /** The watermark (an int, or a digit string of at most 13 digits, in ms) and the mids of a delivery or read; anything else is null. */
@@ -257,7 +260,9 @@ class HandleGatewayEvent implements ShouldQueue
         // na ulit, dahil ang Chatblast ay tumatakbo pa rin sa mga iyon. Ang chat na iimbak ay inaalis sa afterStore (pagkatapos ng ulit).
         $reached = fn () => $e['type'] !== 'referral' ? CustomerReach::clear((string) $e['page_id'], (string) $e['psid']) : null;
         // Ang page na nasa Botcake: doon nanggagaling ang takbo; binibilang lang ito (para sa paghahambing balang araw).
-        if (ChatbotProvider::name($pageName) !== ChatbotProvider::GATEWAY) {
+        // Spec 454: an event from the server's Meta app runs only on a meta page, a gateway's only on a gateway page.
+        $fromMeta = ($e['gateway'] ?? null) === ChatbotProvider::META;
+        if (ChatbotProvider::name($pageName) !== ($fromMeta ? ChatbotProvider::META : ChatbotProvider::GATEWAY)) {
             self::count('botcake_page');
             $reached();
             return;
@@ -273,12 +278,13 @@ class HandleGatewayEvent implements ShouldQueue
             self::count('no_id');
             return;
         }
-        $gw = Gateways::valid($e['gateway'] ?? null) ? $e['gateway'] : Gateways::FORBEAST;
+        $gw = $fromMeta ? ChatbotProvider::META : (Gateways::valid($e['gateway'] ?? null) ? $e['gateway'] : Gateways::FORBEAST);
         // Ang event_id ay sariling bilang ng gateway: ang ref ng hindi forbeast ay may pangalan nito (walang banggaan).
         $ref = $e['mid'] ?: ($gw === Gateways::FORBEAST ? 'gw-event-' : 'gw-' . $gw . '-event-') . $e['event_id'];
         // Walang mid: ang susi na iisa sa dalawang gateway (page, customer, uri at oras ng Meta), kapag may oras at kapag
-        // dalawa ang naka-set up na gateway (iisang gateway: gaya ng dati, ang event_id lang).
-        $meta = !$e['mid'] && is_int($e['timestamp'] ?? null) && count(Gateways::setUpList()) > 1 ?'gateway-events:meta:' . sha1($e['page_id'] . '|' . $e['psid'] . '|' . $e['type'] . '|' . $e['timestamp']) : null;
+        // dalawa ang naka-set up na gateway (iisang gateway: gaya ng dati, ang event_id lang). Spec 454: a meta event's
+        // event_id is already the hash of Meta's item (EventNormalizer), the same on every copy.
+        $meta = !$fromMeta && !$e['mid'] && is_int($e['timestamp'] ?? null) && count(Gateways::setUpList()) > 1 ?'gateway-events:meta:' . sha1($e['page_id'] . '|' . $e['psid'] . '|' . $e['type'] . '|' . $e['timestamp']) : null;
         // Ang standby na kopya ng Botcake (hindi tumakbo) ay hindi ulit: ang gateway ang sasagot.
         $stored = BotcakeChat::where('message_id', $ref)->get(['id', 'payload'])->contains(fn ($c) => !ForbeastWatch::standby($c));
         if (!Cache::add('gateway-events:seen:' . sha1($ref), 1, self::DEDUPE_SECONDS) || $stored) {
@@ -316,6 +322,8 @@ class HandleGatewayEvent implements ShouldQueue
         $known = BotcakePsid::where('psid', (string) $e['psid'])->get(BotcakePsid::withPageId(['page', 'fb_name']))
             ->first(fn ($r) => $r->onPage((string) $e['page_id'], $pageName) && trim((string) $r->fb_name) !== '');
         if ($known) return mb_substr((string) $known->fb_name, 0, 255);
+        // Spec 454: the name Meta's profile gave (an event straight from Meta only).
+        if (is_string($e['name'] ?? null) && $e['name'] !== '') return $e['name'];
 
         return BotcakeChat::where('page_id', (string) $e['page_id'])->where('psid', (string) $e['psid'])->whereNotNull('name')->where('name', '!=', '')
             ->orderByDesc('id')->value('name');

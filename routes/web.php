@@ -164,6 +164,27 @@ Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Ht
         Route::post('/templates/reset', 'resetTemplate')->middleware('throttle:60,1')->name('templates.reset');
         Route::get('/history', 'history')->name('history');
     });
+// Spec 454 part E: the server's own Meta app values, for the platform admins (404 for everyone else, as its siblings), on the
+// platform's own host only (as the other platform screens).
+Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Http\Middleware\PlatformAdminOnly::class, 'allowed_ip'])->prefix('platform/meta-app')->name('platform.meta-app')
+    ->controller(\App\Http\Controllers\PlatformMetaAppController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'save')->middleware('throttle:30,1')->name('.save');
+    });
+// Spec 454: the public pages the server's Meta app links to (privacy policy, terms, data deletion, a deletion request's
+// status). Amendment 454-1: 404 on a server without a Meta app.
+Route::get('/privacy', [\App\Http\Controllers\MetaLegalController::class, 'privacy'])->name('meta.privacy');
+Route::get('/terms', [\App\Http\Controllers\MetaLegalController::class, 'terms'])->name('meta.terms');
+Route::get('/data-deletion', [\App\Http\Controllers\MetaLegalController::class, 'deletion'])->name('meta.data-deletion');
+Route::get('/meta/data-deletion/{code}', [\App\Http\Controllers\MetaCallbackController::class, 'status'])->middleware('throttle:60,1')->name('meta.data-deletion.status');
+// Spec 454 S-02/S-11: the company's pages on the server's Meta app (Owner and CEOs; 403 for everyone else).
+Route::middleware(['auth', 'allowed_ip'])->prefix('meta/pages')->controller(\App\Http\Controllers\MetaPagesController::class)->name('meta.pages')->group(function () {
+    Route::get('/', 'index');
+    Route::get('/connect', 'connect')->middleware('throttle:30,1')->name('.connect');
+    Route::get('/callback', 'callback')->middleware('throttle:30,1')->name('.callback');
+    Route::post('/connect', 'store')->middleware('throttle:30,1')->name('.store');
+    Route::post('/disconnect', 'disconnect')->middleware('throttle:30,1')->name('.disconnect');
+});
 Route::middleware(['auth', 'allowed_ip'])->group(function () {
     Route::get('/company/profile', [\App\Http\Controllers\CompanyProfileController::class, 'edit'])->name('company.profile');
     Route::post('/company/profile', [\App\Http\Controllers\CompanyProfileController::class, 'update'])->middleware('throttle:30,1')->name('company.profile.update');

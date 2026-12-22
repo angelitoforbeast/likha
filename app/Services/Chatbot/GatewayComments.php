@@ -34,12 +34,17 @@ class GatewayComments
     /** @return array{status: string, error: ?string, http: ?int, comment_id: ?string, code: ?string} status = sent | failed | no_permission | unknown | throttled */
     public function reply(string $pageName, string $pageId, string $commentId, string $message): array
     {
+        // Spec 454: a meta page answers its comments straight to Meta.
+        if (ChatbotProvider::name($pageName) === ChatbotProvider::META) return app(\App\Services\Meta\MetaComments::class)->reply($pageName, $pageId, $commentId, $message);
+
         return $this->post($pageName, $pageId, $commentId, 'reply', ['message' => $message]);
     }
 
     /** @return array{status: string, error: ?string, http: ?int, comment_id: ?string, code: ?string} status = sent | failed | already_replied | no_permission | unknown | throttled */
     public function privateReply(string $pageName, string $pageId, string $commentId, string $text): array
     {
+        if (ChatbotProvider::name($pageName) === ChatbotProvider::META) return app(\App\Services\Meta\MetaComments::class)->privateReply($pageName, $pageId, $commentId, $text);
+
         return $this->post($pageName, $pageId, $commentId, 'private-reply', ['text' => $text]);
     }
 

@@ -204,7 +204,7 @@ class ReplyLife
     /** An own echo with no reply row yet: HandleGatewayEvent tries it again later (ECHO_RETRIES). */
     public const NOT_YET = 'echo_not_yet';
     /** The senders whose echo is a send of our own bot (a gateway app, or Botcake carrying it on Botcake-route pages). */
-    public const OWN = [Gateways::FORBEAST, Gateways::INCEPXIONBOT, 'botcake'];
+    public const OWN = [Gateways::FORBEAST, Gateways::INCEPXIONBOT, 'botcake', ChatbotProvider::META];
     /** How far back a mid is looked for: a gateway send can wait in its queue, but not for a day. */
     public const MID_HOURS = 24;
     /** Same customer, same page, same text within this many seconds of the reply: the Botcake echo of that reply. */
@@ -235,7 +235,8 @@ class ReplyLife
         } else {
             $mid = (string) $e['mid'];
             // Newest first: a customer with more than LOOKUP_ROWS replies in the window still has the likely match read.
-            $rows = $q()->whereIn('via', Gateways::ALL)->whereNotNull('message_ids')
+            // Spec 454: the echo of the site's own Meta app matches the direct sends (via meta) only.
+            $rows = $q()->whereIn('via', $sender === ChatbotProvider::META ? [ChatbotProvider::META] : Gateways::ALL)->whereNotNull('message_ids')
                 ->whereBetween('sent_at', [$at->copy()->subHours(self::MID_HOURS)->format('Y-m-d H:i:s'), $at->copy()->addSeconds(self::MATCH_SECONDS)->format('Y-m-d H:i:s')])
                 ->orderByDesc('sent_at')->orderByDesc('id')->limit(self::LOOKUP_ROWS)->get(['id', 'message_ids', 'echoed_at'])
                 ->filter(fn ($r) => in_array($mid, (array) json_decode((string) $r->message_ids, true), true))->take(1);
@@ -312,9 +313,9 @@ class ReplyLife
             $app = $sender === 'other' ? ((json_decode((string) ($r->raw ?? ''), true)['app_id'] ?? null) ?: 'other') : $sender;
             $at = $r->echoed_at ?? $r->sent_at;
         } else {
-            $gateway = in_array($r->via, Gateways::ALL, true);
+            $gateway = in_array($r->via, Gateways::ALL, true) || $r->via === ChatbotProvider::META;
             if ($gateway && $r->echoed_at === null) return null;
-            $sender = $r->via === ChatbotProvider::BOTCAKE ? 'botcake' : ($r->via === Gateways::INCEPXIONBOT ? Gateways::INCEPXIONBOT : ($gateway ? Gateways::FORBEAST : null));
+            $sender = $r->via === ChatbotProvider::BOTCAKE ? 'botcake' : ($r->via === Gateways::INCEPXIONBOT ? Gateways::INCEPXIONBOT : ($r->via === ChatbotProvider::META ? ChatbotProvider::META : ($gateway ? Gateways::FORBEAST : null)));
             $app = $sender;
             $at = $r->echoed_at ?? $r->confirmed_at ?? $r->sent_at;
         }
