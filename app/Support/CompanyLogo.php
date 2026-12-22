@@ -6,34 +6,34 @@ use App\Services\CompanySignup\SignupLogo;
 use App\Services\CompanySignup\SignupRefused;
 use App\Services\CompanySignup\SignupRequests;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Amendment 462-2: the company logo set by its Owner or CEO on /company/settings (and the bot's identity API). The same
- * checks and place as the sign-up logo (SignupLogo: PNG, JPEG or WebP by their bytes, drawn again as a PNG on the private
- * `local` disk, served by a signed link), up to MAX_BYTES. Replacing or removing deletes the old file, unless a sign-up
- * request still points at it (an approved company starts with its request's file; the platform admins still show it).
+ * Amendment 462-2: the company logo set by its Owner or CEO on /company/settings (and the bot's identity API). The
+ * sign-up logo's checks, decoding and place (SignupLogo: PNG, JPEG or WebP by their bytes, at most its MAX_BYTES, drawn
+ * again as a PNG on the private `local` disk, served by a signed link). Amendment 462-3: the sign-up's limit (1 MB) is
+ * the limit here too, and the bot sends the picture as base64 in its signed JSON body as the sign-up does.
+ * Replacing or removing deletes the old file, unless a sign-up request still points at it (an approved company starts
+ * with its request's file; the platform admins still show it).
  */
 final class CompanyLogo
 {
-    public const MAX_BYTES = 2097152;
-    public const REFUSED = 'The logo must be a PNG, JPG or WebP picture of at most 2 MB.';
+    public const MAX_BYTES = SignupLogo::MAX_BYTES;
+    public const REFUSED = SignupLogo::REFUSED;
 
     /** Stores the upload; the stored path, or null when it is refused (REFUSED). */
     public static function fromUpload(?UploadedFile $file): ?string
     {
-        if ($file === null || !$file->isValid() || $file->getSize() === false || $file->getSize() > self::MAX_BYTES) return null;
+        if ($file === null) return null;
 
-        return self::fromBytes((string) file_get_contents($file->getRealPath()));
+        return self::store(fn () => SignupLogo::fromUpload($file));
     }
 
     /** Stores a base64 picture sent by the bot; the stored path, or null when it is refused. */
     public static function fromBase64(mixed $b64): ?string
     {
-        if (!is_string($b64) || $b64 === '' || strlen($b64) > (int) ceil(self::MAX_BYTES * 4 / 3) + 4) return null;
-        $bytes = base64_decode($b64, true);
-
-        return is_string($bytes) ? self::fromBytes($bytes) : null;
+        return self::store(fn () => SignupLogo::fromBase64($b64));
     }
 
     /** $path (just stored) becomes $co's logo; the old file is deleted. */
@@ -59,10 +59,10 @@ final class CompanyLogo
         if ($path !== null) self::delete($path);
     }
 
-    private static function fromBytes(string $bytes): ?string
+    private static function store(\Closure $store): ?string
     {
         try {
-            return SignupLogo::fromBytes($bytes, self::MAX_BYTES);
+            return $store();
         } catch (SignupRefused) {
             return null;
         }
@@ -72,8 +72,7 @@ final class CompanyLogo
     {
         if (!preg_match('#^' . SignupLogo::DIR . '/([A-Za-z0-9]{40})\.png$#D', $path, $m)) return;
         try {
-            $used = \Illuminate\Support\Facades\DB::table('app_settings')->where('key', 'like', SignupRequests::PREFIX . '%')
-                ->where('value', 'like', '%' . $m[1] . '%')->exists();
+            $used = DB::table('app_settings')->where('key', 'like', SignupRequests::PREFIX . '%')->where('value', 'like', '%' . $m[1] . '%')->exists();
             if (!$used) Storage::disk('local')->delete($path);
         } catch (\Throwable) {
         }

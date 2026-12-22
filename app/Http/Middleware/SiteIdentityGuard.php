@@ -42,15 +42,21 @@ class SiteIdentityGuard
      * body: room for that text JSON-encoded, so a text just over 1 MiB still gets the screen's "too big" answer.
      */
     public const BOOKINGS_PREVIEW_BODY = 4194304;
-    /** Amendment 462-2: the company logo POST carries a picture of up to 2 MB as base64 in its JSON body. */
-    public const COMPANY_LOGO_BODY = 3145728;
+    /**
+     * Amendment 462-3: the company profile POST may carry the logo as base64 in its JSON body: the logo limit
+     * (CompanyLogo::MAX_BYTES, the sign-up's 1,048,576) as base64 plus 64 KB for the other fields = 1,463,638 bytes.
+     */
+    public static function companyProfileBody(): int
+    {
+        return (int) ceil(\App\Support\CompanyLogo::MAX_BYTES * 4 / 3) + 65536;
+    }
 
-    /** The largest body of this call: MAX_BODY, or more for a POST of page settings upload or save (421-4) or of the bookings Preview JSON (448). */
+    /** The largest body of this call: MAX_BODY, or more for a POST of page settings upload or save (421-4), of the bookings Preview JSON (448) or of the company profile (462-3). */
     public static function maxBody(Request $request, string $route): int
     {
         $action = $request->route('action');
         if ($route === 'site-identity.bookings.raw-preview' && $request->getRealMethod() === 'POST') return self::BOOKINGS_PREVIEW_BODY;
-        if ($route === 'site-identity.company-settings.logo' && $request->getRealMethod() === 'POST') return self::COMPANY_LOGO_BODY;
+        if ($route === 'site-identity.company-settings.profile' && $request->getRealMethod() === 'POST') return self::companyProfileBody();
 
         return $route === 'site-identity.page-settings' && $request->getRealMethod() === 'POST' && is_string($action) && isset(self::PAGE_SETTINGS_BODY[$action])
             ? self::PAGE_SETTINGS_BODY[$action] : self::MAX_BODY;

@@ -10,7 +10,6 @@ use App\Services\SiteIdentity\Actor;
 use App\Services\SiteIdentity\IdentityError;
 use App\Services\SiteIdentity\IdentityResponse;
 use App\Support\Company;
-use App\Support\CompanyLogo;
 use App\Support\CompanyProfileForm;
 use App\Support\CompanySettingsHub;
 use App\Support\PlatformAdmins;
@@ -27,12 +26,11 @@ use Throwable;
  * - POST company-settings/profile {industry, industry_other, profile, business_type?}: the page's rules
  *   (CompanyProfileForm); 200 with the fresh payload; 422 {error: invalid, message, errors: {field: [msg]}}; a business
  *   type change from anyone but a platform admin is 403 forbidden and nothing is saved.
- * Amendment 462-2: the profile POST also takes 
-ame (trimmed, 2 to 80 characters).
- * - POST company-settings/logo {logo_base64}: PNG, JPEG or WebP up to 2 MB (CompanyLogo), replacing the old one; 200 with
- *   the fresh payload; 422 {error: invalid, message, errors: {logo: [msg]}}. A JSON body, as the sign-up's logo: the guard
- *   signs the body's exact bytes, which PHP does not keep for a multipart upload.
- * - DELETE company-settings/logo: no logo any more (the initials); 200 with the fresh payload.
+ * Amendment 462-2: the profile POST also takes `name` (trimmed, 2 to 80 characters).
+ * Amendment 462-3: and, in the same signed JSON call, `logo_base64` (PNG, JPEG or WebP up to the sign-up's 1 MB, sent as
+ *   the sign-up sends it) or `remove_logo: true`. All or nothing: any error is 422 with each field's error and nothing is
+ *   saved. No multipart and no separate logo route: the guard signs the body's exact bytes, which PHP does not keep for a
+ *   multipart upload.
  */
 class CompanySettingsIdentityController extends Controller
 {
@@ -49,26 +47,6 @@ class CompanySettingsIdentityController extends Controller
             if ($result === CompanyProfileForm::INVALID) {
                 throw new IdentityError('invalid', (string) reset($errors), ['errors' => array_map(fn ($m) => [(string) $m], $errors)]);
             }
-
-            return CompanySettingsHub::payload($a->id);
-        });
-    }
-
-    public function logo(Request $request): Response
-    {
-        return $this->run($request, function (Actor $a, array $body) {
-            $path = CompanyLogo::fromBase64($body['logo_base64'] ?? null);
-            if ($path === null) throw new IdentityError('invalid', CompanyLogo::REFUSED, ['errors' => ['logo' => [CompanyLogo::REFUSED]]]);
-            CompanyLogo::replace($a->company, $path);
-
-            return CompanySettingsHub::payload($a->id);
-        });
-    }
-
-    public function removeLogo(Request $request): Response
-    {
-        return $this->run($request, function (Actor $a) {
-            CompanyLogo::remove($a->company);
 
             return CompanySettingsHub::payload($a->id);
         });

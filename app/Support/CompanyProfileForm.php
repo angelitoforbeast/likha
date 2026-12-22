@@ -11,6 +11,7 @@ use Illuminate\Http\UploadedFile;
  * suggestion no longer changes it.
  * Amendment 462-2: the company name (when sent: trimmed, 2 to 80 characters, its `name` row only) and the logo (an upload
  * replaces it, `remove` drops it). Everything is checked first; with any error nothing is saved and no file is kept.
+ * Amendment 462-3: the bot sends the logo in the same call, `logo_base64` (as the sign-up does) or `remove_logo: true`.
  */
 final class CompanyProfileForm
 {
@@ -19,8 +20,8 @@ final class CompanyProfileForm
     public const INVALID = 'invalid';
 
     /**
-     * Checks and saves $input (name?, industry, industry_other, profile, business_type?) for $co, with an optional new
-     * logo file or its removal.
+     * Checks and saves $input (name?, industry, industry_other, profile, business_type?, logo_base64?, remove_logo?) for $co,
+     * with an optional new logo file (the page) or its removal.
      *
      * @return array{0: string, 1: array<string, string>} SAVED, FORBIDDEN or INVALID, and the errors by field
      */
@@ -41,10 +42,11 @@ final class CompanyProfileForm
         [$clean, $fieldErrors] = CompanyProfile::check(['business_type' => $change ? $sent : $current] + $fields);
         $errors += $fieldErrors;
         $path = null;
-        if ($logo !== null) {
-            $path = CompanyLogo::fromUpload($logo);
+        if ($logo !== null || array_key_exists('logo_base64', $input)) {
+            $path = $logo !== null ? CompanyLogo::fromUpload($logo) : CompanyLogo::fromBase64($input['logo_base64']);
             if ($path === null) $errors['logo'] = CompanyLogo::REFUSED;
         }
+        $removeLogo = $removeLogo || in_array($input['remove_logo'] ?? null, [true, 1, '1', 'true'], true);
         if ($errors !== []) {
             CompanyLogo::discard($path);
 

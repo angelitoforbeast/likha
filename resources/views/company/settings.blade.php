@@ -147,7 +147,7 @@
                 @endif
               </div>
               <input type="hidden" name="remove_logo" value="0" :value="removeLogo ? 1 : 0">
-              <p class="cs-note">PNG, JPG or WebP, up to 2 MB.</p>
+              <p class="cs-note">PNG, JPG or WebP, up to 1 MB.</p>
               @error('logo')<p class="cs-field-err" data-field-error="logo">{{ $message }}</p>@enderror
             </div>
           </div>
