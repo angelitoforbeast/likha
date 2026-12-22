@@ -234,7 +234,7 @@ class CreateJntOrder implements ShouldQueue
                 'txlogisticid'      => $tx,
                 'mailno'            => $mailno,
                 'success'           => $success ? 1 : 0,
-                'reason'            => $reason,
+                'reason'            => JntShipment::reasonText($reason),
 
                 'request_payload'   => $payload,
                 'request_protocol'  => $protocol,
@@ -310,7 +310,7 @@ class CreateJntOrder implements ShouldQueue
 
             $locked->update([
                 'success' => 0,
-                'reason' => $reason,
+                'reason' => JntShipment::reasonText($reason),
                 'response_payload' => $extraResponse ?: ($locked->response_payload ?? null),
             ]);
 
