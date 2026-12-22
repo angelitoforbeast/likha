@@ -215,6 +215,22 @@ Switching the current incepxion.pro to direct Meta later (nothing done yet):
 5. Roll back: Meta pages > Disconnect per page (unsubscribes, retires `meta.*`, `chatbot.provider` back to gateway, so
    incepxionbot answers). Disconnect pages before clearing the app values: with no app a meta page reads as Botcake.
 
+## Rebased on f6ee0b45
+
+2026-12-22: `git rebase origin/main` (f6ee0b45: 457 Pricing (AI) column, 457-1 fix, 458 Pricing history, on top of
+d4f03af9) replayed all 21 commits with no conflicts. No migration on 454 (nothing under `database/migrations`).
+
+Tests on the rebased head:
+- tests/Feature/Meta + tests/Unit/Meta: 87 tests (67 + 20), all pass. Pool tests (Sequence*, BotcakeAsyncSend, ReplyPool*,
+  GatewayRepliesPool, GatewayFailoverPool, GatewayRouteSequencePool, 368c BotPoolsCompany) and 457/458 (PricingCheck457,
+  PricingList457, PricingHistory458, PromoAi, PromoAiCompany, OwnerPrivate PricingColumn457): all pass.
+- Full suite (likha-prun.sh, 12 jobs, beside another suite): 471 units, 12,201 tests, 12 units with failures. Same as base:
+  ExampleTest, ItemTableFitScriptTest, ChatbotDataSpeedTest (61 queries, the base count), CopyValuesScreen S_343_4,
+  CopyValuesServer S_343_3, OwnerPrivate Read395Pin / MarketingSummaryPerf, AstraReplayCommandTest. Under load only, pass
+  alone: SequencePoolThroughputTest BP_2_H, BigBroadcastTest S_167_1 (4263 of 5000 in the time), ForbeastHoldTest S_214_3
+  (46 s for 45), GatewayPageValuesTest S_162_2 "future timestamp", PageSettings4214ScriptTest 421_4_5 (587 for 590).
+  No new failure.
+
 ## Release notes
 
 - No migrations. Ships OFF until the server has a Meta app (env or Platform > Meta app).
