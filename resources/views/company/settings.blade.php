@@ -7,7 +7,8 @@
     .cs-panel { background: #fff; border: 1px solid var(--lk-line); border-radius: .875rem; box-shadow: 0 1px 2px rgb(17 24 39 / .04); }
     /* Amendment 462-2: the profile card. */
     .cs-profile { overflow: hidden; }
-    .cs-band { height: 5.5rem; background: linear-gradient(120deg, #1e40af 0%, #2563eb 55%, #60a5fa 100%); }
+    /* One flat colour: the site's brand blue (--lk-accent, #2563eb, Tailwind blue-600), the Save button's. */
+    .cs-band { height: 5.5rem; background: var(--lk-accent); }
     .cs-pbody { padding: 0 1.25rem 1.25rem; }
     .cs-ptop { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem 1rem; }
     .cs-avatar { width: 6rem; height: 6rem; flex-shrink: 0; border-radius: 1.25rem; object-fit: contain; background: #fff;
