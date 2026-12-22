@@ -731,20 +731,26 @@ Route::get('/jnt/remittance', [JntRemittanceController::class, 'index'])
 // JNT Config hub — consolidates all JNT config screens into one nav entry.
 Route::get('/jnt/config', [\App\Http\Controllers\JntConfigHubController::class, 'index'])->name('jnt.config');
 
-// JNT Accounts & Page Mapping
+// JNT Accounts & Page Mapping. Amendment 462-1: Owner, CEO and the roles with the screen's nav link visible (403 for the rest).
+Route::middleware(\App\Http\Middleware\NavAccessOnly::class . ':/jnt/accounts')->group(function () {
 Route::get('/jnt/accounts', [JntAccountController::class, 'index'])->name('jnt.accounts.index');
 Route::post('/jnt/accounts', [JntAccountController::class, 'store'])->name('jnt.accounts.store');
 Route::post('/jnt/settings', [JntAccountController::class, 'saveSettings'])->name('jnt.settings.save');
-Route::get('/jnt/accounts/mapping', [JntAccountController::class, 'mapping'])->name('jnt.accounts.mapping');
-Route::post('/jnt/accounts/mapping', [JntAccountController::class, 'saveMapping'])->name('jnt.accounts.mapping.save');
 Route::put('/jnt/accounts/{account}', [JntAccountController::class, 'update'])->name('jnt.accounts.update');
 Route::delete('/jnt/accounts/{account}', [JntAccountController::class, 'destroy'])->name('jnt.accounts.destroy');
+});
+Route::middleware(\App\Http\Middleware\NavAccessOnly::class . ':/jnt/accounts,/jnt/accounts/mapping')->group(function () {
+Route::get('/jnt/accounts/mapping', [JntAccountController::class, 'mapping'])->name('jnt.accounts.mapping');
+Route::post('/jnt/accounts/mapping', [JntAccountController::class, 'saveMapping'])->name('jnt.accounts.mapping.save');
+});
 
-// Fee Settings CRUD
+// Fee Settings CRUD. Amendment 462-1: Owner, CEO and the roles with its nav link visible (403 for the rest).
+Route::middleware(\App\Http\Middleware\NavAccessOnly::class . ':/jnt/fee-settings')->group(function () {
 Route::get('/jnt/fee-settings', [FeeSettingController::class, 'index'])->name('fee-settings.index');
 Route::post('/jnt/fee-settings', [FeeSettingController::class, 'store'])->name('fee-settings.store');
 Route::put('/jnt/fee-settings/{fee_setting}', [FeeSettingController::class, 'update'])->name('fee-settings.update');
 Route::delete('/jnt/fee-settings/{fee_setting}', [FeeSettingController::class, 'destroy'])->name('fee-settings.destroy');
+});
 Route::get('/jnt/shipped', [\App\Http\Controllers\JntShippedController::class, 'index'])->name('jnt.shipped');
 
 // Sales Declaration
@@ -1397,8 +1403,9 @@ Route::post('/task/update-team-task', [TaskController::class, 'updateTeamTask'])
     Route::get('/ads_manager/adsets', [AdsManagerController::class, 'adsets'])->name('ads_manager.adsets');
 
     // ✅ GSheet Import (General)
-    Route::get('/import_gsheet/settings', [GsheetSettingController::class, 'edit']);
-    Route::post('/import_gsheet/settings', [GsheetSettingController::class, 'update']);
+    // Amendment 462-1: Owner, CEO and a role with a nav link to it visible (403 for the rest).
+    Route::get('/import_gsheet/settings', [GsheetSettingController::class, 'edit'])->middleware(\App\Http\Middleware\NavAccessOnly::class . ':/import_gsheet/settings');
+    Route::post('/import_gsheet/settings', [GsheetSettingController::class, 'update'])->middleware(\App\Http\Middleware\NavAccessOnly::class . ':/import_gsheet/settings');
     Route::match(['get', 'post'], '/import_gsheet', [GoogleSheetImportController::class, 'import']);
     Route::get('/from_gsheet', [FromGsheetController::class, 'index']);
 
