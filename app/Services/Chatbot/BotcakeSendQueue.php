@@ -56,7 +56,9 @@ class BotcakeSendQueue
      */
     public static function async(FlowRun $run, Outbox $outbox): bool
     {
-        return !$run->test && $run->startedBy === null && $outbox instanceof BotcakeOutbox && BotcakeOutbox::enabled() && self::enabled();
+        return !$run->test && $run->startedBy === null && $outbox instanceof BotcakeOutbox && BotcakeOutbox::enabled() && self::enabled()
+            // Spec 454: a meta page sends straight to Meta in the run (MetaProvider), not through the pool.
+            && ChatbotProvider::name($run->pageName) !== ChatbotProvider::META;
     }
 
     public static function chatbotCustomer(int|string $pageId, int|string $psid): string
@@ -70,7 +72,7 @@ class BotcakeSendQueue
      */
     public static function submitChatbot(FlowRun $run, string $nodeId, array $messages): ?string
     {
-        if (ChatbotProvider::name($run->pageName) !== ChatbotProvider::GATEWAY
+        if (ChatbotProvider::name($run->pageName) === ChatbotProvider::BOTCAKE
             && trim((string) app(PageSettings::class)->get($run->pageName, 'botcake', 'token')) === '') return null;
         $id = (string) Str::uuid();
         $run->runId ??= bin2hex(random_bytes(4));
@@ -260,7 +262,8 @@ class BotcakeSendQueue
         $gateway = Gateways::valid($via);
         // A gateway ticket is never sent again by the flow (FlowEngine::retrySend reads "retry" as already retried): the
         // gateway send has its own connect retry with the same client_ref, and the failover its own Botcake retry.
-        $context = $gateway ? ['context' => json_encode(['retry' => 1] + (array) json_decode((string) ($row->context ?? ''), true), JSON_UNESCAPED_UNICODE)] : [];
+        // Spec 454: a direct Meta send has its own tries (MetaProvider) and is never sent again by the flow either.
+        $context = $gateway || $via === ChatbotProvider::META ? ['context' => json_encode(['retry' => 1] + (array) json_decode((string) ($row->context ?? ''), true), JSON_UNESCAPED_UNICODE)] : [];
         $ok = $q->update(['status' => $o['status'] === 'failed' ? 'failed' : 'done', 'result' => json_encode($o, JSON_UNESCAPED_UNICODE),
             'error' => $o['error'] === null ? null : mb_substr($o['error'], 0, 255), 'http' => $o['http'], 'done_at' => now(), 'updated_at' => now()] + $context);
         if ($ok !== 1) return false;
@@ -469,7 +472,8 @@ class BotcakeSendQueue
     /** Ipapasa ba ang padala ng takbong ito: ang step ng sequence (live), naka-on ang mga sagot, at handa ang daan. Botcake at gateway, pareho. */
     public static function sequenceAsync(FlowRun $run, Outbox $outbox): bool
     {
-        return !$run->test && $run->sequenceTicket !== null && $outbox instanceof BotcakeOutbox && BotcakeOutbox::enabled() && self::sequenceReady();
+        return !$run->test && $run->sequenceTicket !== null && $outbox instanceof BotcakeOutbox && BotcakeOutbox::enabled() && self::sequenceReady()
+            && ChatbotProvider::name($run->pageName) !== ChatbotProvider::META; // spec 454: as async()
     }
 
     /** Walang epekto ang node kapag inulit: ang REPEATABLE, at ang Set na set o clear lang. */

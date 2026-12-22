@@ -98,7 +98,10 @@ class CommentCheck
             if (($other = self::named($v, $others)) !== null) $finding($label, 'x', $label . ': names another page (' . $other . ')');
         }
 
-        if (ChatbotProvider::name($page) !== ChatbotProvider::GATEWAY) {
+        if (ChatbotProvider::name($page) === ChatbotProvider::META) {
+            // Spec 454: the server's Meta app answers the comments itself; Meta's last refusal shows here.
+            if ($this->settings->get($page, 'meta', 'comments') === 'no_permission') $finding('Meta', 'warn', 'Meta: comments were refused for this page (permission); messages still go through');
+        } elseif (ChatbotProvider::name($page) !== ChatbotProvider::GATEWAY) {
             $finding('Comment', 'info', 'Comment columns: comments are answered only on Forbeast pages');
         } elseif (($setup = app(ForbeastPageSetup::class)->on(Gateways::active($page)))->commentStatus($page) === ForbeastPageSetup::NO_COMMENT_PERMISSION) {
             // Galing sa gateway (page check o tinanggihang comment): kilalang limit ng Meta app, hindi sira, kaya warn at hindi X;

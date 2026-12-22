@@ -130,7 +130,8 @@ class BotcakeChatController extends Controller
 
         // (6c) Ang page ay nasa Forbeast Gateway: doon nanggagaling ang takbo. Ang chat ay iniimbak bilang standby (walang
         // takbo): binibilang ng ForbeastWatch (may chat ang Botcake, wala ang Forbeast) at sinasagot kapag lumipat sa Botcake.
-        $standby = ChatbotProvider::name($pageName) === ChatbotProvider::GATEWAY;
+        // Spec 454: a meta page answers through the server's Meta app, so a Botcake copy of its chat is standby too.
+        $standby = in_array(ChatbotProvider::name($pageName), [ChatbotProvider::GATEWAY, ChatbotProvider::META], true);
         if ($standby) $guard->count('gateway_page');
 
         // (7) Ang PSID ay dapat nasa page: ang key na kinopya sa ibang Botcake account ay may PSID na wala sa atin.

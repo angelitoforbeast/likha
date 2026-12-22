@@ -49,6 +49,13 @@ class BotcakeChat extends Model
                 $id = trim((string) $s->plainValue());
                 if ($id !== '') $map[$id] = $s->page_name;
             }
+            // Spec 454: a page connected to the server's Meta app is found by its Meta page id even with no botcake.page_id
+            // row (a botcake.page_id row wins). Read only while the server's Meta app is set up: otherwise the same map and the
+            // same queries as before.
+            if (\App\Services\Meta\MetaApp::on()) foreach (PageSetting::where('provider', 'meta')->where('key', 'page_id')->where('active', true)->orderBy('id')->get() as $s) {
+                $id = trim((string) $s->plainValue());
+                if ($id !== '' && !isset($map[$id])) $map[$id] = $s->page_name;
+            }
             return $map;
         });
     }
