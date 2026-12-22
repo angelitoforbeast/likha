@@ -215,13 +215,24 @@ class Profile4622Test extends CompanySettingsTestCase
         $this->assertMatchesRegularExpression('/data-remove-logo/', $card);
     }
 
-    public function test_S1a2_a_logo_up_to_2_mb_is_taken(): void
+    /** Amendment 462-3: the sign-up's limit (1 MB, under 2 MB) on the page too. */
+    public function test_S1a2_the_logo_limit_is_the_sign_ups_1_mb(): void
     {
-        $bytes = $this->picture('png', 760, 760, true);
-        $this->assertGreaterThan(1048576, strlen($bytes), 'over the sign-up limit of 1 MB');
-        $this->assertLessThan(2097152, strlen($bytes));
-        $this->save($this->person('likha', 'CEO'), [], ['logo' => $this->upload($bytes)])->assertSessionHas('success', 'Saved.');
-        $this->assertIsString($this->logoPath());
+        $this->assertSame(\App\Services\CompanySignup\SignupLogo::MAX_BYTES, \App\Support\CompanyLogo::MAX_BYTES);
+        $this->assertSame(1048576, \App\Support\CompanyLogo::MAX_BYTES);
+        $ceo = $this->person('likha', 'CEO');
+        $under = $this->picture('png', 540, 540, true);
+        $this->assertGreaterThan(800000, strlen($under));
+        $this->assertLessThan(1048576, strlen($under));
+        $this->save($ceo, [], ['logo' => $this->upload($under)])->assertSessionHas('success', 'Saved.');
+        $kept = $this->logoPath();
+        $this->assertIsString($kept);
+
+        $over = $this->picture('png', 700, 700, true);
+        $this->assertGreaterThan(1048576, strlen($over));
+        $this->save($ceo, [], ['logo' => $this->upload($over)])->assertSessionHasErrors(['logo' => 'The logo must be a PNG, JPG or WebP picture of at most 1 MB.']);
+        $this->assertSame($kept, $this->logoPath());
+        $this->assertMatchesRegularExpression('/PNG, JPG or WebP, up to 1 MB\./', $this->get(self::INCEPXION . '/company/settings')->getContent());
     }
 
     public function test_S1a2_remove_logo_deletes_the_file_and_shows_the_initials(): void
@@ -239,7 +250,7 @@ class Profile4622Test extends CompanySettingsTestCase
         $this->assertStringNotContainsString('data-company-logo', $card);
     }
 
-    public function test_S1a2_another_type_or_a_file_over_2_mb_is_a_field_error_and_nothing_is_saved(): void
+    public function test_S1a2_another_type_or_a_file_over_1_mb_is_a_field_error_and_nothing_is_saved(): void
     {
         $owner = $this->person('likha', 'Owner');
         $this->save($owner, [], ['logo' => $this->upload($this->picture())]);
@@ -248,11 +259,11 @@ class Profile4622Test extends CompanySettingsTestCase
         $cases = [
             'gif' => $this->upload($this->picture('gif'), 'logo.gif'),
             'text named png' => $this->upload('not a picture', 'logo.png'),
-            'over 2 MB' => $this->upload($this->picture('png') . str_repeat("\0", 2 * 1048576), 'big.png'),
+            'over 1 MB' => $this->upload($this->picture('png') . str_repeat("\0", 1048576), 'big.png'),
         ];
         foreach ($cases as $case => $file) {
             $this->save($owner, ['name' => 'Renamed', 'profile' => 'Changed'], ['logo' => $file])
-                ->assertRedirect('/company/settings')->assertSessionHasErrors(['logo' => 'The logo must be a PNG, JPG or WebP picture of at most 2 MB.']);
+                ->assertRedirect('/company/settings')->assertSessionHasErrors(['logo' => 'The logo must be a PNG, JPG or WebP picture of at most 1 MB.']);
             $this->assertSame($kept, $this->logoPath(), $case);
             $this->assertSame('Likha', Company::name('likha'), $case);
             $this->assertNull(CompanyProfile::profile('likha'), $case);
@@ -292,49 +303,76 @@ class Profile4622Test extends CompanySettingsTestCase
         $this->assertSame('Likha Store', Company::name('likha'));
     }
 
-    public function test_S6_2_the_logo_post_and_delete_answer_the_fresh_payload(): void
+    /** Amendment 462-3: the logo goes in the same signed JSON profile POST (logo_base64, remove_logo); no logo routes. */
+    public function test_S6_3_the_profile_post_saves_the_name_and_the_logo_together(): void
     {
         $owner = $this->person('likha', 'Owner');
-        $r = $this->api('POST', 'company-settings/logo', ['logo_base64' => base64_encode($this->picture('webp'))], $owner);
+        $r = $this->api('POST', 'company-settings/profile', ['name' => 'Likha Shop', 'industry' => 'online_store', 'industry_other' => null, 'profile' => 'Shop.',
+            'logo_base64' => base64_encode($this->picture('webp'))], $owner);
         $r->assertOk();
         $j = json_decode($r->getContent(), true);
         $this->assertSame(['company', 'profile', 'options', 'can_change_type', 'people', 'platform'], array_keys($j));
+        $this->assertSame('Likha Shop', $j['company']['name']);
         $this->assertStringContainsString('signature=', (string) $j['company']['logo_url']);
+        $this->assertSame('Likha Shop', Company::name('likha'));
         $first = $this->logoPath();
+        $this->assertIsString($first);
 
-        $this->api('POST', 'company-settings/logo', ['logo_base64' => base64_encode($this->picture('jpeg'))], $owner)->assertOk();
+        // A new logo replaces the old file.
+        $this->api('POST', 'company-settings/profile', ['industry' => 'online_store', 'profile' => 'Shop.', 'logo_base64' => base64_encode($this->picture('jpeg'))], $owner)->assertOk();
         $this->assertNotSame($first, $this->logoPath());
         $this->assertFalse(Storage::disk('local')->exists($first), 'the old file is deleted');
-        $second = $this->logoPath();
+        $this->assertSame('Likha Shop', Company::name('likha'), 'no name sent: the name stays');
+    }
 
-        $r = $this->api('DELETE', 'company-settings/logo', null, $owner);
+    public function test_S6_3_remove_logo_drops_it(): void
+    {
+        $owner = $this->person('likha', 'Owner');
+        $this->api('POST', 'company-settings/profile', ['industry' => 'online_store', 'logo_base64' => base64_encode($this->picture())], $owner)->assertOk();
+        $path = $this->logoPath();
+        $r = $this->api('POST', 'company-settings/profile', ['industry' => 'online_store', 'remove_logo' => true], $owner);
         $r->assertOk();
         $this->assertNull(json_decode($r->getContent(), true)['company']['logo_url']);
         $this->assertNull($this->logoPath());
-        $this->assertFalse(Storage::disk('local')->exists($second));
+        $this->assertFalse(Storage::disk('local')->exists($path));
     }
 
-    public function test_S6_2_a_bad_logo_is_422_with_the_field_error(): void
+    public function test_S6_3_a_bad_logo_is_422_and_nothing_is_saved(): void
     {
         $ceo = $this->person('likha', 'CEO');
-        foreach ([base64_encode($this->picture('gif')), base64_encode('text'), 'not base64 !!', '', null] as $b64) {
-            $j = $this->assertError($this->api('POST', 'company-settings/logo', ['logo_base64' => $b64], $ceo), 422, 'invalid');
-            $this->assertSame(['logo' => ['The logo must be a PNG, JPG or WebP picture of at most 2 MB.']], $j['errors']);
+        CompanyProfile::save('likha', ['industry' => 'restaurant', 'industry_other' => null, 'profile' => 'Before.']);
+        $over = $this->picture('png', 700, 700, true);
+        foreach ([base64_encode($this->picture('gif')), base64_encode('text'), 'not base64 !!', '', base64_encode($over)] as $b64) {
+            $j = $this->assertError($this->api('POST', 'company-settings/profile', ['name' => 'Renamed', 'industry' => 'online_store', 'profile' => 'After.', 'logo_base64' => $b64], $ceo), 422, 'invalid');
+            $this->assertSame(['logo' => ['The logo must be a PNG, JPG or WebP picture of at most 1 MB.']], $j['errors']);
         }
+        // A good logo with a bad name: nothing either, and no file kept.
+        $j = $this->assertError($this->api('POST', 'company-settings/profile', ['name' => 'Z', 'industry' => 'online_store', 'logo_base64' => base64_encode($this->picture())], $ceo), 422, 'invalid');
+        $this->assertSame(['name'], array_keys($j['errors']));
+        $this->assertSame('Likha', Company::name('likha'));
+        $this->assertSame(['restaurant', 'Before.'], [CompanyProfile::industry('likha'), CompanyProfile::profile('likha')]);
         $this->assertNull($this->logoPath());
         $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
-    public function test_S6_2_any_other_role_gets_403_on_name_logo_and_delete(): void
+    public function test_S6_3_there_are_no_separate_logo_routes(): void
+    {
+        $this->assertNull(\Illuminate\Support\Facades\Route::getRoutes()->getByName('site-identity.company-settings.logo'));
+        $this->assertNull(\Illuminate\Support\Facades\Route::getRoutes()->getByName('site-identity.company-settings.logo.destroy'));
+        $uris = array_map(fn ($r) => $r->uri(), iterator_to_array(\Illuminate\Support\Facades\Route::getRoutes()));
+        $this->assertNotContains('api/gateway/site/identity/company-settings/logo', $uris);
+    }
+
+    public function test_S6_2_any_other_role_gets_403_on_name_and_logo(): void
     {
         $owner = $this->person('likha', 'Owner');
-        $this->api('POST', 'company-settings/logo', ['logo_base64' => base64_encode($this->picture())], $owner)->assertOk();
+        $this->api('POST', 'company-settings/profile', ['industry' => 'online_store', 'logo_base64' => base64_encode($this->picture())], $owner)->assertOk();
         $kept = $this->logoPath();
         foreach (['Admin', 'Marketing', 'Data Encoder'] as $role) {
             $p = $this->person('likha', $role, null, 'Active', $role . uniqid());
             $this->assertError($this->api('POST', 'company-settings/profile', ['name' => 'Taken over'], $p), 403, 'forbidden');
-            $this->assertError($this->api('POST', 'company-settings/logo', ['logo_base64' => base64_encode($this->picture())], $p), 403, 'forbidden');
-            $this->assertError($this->api('DELETE', 'company-settings/logo', null, $p), 403, 'forbidden');
+            $this->assertError($this->api('POST', 'company-settings/profile', ['industry' => 'online_store', 'logo_base64' => base64_encode($this->picture())], $p), 403, 'forbidden');
+            $this->assertError($this->api('POST', 'company-settings/profile', ['industry' => 'online_store', 'remove_logo' => true], $p), 403, 'forbidden');
         }
         $this->assertSame('Likha', Company::name('likha'));
         $this->assertSame($kept, $this->logoPath());
