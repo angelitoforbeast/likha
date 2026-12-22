@@ -341,7 +341,8 @@ class Profile4622Test extends CompanySettingsTestCase
     {
         $ceo = $this->person('likha', 'CEO');
         CompanyProfile::save('likha', ['industry' => 'restaurant', 'industry_other' => null, 'profile' => 'Before.']);
-        $over = $this->picture('png', 700, 700, true);
+        // One byte over the logo limit (a PNG padded): within the route's body limit, so the logo check answers.
+        $over = $this->picture() . str_repeat("\0", 1048577 - strlen($this->picture()));
         foreach ([base64_encode($this->picture('gif')), base64_encode('text'), 'not base64 !!', '', base64_encode($over)] as $b64) {
             $j = $this->assertError($this->api('POST', 'company-settings/profile', ['name' => 'Renamed', 'industry' => 'online_store', 'profile' => 'After.', 'logo_base64' => $b64], $ceo), 422, 'invalid');
             $this->assertSame(['logo' => ['The logo must be a PNG, JPG or WebP picture of at most 1 MB.']], $j['errors']);
@@ -353,6 +354,32 @@ class Profile4622Test extends CompanySettingsTestCase
         $this->assertSame(['restaurant', 'Before.'], [CompanyProfile::industry('likha'), CompanyProfile::profile('likha')]);
         $this->assertNull($this->logoPath());
         $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    /**
+     * The guard's body limit: the profile POST takes the logo limit as base64 plus 64 KB for the other fields
+     * (ceil(1,048,576 x 4 / 3) + 65,536 = 1,463,638 bytes); every other identity route keeps 256 KB.
+     */
+    public function test_S6_3_the_guard_takes_a_logo_at_the_limit_on_the_profile_post_only(): void
+    {
+        $this->assertSame(1463638, \App\Http\Middleware\SiteIdentityGuard::companyProfileBody());
+        $this->assertSame(262144, \App\Http\Middleware\SiteIdentityGuard::MAX_BODY);
+        $owner = $this->person('likha', 'Owner');
+
+        // A logo of exactly the limit (a PNG padded to 1,048,576 bytes) passes the guard and is saved.
+        $png = $this->picture();
+        $atLimit = $png . str_repeat("\0", 1048576 - strlen($png));
+        $body = ['name' => 'Likha', 'industry' => 'online_store', 'profile' => str_repeat('p', 500), 'logo_base64' => base64_encode($atLimit)];
+        $this->assertGreaterThan(1398000, strlen(json_encode($body)));
+        $this->api('POST', 'company-settings/profile', $body, $owner)->assertOk();
+        $this->assertIsString($this->logoPath());
+
+        // Between 256 KB and the route's limit: past the guard, then the logo check (422, not 413).
+        $this->assertError($this->api('POST', 'company-settings/profile', ['industry' => 'online_store', 'logo_base64' => str_repeat('A', 300000)], $owner), 422, 'invalid');
+        // Over the route's limit: refused by the guard.
+        $this->assertError($this->api('POST', 'company-settings/profile', ['industry' => 'online_store', 'logo_base64' => str_repeat('A', 1463638)], $owner), 413, 'too_large');
+        // Another identity route still refuses a body over 256 KB.
+        $this->assertError($this->api('POST', 'users/roles', ['pad' => str_repeat('A', 262144)], $owner), 413, 'too_large');
     }
 
     public function test_S6_3_there_are_no_separate_logo_routes(): void
