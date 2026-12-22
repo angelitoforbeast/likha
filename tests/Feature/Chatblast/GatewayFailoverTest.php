@@ -1465,21 +1465,26 @@ class GatewayFailoverTest extends ChatblastTestCase
         $this->assertCount(1, $this->alerts('page_block'));
     }
 
-    public function test_S_460_a2_a_refusal_that_comes_while_a_decision_runs_keeps_its_note(): void
+    /** $lookup: the lookup of the running decision after which the new window starts; the second is the one of a later refusal it knows of. */
+    #[\PHPUnit\Framework\Attributes\TestWith([1])]
+    #[\PHPUnit\Framework\Attributes\TestWith([2])]
+    public function test_S_460_a2_a_refusal_that_comes_while_a_decision_runs_keeps_its_note(int $lookup): void
     {
         $this->slowGateway();
         $this->slowReply();
         $this->travel(5)->seconds();
         $this->deliveredRow();
         $this->travel(5)->seconds();
-        $this->slowReply(); // the later refusal that the running decision knows of
+        if ($lookup === 2) $this->slowReply();
         $this->travel(50)->seconds();
-        // During the first decision's lookup two more replies are refused: a new window, whose last one has the date.
-        $busy = true;
-        DB::connection()->beforeExecuting(function (string $sql) use (&$busy) {
-            if (!$busy || !preg_match('/^select.*chatbot_replies.*confirmed_status/s', $sql)) return;
-            $busy = false;
+        // Right after that lookup a new window starts: a refusal, a delivery, then a refusal with a date.
+        $n = 0;
+        DB::listen(function (\Illuminate\Database\Events\QueryExecuted $q) use (&$n, $lookup) {
+            if (!preg_match('/^select.*chatbot_replies.*confirmed_status/s', $q->sql) || ++$n !== $lookup) return;
             $this->slowReply();
+            $this->travel(5)->seconds();
+            $this->deliveredRow();
+            $this->travel(5)->seconds();
             $this->botcake = [['success' => false, 'message' => "(#2022) You're temporarily restricted from messaging users until December 11 at 3:10 AM."], 200];
             $this->slowReply();
         });
@@ -1487,10 +1492,14 @@ class GatewayFailoverTest extends ChatblastTestCase
         $this->assertNotHeld();
         Queue::assertPushed(DecidePageBlock::class, 2);
 
+        $this->travel(50)->seconds();
+        app()->call([Queue::pushed(DecidePageBlock::class)->last(), 'handle']);
+        $this->assertNotHeld('the delivery came after the first refusal of the new window');
+        Queue::assertPushed(DecidePageBlock::class, 3);
         $this->travel(60)->seconds();
         app()->call([Queue::pushed(DecidePageBlock::class)->last(), 'handle']);
 
-        $this->assertSame('2026-12-11 03:10', $this->until(), 'the note of the new window was not deleted by the old decision');
+        $this->assertSame('2026-12-11 03:10', $this->until(), 'the note of the new window was not lost to the old decision');
         $this->assertCount(1, $this->alerts('page_block'));
     }
 
