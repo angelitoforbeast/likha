@@ -39,9 +39,10 @@ final class SignupLogo
         return self::fromBytes($bytes);
     }
 
-    public static function fromBytes(string $bytes): string
+    /** Spec 462-2: $maxBytes is the company settings' 2 MB there; the sign-up keeps MAX_BYTES. */
+    public static function fromBytes(string $bytes, int $maxBytes = self::MAX_BYTES): string
     {
-        if ($bytes === '' || strlen($bytes) > self::MAX_BYTES) self::refuse();
+        if ($bytes === '' || strlen($bytes) > $maxBytes) self::refuse();
         $info = @getimagesizefromstring($bytes);
         if (!is_array($info) || !in_array($info[2] ?? null, [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)) self::refuse();
         [$w, $h] = [(int) $info[0], (int) $info[1]];

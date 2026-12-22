@@ -373,6 +373,18 @@ final class Company
     }
 
     /**
+     * Amendment 462-2: the company's display name, its `company.<slug>.name` row (set by its Owner or CEO on
+     * /company/settings). The slug, the address and every other row stay as they are; the rows cache is cleared.
+     */
+    public static function setName(string $slug, string $name): void
+    {
+        $key = 'company.' . $slug . '.name';
+        $exists = DB::table('app_settings')->where('key', $key)->exists();
+        DB::table('app_settings')->updateOrInsert(['key' => $key], ['value' => $name, 'updated_at' => now()] + ($exists ? [] : ['created_at' => now()]));
+        self::flush();
+    }
+
+    /**
      * Spec 368c (review): a page or user is tagged only with a company active on this server, so single() and the
      * served companies never change by accident. Throws CompanyInactive for any other value (an unknown or inactive
      * company); an empty value (no company) passes. PageSetting and AppSetting call it before they save a tag.

@@ -121,6 +121,9 @@ class IdentityContractTest extends SiteIdentityTestCase
         // Spec 462: the Company settings screen and its profile save.
         ['GET', 'company-settings', 'site-identity.company-settings'],
         ['POST', 'company-settings/profile', 'site-identity.company-settings.profile'],
+        // Amendment 462-2: the company logo and its removal.
+        ['POST', 'company-settings/logo', 'site-identity.company-settings.logo'],
+        ['DELETE', 'company-settings/logo', 'site-identity.company-settings.logo.destroy'],
     ];
 
     /** The chart edit bodies agreed with the bot (every write carries `version`, an add carries `add_key`). */

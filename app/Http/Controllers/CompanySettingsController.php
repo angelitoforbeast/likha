@@ -29,6 +29,7 @@ class CompanySettingsController extends Controller
 
         return view('company.settings', ['name' => $name, 'initials' => CompanySettingsHub::initials($name), 'logo' => CompanySettingsHub::logoUrl($co),
             'industry' => CompanyProfile::industry($co), 'industryOther' => CompanyProfile::industryOther($co),
+            'industryLabel' => CompanyProfile::industryLabel(CompanyProfile::industry($co), CompanyProfile::industryOther($co)),
             'businessType' => CompanyProfile::businessType($co), 'profile' => CompanyProfile::profile($co),
             'industries' => CompanyProfile::INDUSTRIES, 'types' => CompanyProfile::TYPES, 'appointmentIndustries' => CompanyProfile::APPOINTMENT_INDUSTRIES,
             'canChangeType' => PlatformAdmins::is($user), 'onlyPlatform' => BusinessType::ONLY_PLATFORM,

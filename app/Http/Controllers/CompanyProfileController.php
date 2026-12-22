@@ -41,10 +41,13 @@ class CompanyProfileController extends Controller
     public function update(Request $request)
     {
         $co = $this->company();
-        [$result, $errors] = CompanyProfileForm::submit($co, $request->only(['industry', 'industry_other', 'profile', 'business_type']), PlatformAdmins::is(Auth::user()));
+        // Amendment 462-2: the company name, a new logo or its removal, in the same save.
+        $logo = $request->file('logo');
+        [$result, $errors] = CompanyProfileForm::submit($co, $request->only(['name', 'industry', 'industry_other', 'profile', 'business_type']), PlatformAdmins::is(Auth::user()),
+            $logo instanceof \Illuminate\Http\UploadedFile ? $logo : null, $request->boolean('remove_logo'));
         if ($result === CompanyProfileForm::FORBIDDEN) abort(403, BusinessType::ONLY_PLATFORM);
-        if ($result === CompanyProfileForm::INVALID) return redirect('/company/settings')->withErrors($errors)->withInput();
+        if ($result === CompanyProfileForm::INVALID) return redirect('/company/settings')->withErrors($errors)->withInput($request->except(['logo', '_token']));
 
-        return redirect('/company/settings')->with('success', 'Company profile saved.');
+        return redirect('/company/settings')->with('success', 'Saved.');
     }
 }

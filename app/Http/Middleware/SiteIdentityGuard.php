@@ -42,12 +42,15 @@ class SiteIdentityGuard
      * body: room for that text JSON-encoded, so a text just over 1 MiB still gets the screen's "too big" answer.
      */
     public const BOOKINGS_PREVIEW_BODY = 4194304;
+    /** Amendment 462-2: the company logo POST carries a picture of up to 2 MB as base64 in its JSON body. */
+    public const COMPANY_LOGO_BODY = 3145728;
 
     /** The largest body of this call: MAX_BODY, or more for a POST of page settings upload or save (421-4) or of the bookings Preview JSON (448). */
     public static function maxBody(Request $request, string $route): int
     {
         $action = $request->route('action');
         if ($route === 'site-identity.bookings.raw-preview' && $request->getRealMethod() === 'POST') return self::BOOKINGS_PREVIEW_BODY;
+        if ($route === 'site-identity.company-settings.logo' && $request->getRealMethod() === 'POST') return self::COMPANY_LOGO_BODY;
 
         return $route === 'site-identity.page-settings' && $request->getRealMethod() === 'POST' && is_string($action) && isset(self::PAGE_SETTINGS_BODY[$action])
             ? self::PAGE_SETTINGS_BODY[$action] : self::MAX_BODY;

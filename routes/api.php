@@ -142,6 +142,9 @@ Route::prefix('/gateway/site/identity/company-settings')->middleware(\App\Http\M
     ->controller(\App\Http\Controllers\SiteIdentity\CompanySettingsIdentityController::class)->name('site-identity.company-settings')->group(function () {
         Route::get('/', 'show');
         Route::post('/profile', 'profile')->name('.profile');
+        // Amendment 462-2: the logo (a JSON body with logo_base64) and its removal.
+        Route::post('/logo', 'logo')->name('.logo');
+        Route::delete('/logo', 'removeLogo')->name('.logo.destroy');
     });
 
 // Spec 394: the signed page writes for the bot (SiteWriteGuard: its own key FORBEAST_SITE_WRITES_KEY, nonce,
