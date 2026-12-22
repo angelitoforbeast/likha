@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Chatblast;
 
+use App\Jobs\DecidePageBlock;
 use App\Jobs\HandleGatewayEvent;
 use App\Jobs\SendOnBotcake;
 use App\Models\BotcakeChat;
@@ -938,5 +939,439 @@ class GatewayFailoverTest extends ChatblastTestCase
 
         $this->assertSame('failed', $o['status']);
         $this->assertSame([], $this->botcakeSends());
+    }
+
+    // ---- Spec 460: a slow gateway answer is not a page block ----
+
+    private const BLOCK = '(#2022) Permission Error';
+    private int $decided = 0;
+
+    /** Decisions are queued, not run; the watcher's own no-answer rules (strikes, 180 s) never switch the page here. */
+    private function slowGateway(string|array $gateway = self::READ_TIMEOUT, string $botcake = self::BLOCK): void
+    {
+        Queue::fake([DecidePageBlock::class]);
+        config(['services.gateway.auto_switch.burst_window_seconds' => 15, 'services.gateway.auto_switch.no_answer_min_seconds' => 180]);
+        $this->gateway = $gateway;
+        $this->botcake = [['success' => false, 'message' => $botcake], 200];
+    }
+
+    /** One reply the gateway did not answer, with its Botcake copy refused. @return string the gateway row's client_ref */
+    private function slowReply(string $page = 'Page Uno', int $pageId = 1001): string
+    {
+        $before = count($this->botcakeSends());
+        $o = $this->reply($page, $pageId);
+        $this->assertSame('failed', $o['status']);
+        $this->assertCount($before + 1, $this->botcakeSends(), 'the Botcake copy goes out as before');
+
+        return (string) ChatbotReply::where('page_id', $pageId)->where('via', 'forbeast')->orderByDesc('id')->value('client_ref');
+    }
+
+    /** The queued decisions not run yet, run $after seconds from now. @return int how many ran */
+    private function decide(int $after = 60): int
+    {
+        $this->travel($after)->seconds();
+        $jobs = Queue::pushed(DecidePageBlock::class)->values()->slice($this->decided);
+        $this->decided += $jobs->count();
+        foreach ($jobs as $job) {
+            $this->assertSame(['chatbot', 60], [$job->queue, $job->delay], 'on the queue of the Botcake retry, after the wait');
+            app()->call([$job, 'handle']);
+        }
+
+        return $jobs->count();
+    }
+
+    private function until(int $pageId = 1001): ?string
+    {
+        return app(PageRestriction::class)->until((string) $pageId)?->format('Y-m-d H:i');
+    }
+
+    private function assertNotHeld(string $why = ''): void
+    {
+        $this->assertNull($this->until(), 'follow-ups not held: ' . $why);
+        $this->assertSame(0, $this->restrictionRows(), 'no block was ever written: ' . $why);
+        $this->assertSame([], $this->alerts('page_block'), $why);
+    }
+
+    private function assertHeldAsToday(): void
+    {
+        $this->assertSame(now()->addMinutes(30)->format('Y-m-d H:i'), $this->until());
+        $alerts = $this->alerts('page_block');
+        $this->assertCount(1, $alerts);
+        $this->assertSame('Known page block (Gateway did not answer (timeout)): Meta restricted the page; tried again after 30 min. Follow-ups are held.', $alerts[0]['error']);
+    }
+
+    /** A bot send of the page that the gateway delivered now, except for what $over says. */
+    private function deliveredRow(array $over = []): void
+    {
+        DB::table('chatbot_replies')->insert(array_merge([
+            'page_id' => 1001, 'psid' => 6012345678905555, 'chat_id' => null, 'node_id' => 'n2', 'kind' => 'send', 'content' => '[]', 'status' => 'sent', 'http' => 202,
+            'sent_at' => now()->toDateTimeString(), 'via' => 'forbeast', 'client_ref' => 'likha-' . uniqid('', true), 'confirmed_status' => 'sent', 'confirmed_at' => now()->toDateTimeString(),
+        ], $over));
+    }
+
+    public function test_S_460_1_the_timed_out_reply_itself_was_sent_after_all_no_block_no_alert_follow_ups_not_held(): void
+    {
+        $this->slowGateway();
+        $ref = $this->slowReply();
+        $this->assertNotHeld('nothing is recorded before the decision');
+
+        $this->travel(20)->seconds();
+        $this->sendStatus($ref, 'sent');
+        $this->assertSame(1, $this->decide(40));
+
+        $this->assertNotHeld('the reply reached the customer through the gateway');
+    }
+
+    public function test_S_460_1_a_final_sent_that_meta_took_just_before_the_site_gave_up_still_clears_the_reply_itself(): void
+    {
+        $this->slowGateway();
+        $ref = $this->slowReply();
+        $this->sendStatus($ref, 'sent');
+        ChatbotReply::where('client_ref', $ref)->update(['confirmed_at' => now()->subSeconds(2)]);
+
+        $this->assertSame(1, $this->decide());
+
+        $this->assertNotHeld();
+    }
+
+    public function test_S_460_2_another_bot_send_of_the_page_through_the_gateway_was_delivered_since_no_block(): void
+    {
+        $this->slowGateway();
+        $other = $this->accepted(); // accepted just before the failure, delivered after it
+        $this->travel(5)->seconds();
+        $this->slowReply();
+        $this->travel(10)->seconds();
+        $this->sendStatus($other, 'sent');
+
+        $this->assertSame(1, $this->decide(50));
+
+        $this->assertNotHeld('the page delivers');
+    }
+
+    public function test_S_460_2_the_echo_of_a_sent_reply_since_the_failure_is_proof_too(): void
+    {
+        Artisan::call('migrate', ['--path' => ['database/migrations/2026_12_09_366000_add_life_to_chatbot_replies.php']]);
+        (new \ReflectionProperty(ChatbotReply::class, 'hasLife'))->setValue(null, null);
+        $this->slowGateway();
+        $this->slowReply();
+        $this->deliveredRow(['sent_at' => now()->subSeconds(4)->toDateTimeString(), 'confirmed_at' => now()->subSeconds(3)->toDateTimeString(), 'echoed_at' => now()->addSecond()->toDateTimeString()]);
+
+        $this->assertSame(1, $this->decide());
+
+        $this->assertNotHeld();
+    }
+
+    public function test_S_460_3_no_gateway_delivery_since_the_failure_records_the_block_and_the_alert_after_the_wait(): void
+    {
+        $this->slowGateway();
+        $this->slowReply();
+        $this->assertNotHeld('not at once');
+
+        $this->assertSame(1, $this->decide());
+
+        $this->assertHeldAsToday();
+    }
+
+    public function test_S_460_3_the_date_in_any_refusal_of_the_window_is_kept(): void
+    {
+        $this->slowGateway();
+        $this->slowReply();
+        foreach (["(#2022) You're temporarily restricted from messaging users until December 11 at 3:10 AM.", self::BLOCK] as $message) {
+            $this->travel(5)->seconds();
+            $this->botcake = [['success' => false, 'message' => $message], 200];
+            $this->slowReply();
+        }
+
+        $this->assertSame(1, $this->decide(50));
+
+        $this->assertSame('2026-12-11 03:10', $this->until());
+        $this->assertCount(1, $this->alerts('page_block'));
+    }
+
+    public function test_S_460_4_a_meta_2022_of_another_reply_whose_botcake_copy_is_refused_records_the_block_at_once(): void
+    {
+        $this->slowGateway();
+        $this->slowReply();
+        $this->travel(10)->seconds();
+        $this->metaFail(2022, 1404078);
+        $until = now()->addMinutes(30)->format('Y-m-d H:i');
+        $this->assertSame($until, $this->until(), 'Meta\'s own words: not after the wait');
+
+        $this->assertSame(1, $this->decide(50));
+
+        $this->assertSame($until, $this->until());
+        $this->assertCount(1, $this->alerts('page_block'));
+    }
+
+    public function test_S_460_4_the_timed_out_reply_itself_ends_in_a_meta_2022_and_the_decision_records_the_block(): void
+    {
+        $this->slowGateway();
+        $ref = $this->slowReply();
+        $this->travel(10)->seconds();
+        $this->sendStatus($ref, 'failed', 2022, 1404078);
+        $this->assertCount(1, $this->botcakeSends(), 'its Botcake copy was already tried');
+        $this->assertNotHeld('not before the decision');
+
+        $this->assertSame(1, $this->decide(50));
+
+        $this->assertHeldAsToday();
+    }
+
+    public function test_S_460_4_a_page_that_really_gets_blocked_after_a_delivery_is_still_held_at_once(): void
+    {
+        $this->slowGateway();
+        $ref = $this->slowReply();
+        $this->travel(5)->seconds();
+        $this->sendStatus($ref, 'sent');
+        $this->travel(5)->seconds();
+        $this->metaFail(2022, 1404078);
+        $until = now()->addMinutes(30)->format('Y-m-d H:i');
+        $this->assertSame($until, $this->until(), 'the #2022 is decided by its own Botcake try, not by the wait');
+
+        $this->assertSame(1, $this->decide(50));
+
+        $this->assertSame($until, $this->until(), 'the decision never clears a block');
+        $this->assertCount(1, $this->alerts('page_block'));
+    }
+
+    public function test_S_460_5_deliveries_that_say_nothing_about_this_page_on_this_gateway_since_the_failure_are_not_proof(): void
+    {
+        $this->slowGateway();
+        $this->page('Page Dos', '1002');
+        $this->slowReply();
+        foreach ([
+            'before the failure' => ['sent_at' => now()->subSeconds(20)->toDateTimeString(), 'confirmed_at' => now()->subSecond()->toDateTimeString()],
+            'another page' => ['page_id' => 1002],
+            'another gateway' => ['via' => 'incepxionbot'],
+            'a Botcake send' => ['via' => 'botcake', 'http' => 200],
+            'the fallback copy of the site' => ['via' => 'botcake', 'http' => 200, 'client_ref' => 'likha-fb-999-1'],
+            'a person (Inbox)' => ['kind' => 'manual'],
+            'an echo of another sender' => ['kind' => 'echo', 'via' => null],
+            'only accepted' => ['confirmed_status' => null, 'confirmed_at' => null],
+            'failed at Meta' => ['status' => 'failed', 'confirmed_status' => 'failed'],
+        ] as $over) $this->deliveredRow($over);
+
+        $this->assertSame(1, $this->decide());
+
+        $this->assertHeldAsToday();
+    }
+
+    public function test_S_460_6_2022_10_1893063_and_held_from_the_gateway_are_recorded_at_once_as_before(): void
+    {
+        $this->slowGateway();
+        $cases = ['Page Uno' => [1001, fn () => $this->metaFail(2022, 1404078)], 'Page Dos' => [1002, fn () => $this->metaFail(10, 1893063, 1002)], 'Page Tres' => [1003, fn () => $this->held(1003)]];
+        foreach ($cases as $page => [$id, $fail]) {
+            if ($id !== 1001) $this->onGateway($page, (string) $id);
+            $this->deliveredRow(['page_id' => $id]); // a delivery a moment ago changes nothing
+            $fail();
+            $this->assertSame(now()->addMinutes(30)->format('Y-m-d H:i'), $this->until($id), $page);
+        }
+        $this->assertSame(array_keys($cases), array_column($this->alerts('page_block'), 'page'));
+        Queue::assertNotPushed(DecidePageBlock::class);
+    }
+
+    public function test_S_460_7_a_timeout_that_botcake_sends_or_fails_for_another_reason_is_unchanged(): void
+    {
+        $this->slowGateway();
+        Queue::fake([DecidePageBlock::class, SendOnBotcake::class]);
+        $this->botcake = [['success' => true], 200];
+        $this->assertSame('sent', $this->reply()['status']);
+
+        $this->botcake = [['success' => false, 'message' => 'Customer not found in Botcake'], 400];
+        $id = (int) ChatbotReply::where('client_ref', $this->slowReply())->value('id');
+        Queue::assertPushed(SendOnBotcake::class, fn ($j) => $j->replyId === $id && $j->attempt === 2 && (int) $j->delay === 60);
+        $this->travel(60)->seconds();
+        Queue::pushed(SendOnBotcake::class)->first()->handle();
+
+        $this->assertCount(1, $this->alerts('failed_both'));
+        Queue::assertPushed(SendOnBotcake::class, 1);
+        Queue::assertNotPushed(DecidePageBlock::class);
+        $this->assertNotHeld();
+    }
+
+    public function test_S_460_7_the_second_botcake_try_refused_with_a_block_waits_for_the_decision_too(): void
+    {
+        $this->slowGateway();
+        Queue::fake([DecidePageBlock::class, SendOnBotcake::class]);
+        $this->botcake = [['success' => false, 'message' => 'Customer not found in Botcake'], 400];
+        $ref = $this->slowReply();
+        $this->travel(60)->seconds();
+        $this->botcake = [['success' => false, 'message' => self::BLOCK], 200];
+        Queue::pushed(SendOnBotcake::class)->first()->handle();
+        $this->assertNotHeld();
+        $this->sendStatus($ref, 'sent');
+
+        $this->assertSame(1, $this->decide());
+
+        $this->assertNotHeld();
+    }
+
+    public function test_S_460_8_connect_and_http_5xx_behave_like_a_timeout(): void
+    {
+        $cases = ['Page Dos' => [1002, 'cURL error 7: Failed to connect to gw.example.test port 443', 'Could not reach the gateway'], 'Page Tres' => [1003, [['error' => 'internal'], 503], 'HTTP 503']];
+        foreach ($cases as $page => [$id, $gateway, $label]) {
+            $this->decided = 0;
+            $this->slowGateway($gateway);
+            $this->onGateway($page, (string) $id);
+
+            $this->slowReply($page, $id);
+            $this->assertNull($this->until($id), $page . ': not at once');
+            $this->deliveredRow(['page_id' => $id]);
+            $this->assertSame(1, $this->decide());
+            $this->assertNull($this->until($id), $page . ': delivered since');
+
+            $this->slowReply($page, $id);
+            $this->assertSame(1, $this->decide());
+            $this->assertNotNull($this->until($id), $page . ': no delivery since');
+            $alerts = collect($this->alerts('page_block'))->where('page', $page)->values();
+            $this->assertCount(1, $alerts);
+            $this->assertStringContainsString('(' . $label . ')', $alerts[0]['error']);
+        }
+    }
+
+    public function test_S_460_9_many_timed_out_replies_of_one_page_make_one_decision_per_window_and_one_alert(): void
+    {
+        $this->slowGateway();
+        for ($i = 0; $i < 12; $i++) {
+            $this->slowReply();
+            $this->travel(3)->seconds();
+        }
+        Queue::assertPushed(DecidePageBlock::class, 1);
+        $this->deliveredRow();
+        $this->assertSame(1, $this->decide(24));
+        $this->assertNotHeld();
+        Queue::assertPushed(DecidePageBlock::class, 1);
+
+        // The next window gets its own decision.
+        for ($i = 0; $i < 12; $i++) $this->slowReply();
+        Queue::assertPushed(DecidePageBlock::class, 2);
+        $this->assertSame(1, $this->decide());
+        $this->assertHeldAsToday();
+        Queue::assertPushed(DecidePageBlock::class, 2);
+    }
+
+    public function test_S_460_9_a_later_refusal_in_the_window_that_no_delivery_followed_gets_one_more_decision(): void
+    {
+        $this->slowGateway();
+        $this->slowReply();
+        $this->travel(5)->seconds();
+        $this->deliveredRow(); // says something about the first reply only
+        $this->travel(40)->seconds();
+        $this->slowReply();
+
+        $this->assertSame(1, $this->decide(15));
+        $this->assertNotHeld('the first reply');
+        Queue::assertPushed(DecidePageBlock::class, 2);
+
+        $this->assertSame(1, $this->decide());
+        $this->assertHeldAsToday();
+        Queue::assertPushed(DecidePageBlock::class, 2);
+    }
+
+    public function test_S_460_9_each_page_has_its_own_decision(): void
+    {
+        $this->slowGateway();
+        $this->onGateway('Page Dos', '1002');
+        $this->slowReply();
+        $this->slowReply('Page Dos', 1002);
+        $this->deliveredRow();
+
+        $this->assertSame(2, $this->decide());
+
+        $this->assertNull($this->until(1001));
+        $this->assertNotNull($this->until(1002));
+        $this->assertSame(['Page Dos'], array_column($this->alerts('page_block'), 'page'));
+    }
+
+    public function test_S_460_10_a_page_already_under_a_block_when_the_decision_runs_is_left_as_it_is(): void
+    {
+        $this->slowGateway();
+        $this->slowReply();
+        $this->travel(10)->seconds();
+        $this->assertSame(0, $this->restrictionRows());
+        $this->block('2026-12-11 03:10:00');
+        $rows = $this->restrictionRows();
+
+        $this->assertSame(1, $this->decide(50));
+
+        $this->assertSame('2026-12-11 03:10', $this->until());
+        $this->assertSame($rows, $this->restrictionRows());
+        $this->assertSame([], $this->alerts('page_block'), 'no second alert');
+    }
+
+    public function test_S_460_11_the_decision_run_twice_or_late_gives_the_same_result(): void
+    {
+        // Nothing delivered: a block, once.
+        $this->slowGateway();
+        $this->slowReply();
+        $this->assertSame(1, $this->decide(7200));
+        $this->assertHeldAsToday();
+        app()->call([Queue::pushed(DecidePageBlock::class)->last(), 'handle']);
+        $this->assertHeldAsToday();
+
+        // Delivered: no block, each time.
+        $this->onGateway('Page Dos', '1002');
+        $this->slowReply('Page Dos', 1002);
+        $this->deliveredRow(['page_id' => 1002]);
+        $this->assertSame(1, $this->decide(7200));
+        app()->call([Queue::pushed(DecidePageBlock::class)->last(), 'handle']);
+        $this->assertNull($this->until(1002));
+        $this->assertCount(1, $this->alerts('page_block'));
+        Queue::assertPushed(DecidePageBlock::class, 2);
+    }
+
+    public function test_S_460_11_a_page_or_a_reply_that_no_longer_exists_is_no_error(): void
+    {
+        $this->slowGateway();
+        $this->slowReply();
+        $job = Queue::pushed(DecidePageBlock::class)->sole();
+        PageSetting::query()->delete();
+        \Illuminate\Support\Facades\Cache::flush();
+        PageSettings::forget('Page Uno');
+        $this->travel(60)->seconds();
+        app()->call([$job, 'handle']);
+        ChatbotReply::query()->delete();
+        app()->call([$job, 'handle']);
+
+        $this->assertSame(0, PageSetting::count());
+    }
+
+    public function test_S_460_13_the_proof_lookup_is_one_query_bound_to_the_page_and_the_time_on_an_index(): void
+    {
+        $q = GatewayFailover::deliveredSince(1001, 'forbeast', now());
+        $plan = collect(DB::select('explain query plan ' . $q->toSql(), $q->getBindings()))->pluck('detail')->implode(' | ');
+        $this->assertStringContainsString('SEARCH chatbot_replies USING INDEX', $plan);
+        $this->assertStringNotContainsString('SCAN', $plan);
+        // MySQL is told the page's time index by name.
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasIndex('chatbot_replies', GatewayFailover::PAGE_TIME_INDEX));
+        $mysql = (new \Illuminate\Database\Query\Grammars\MySqlGrammar(DB::connection()))->compileSelect($q);
+        $this->assertStringContainsString('use index (' . GatewayFailover::PAGE_TIME_INDEX . ')', $mysql);
+        $this->assertStringContainsString('`page_id` = ?', $mysql);
+        $this->assertStringContainsString('`sent_at` between ? and ?', $mysql);
+
+        // The sends and the refusals never run it: only the decision does, once.
+        $this->slowGateway();
+        $seen = 0;
+        DB::listen(function ($e) use (&$seen) {
+            if (str_contains($e->sql, 'chatbot_replies') && preg_match('/^select.*confirmed_status/s', $e->sql)) $seen++;
+        });
+        for ($i = 0; $i < 5; $i++) $this->slowReply();
+        $this->assertSame(0, $seen);
+        $this->deliveredRow();
+        $this->assertSame(1, $this->decide());
+        $this->assertSame(2, $seen, 'once for the first refused reply, once for the last one');
+    }
+
+    public function test_S_460_14_a_saved_page_block_rule_for_a_no_answer_class_still_blocks_at_once_without_a_botcake_try(): void
+    {
+        $this->slowGateway();
+        app(PageSettings::class)->set(GatewayFailover::SITE_PAGE, 'chatbot', GatewayFailover::PREFIX . 'rule.timeout',
+            json_encode(['meaning' => 'Timeout', 'class' => 'page_block', 'botcake' => false, 'counts' => false]), false, null, true);
+
+        $this->reply();
+
+        $this->assertSame([], $this->botcakeSends());
+        $this->assertHeldAsToday();
+        Queue::assertNotPushed(DecidePageBlock::class);
     }
 }

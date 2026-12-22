@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Chatblast;
 
+use App\Jobs\DecidePageBlock;
 use App\Jobs\HandleGatewayEvent;
 use App\Jobs\SendOnBotcake;
 use App\Models\ChatbotReply;
@@ -17,6 +18,7 @@ use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 
 /**
  * Spec 353: a sequence step that finally fails on the gateway is sent once on Botcake, like a reply: after the 202 (the
@@ -251,5 +253,24 @@ class GatewayFailoverSequenceTest extends SequenceHandoffTestCase
         $this->assertSame(['failed: Hi, still interested? (Gateway refused it (HTTP 500))', 'sent: Hi, still interested?'], $this->replies('8001'));
         $this->assertSame(['active', 2], array_slice($this->state('8001'), 0, 2));
         $this->assertSame([], $this->calls, 'nothing went through the pool');
+    }
+
+    public function test_S_460_the_next_follow_up_goes_out_when_the_gateway_delivered_the_slow_step_and_is_held_when_it_did_not(): void
+    {
+        foreach (['8001' => true, '8002' => false] as $psid => $delivered) {
+            $psid = (string) $psid;
+            $this->botcake = [['success' => false, 'message' => '(#2022) Permission Error'], 200];
+            $ref = $this->stepOne($psid, fn (array $call) => $call['p']->reject(new ConnectException(self::READ_TIMEOUT, new PsrRequest('POST', (string) $call['req']->getUri()))));
+            $this->work(SendOnBotcake::class);
+            $this->assertCount(1, $this->botcakeSends($psid));
+            if ($delivered) $this->sendStatus($ref, $psid, 'sent');
+            $this->minutes(1);
+            $before = Queue::pushed(DecidePageBlock::class)->count();
+            $this->work(DecidePageBlock::class);
+            $this->assertSame($delivered ? 1 : 2, $before, 'one decision per refused step');
+
+            $this->minutes(12);
+            $this->assertSame($delivered ? ['Hi, still interested?', 'Last call'] : ['Hi, still interested?'], $this->gatewayTexts($psid), $delivered ? 'not held' : 'held');
+        }
     }
 }

@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Chatblast;
 
+use App\Jobs\DecidePageBlock;
 use App\Jobs\GatewayAfterSend;
+use App\Jobs\HandleGatewayEvent;
 use App\Models\BotcakeChat;
 use App\Models\ChatbotFlow;
 use App\Models\ChatbotReply;
@@ -15,7 +17,10 @@ use App\Services\Chatbot\ChatbotProvider;
 use App\Services\Chatbot\ChatbotRunner;
 use App\Services\Chatbot\FlowGraph;
 use App\Services\Chatbot\FlowRun;
+use App\Services\Chatbot\GatewayFailover;
 use App\Services\Chatbot\GatewayProvider;
+use App\Services\Chatbot\PageRestriction;
+use App\Services\Chatbot\SendStatus;
 use App\Services\Chatbot\CustomerFields;
 use App\Services\PageSettings;
 use Carbon\Carbon;
@@ -397,5 +402,62 @@ class GatewayRepliesPoolTest extends ChatblastTestCase
         $id = ChatbotReply::where('via', 'forbeast')->value('id');
         $this->assertSame([['forbeast', 'failed'], ['botcake', 'sent']], ChatbotReply::orderBy('id')->get()->map(fn ($r) => [$r->via, $r->status])->all());
         $this->assertSame(1, ChatbotReply::where('client_ref', 'likha-fb-' . $id . '-1')->count());
+    }
+
+    // ---- Spec 460: a slow gateway answer is not a page block (the pool path: fallback / finish) ----
+
+    /** A reply that the gateway did not answer in time and whose Botcake copy, sent by the pool, is refused as a block. @return string client_ref */
+    private function slowAndRefused(string $message, string $psid = self::PSID): string
+    {
+        [$g, $b] = [count($this->calls()), count($this->calls(false))];
+        $this->says($message, psid: $psid);
+        $this->round();
+        $gw = $this->calls()[$g];
+        $this->noAnswer($gw, 28, 'Operation timed out after 10001 milliseconds with 0 bytes received');
+        $this->round();
+        $this->answer($this->calls(false)[$b], 200, ['success' => false, 'message' => '(#2022) Permission Error']);
+
+        return self::body($gw)['client_ref'];
+    }
+
+    private function pageBlockAlerts(): int
+    {
+        return PageSetting::where('provider', 'chatbot')->where('key', GatewayFailover::ALERT_KEY)->get()
+            ->filter(fn ($s) => (json_decode((string) $s->plainValue(), true)['alert'] ?? null) === 'page_block')->count();
+    }
+
+    public function test_S_460_12_the_pools_refused_copy_after_a_timeout_waits_and_a_gateway_delivery_means_no_block(): void
+    {
+        Queue::fake([DecidePageBlock::class]);
+        $ref = $this->slowAndRefused('hi');
+        $this->assertSame([['forbeast', 'failed'], ['botcake', 'failed']], array_map(fn ($r) => array_slice($r, 0, 2), $this->rows()));
+        $this->assertSame('yes', $this->done(), 'the run went on as before');
+        $this->assertNull(app(PageRestriction::class)->until('1001'), 'not recorded at once');
+        Queue::assertPushed(DecidePageBlock::class, 1);
+
+        $this->travel(15)->seconds();
+        app(SendStatus::class)->receive(HandleGatewayEvent::fields(['kind' => 'event', 'event_id' => 5, 'type' => 'send_status', 'page_id' => '1001', 'psid' => self::PSID,
+            'send' => ['client_ref' => $ref, 'status' => 'sent', 'accepted_at' => now()->toIso8601String(), 'sent_at' => now()->toIso8601String(), 'message_count' => 1, 'sent_count' => 1]]));
+        $this->travel(45)->seconds();
+        app()->call([Queue::pushed(DecidePageBlock::class)->first(), 'handle']);
+
+        $this->assertNull(app(PageRestriction::class)->until('1001'));
+        $this->assertSame(0, PageSetting::where('key', PageRestriction::UNTIL_KEY)->count());
+        $this->assertSame(0, $this->pageBlockAlerts());
+    }
+
+    public function test_S_460_12_the_pools_refused_copies_without_a_gateway_delivery_are_one_block_and_one_alert_after_the_wait(): void
+    {
+        Queue::fake([DecidePageBlock::class]);
+        foreach (['6012345678901234', '6012345678901235', '6012345678901236'] as $i => $psid) $this->slowAndRefused('hi ' . $i, $psid);
+        $this->assertNull(app(PageRestriction::class)->until('1001'));
+        Queue::assertPushed(DecidePageBlock::class, 1);
+
+        $this->travel(60)->seconds();
+        app()->call([Queue::pushed(DecidePageBlock::class)->first(), 'handle']);
+
+        $this->assertSame(now()->addMinutes(30)->format('Y-m-d H:i'), app(PageRestriction::class)->until('1001')?->format('Y-m-d H:i'));
+        $this->assertSame(1, $this->pageBlockAlerts());
+        Queue::assertPushed(DecidePageBlock::class, 1);
     }
 }
