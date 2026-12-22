@@ -84,8 +84,8 @@ class CompanySettingsPageTest extends CompanySettingsTestCase
     {
         $this->actingAs($this->person('likha', 'CEO'));
         $this->post(self::INCEPXION . '/company/profile', ['industry' => 'restaurant', 'profile' => 'Good food.'])
-            ->assertRedirect('/company/settings')->assertSessionHas('success', 'Company profile saved.');
-        $this->get(self::INCEPXION . '/company/settings')->assertOk()->assertSee('Company profile saved.');
+            ->assertRedirect('/company/settings')->assertSessionHas('success', 'Saved.');
+        $this->get(self::INCEPXION . '/company/settings')->assertOk()->assertSee('Saved.');
         $this->assertSame(['restaurant', 'Good food.'], [CompanyProfile::industry('likha'), CompanyProfile::profile('likha')]);
 
         $this->post(self::INCEPXION . '/company/profile', ['industry' => 'other', 'industry_other' => ''])->assertSessionHasErrors('industry_other');
