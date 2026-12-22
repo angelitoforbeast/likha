@@ -19,6 +19,7 @@ class DecidePageBlock implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable;
 
     public int $tries = 3;
+
     public int $backoff = 5;
 
     /** @param int $replyId the gateway's row; $label: its failure, for the alert; $error: Botcake's refusal */
@@ -30,6 +31,8 @@ class DecidePageBlock implements ShouldQueue
     public function handle(): void
     {
         $reply = ChatbotReply::find($this->replyId);
-        if ($reply !== null) app(GatewayFailover::class)->decide($reply, $this->label, $this->error);
+        if ($reply !== null) {
+            app(GatewayFailover::class)->decide($reply, $this->label, $this->error);
+        }
     }
 }
