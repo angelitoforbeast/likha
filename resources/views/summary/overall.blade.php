@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="en" x-data="overallUI({{ ($isCEO ?? false) ? 'true' : 'false' }}, {{ ($isMarketingOIC ?? false) ? 'true' : 'false' }})" x-init="init()" x-cloak>
+{{-- Alpine calls init() of the x-data object itself: an x-init here would call it again (two data requests per open). --}}
+<html lang="en" x-data="overallUI({{ ($isCEO ?? false) ? 'true' : 'false' }}, {{ ($isMarketingOIC ?? false) ? 'true' : 'false' }})" x-cloak>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -15,6 +16,8 @@
     body { overflow-x: hidden; }
     /* Items column auto-width */
     .items-cell { min-width: 320px; max-width: 500px; }
+    /* A single page's rows also hold Net Profit: a narrower minimum keeps the table inside 1366 px */
+    .items-cell.items-cell-narrow { min-width: 220px; }
     .items-cell .item-row { display: flex; justify-content: space-between; gap: 6px; padding: 1px 0; border-bottom: 1px solid #f3f4f6; }
     .items-cell .item-row:last-child { border-bottom: none; }
     .items-cell .item-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #2563eb; cursor: pointer; flex-shrink: 1; min-width: 0; }
@@ -84,12 +87,12 @@
           <div x-show="open" x-transition class="absolute z-50 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-60 overflow-y-auto">
             <div class="px-3 py-2 hover:bg-blue-50 cursor-pointer text-sm"
                  :class="filters.page_name === 'all' ? 'bg-blue-100 font-semibold' : ''"
-                 @click="filters.page_name = 'all'; open = false; reload()">All Pages</div>
+                 @click="open = false; pickPage('all')">All Pages</div>
             @foreach(($pages ?? []) as $p)
               <div class="px-3 py-2 hover:bg-blue-50 cursor-pointer text-sm"
-                   :class="filters.page_name === '{{ trim($p) }}' ? 'bg-blue-100 font-semibold' : ''"
-                   x-show="!search || '{{ strtolower(trim($p)) }}'.includes(search.toLowerCase())"
-                   @click="filters.page_name = '{{ trim($p) }}'; open = false; reload()">{{ trim($p) }}</div>
+                   :class="filters.page_name === {{ Js::from(trim($p)) }} ? 'bg-blue-100 font-semibold' : ''"
+                   x-show="!search || {{ Js::from(mb_strtolower(trim($p))) }}.includes(search.toLowerCase())"
+                   @click="open = false; pickPage({{ Js::from(trim($p)) }})">{{ trim($p) }}</div>
             @endforeach
           </div>
         </div>
@@ -98,8 +101,9 @@
         <div class="md:col-span-2 relative" x-data="{ open: false, search: '' }">
           <label class="block text-sm font-semibold mb-1">Item Name</label>
           <div class="relative">
-            <input type="text" class="w-full border rounded px-3 py-2 pr-8" readonly
-                   :value="selectedItems.length === 0 ? 'All Items' : selectedItems.length + ' item(s) selected'"
+            <input type="text" class="w-full border rounded px-3 py-2 pr-8 disabled:bg-gray-100 disabled:text-gray-500" readonly
+                   :disabled="isPerDate()"
+                   :value="isPerDate() ? 'Not used per date' : (selectedItems.length === 0 ? 'All Items' : selectedItems.length + ' item(s) selected')"
                    @click="open = !open; search = ''"
                    placeholder="Filter by item...">
             <svg class="absolute right-2 top-2.5 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
@@ -109,8 +113,8 @@
               <input type="text" class="w-full border rounded px-2 py-1 text-sm" placeholder="Search items..."
                      x-model="search" @click.stop>
               <div class="flex gap-2 mt-1">
-                <button class="text-xs text-blue-600 hover:underline" @click.stop="selectedItems = [...allItemNames]">Select All</button>
-                <button class="text-xs text-red-600 hover:underline" @click.stop="selectedItems = []">Clear All</button>
+                <button class="text-xs text-blue-600 hover:underline" @click.stop="setItems(allItemNames)">Select All</button>
+                <button class="text-xs text-red-600 hover:underline" @click.stop="setItems([])">Clear All</button>
               </div>
             </div>
             <template x-for="item in allItemNames.filter(i => !search || i.toLowerCase().includes(search.toLowerCase()))" :key="item">
@@ -133,12 +137,12 @@
         <div class="flex flex-col gap-2">
           <template x-if="isCEO">
             <div class="flex items-center gap-2">
-              <input id="showAllColumns" type="checkbox" class="w-4 h-4" x-model="showAllColumns">
+              <input id="showAllColumns" type="checkbox" class="w-4 h-4" x-model="showAllColumns" @change="writeAddress()">
               <label for="showAllColumns" class="text-sm">Show all columns</label>
             </div>
           </template>
           <div class="flex items-center gap-2">
-            <input id="showAllRows" type="checkbox" class="w-4 h-4" x-model="showAllRows">
+            <input id="showAllRows" type="checkbox" class="w-4 h-4" x-model="showAllRows" @change="writeAddress()">
             <label for="showAllRows" class="text-sm">Show all rows</label>
           </div>
         </div>
@@ -146,6 +150,15 @@
 
       <!-- Quick Date Filter Buttons -->
       <div class="flex flex-wrap gap-2 mt-3">
+        <!-- All Pages: one row per page or one row per date (a single page is always per date) -->
+        <div x-show="filters.page_name === 'all'" role="group" aria-label="Rows" class="inline-flex rounded border border-blue-600 overflow-hidden text-sm font-medium">
+          <button type="button" class="px-3 py-2 transition-colors" :aria-pressed="!isPerDate()"
+                  :class="!isPerDate() ? 'bg-blue-600 text-white' : 'bg-white text-blue-700 hover:bg-blue-50'"
+                  @click="setView('page')">Per page</button>
+          <button type="button" class="px-3 py-2 transition-colors" :aria-pressed="isPerDate()"
+                  :class="isPerDate() ? 'bg-blue-600 text-white' : 'bg-white text-blue-700 hover:bg-blue-50'"
+                  @click="setView('date')">Per date</button>
+        </div>
         <button
           :class="activePreset === 'today' ? 'bg-blue-600 text-white ring-2 ring-blue-300' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'"
           class="px-3 py-2 rounded text-sm font-medium transition-colors"
@@ -271,6 +284,8 @@
         </div>
       </div>
 
+      <p x-show="isByDate()" class="mb-2 text-xs text-gray-600">Net Profit of recent dates is not final: their parcels are still in transit. Realized → Expected shows how much is settled.</p>
+
       <div class="overflow-x-visible">
         <!-- LIMITED COLUMNS -->
         <template x-if="!isCEO || (isCEO && !showAllColumns)">
@@ -307,7 +322,7 @@
                   :class="row.is_total ? 'bg-blue-50 font-bold border-t-2 border-blue-300' : 'hover:bg-gray-50'">
                 <template x-for="col in activeColumns('limited')" :key="col.key">
                   <td class="px-2 py-2"
-                      :class="[col.align === 'right' ? 'text-right' : '', col.key === 'items_with_costs' ? 'items-cell' : '']">
+                      :class="[col.align === 'right' ? 'text-right' : '', col.key === 'items_with_costs' && !isPerDate() ? (isByDate() ? 'items-cell items-cell-narrow' : 'items-cell') : '']">
                     <template x-if="col.key === 'items_with_costs'">
                       <span x-html="fmtItemsWithCosts(row.items_with_costs)"></span>
                     </template>
@@ -357,7 +372,7 @@
                   :class="row.is_total ? 'bg-blue-50 font-bold border-t-2 border-blue-300' : 'hover:bg-gray-50'">
                 <template x-for="col in activeColumns('full')" :key="col.key">
                   <td class="px-2 py-2"
-                      :class="[col.align === 'right' ? 'text-right' : '', col.key === 'items_with_costs' ? 'items-cell' : '']">
+                      :class="[col.align === 'right' ? 'text-right' : '', col.key === 'items_with_costs' && !isPerDate() ? 'items-cell' : '']">
                     <template x-if="col.key === 'items_with_costs'">
                       <span x-html="fmtItemsWithCosts(row.items_with_costs)"></span>
                     </template>
@@ -432,6 +447,7 @@
         { key: 'actual_rts_pct',             label: 'Est. RTS%',               align: 'right', sortable: true  },
         { key: 'in_transit_pct',             label: 'In Transit%',             align: 'right', sortable: true  },
         { key: 'tcpr',                       label: 'TCPR',                    align: 'right', sortable: true  },
+        { key: 'net_profit',                 label: 'Net Profit',              align: 'right', sortable: true, byDate: true }, // shown when a row is a date
         { key: 'net_profit_pct',             label: 'Net Profit(%)',            align: 'right', sortable: true  },
         { key: 'projected_net_profit_pct',   label: 'Projected Net Profit(%)', align: 'right', sortable: true  },
         { key: 'settlement',                 label: 'Realized → Expected',     align: 'right', sortable: true, sortKey: 'pending_net_profit' },
@@ -469,6 +485,10 @@
         { key: 'settlement',                 label: 'Realized → Expected',     align: 'right', sortable: true, sortKey: 'pending_net_profit' },
       ];
 
+      // What the address may name: the pages of the list and the columns that sort.
+      const PAGES = {{ Js::from(array_map('trim', array_values($pages ?? []))) }};
+      const SORT_KEYS = new Set([...DEFAULT_LIMITED_COLS, ...DEFAULT_FULL_COLS].filter(c => c.sortable).map(c => c.sortKey || c.key));
+
       const LS_KEY_LIMITED = 'likha_col_order_limited';
       const LS_KEY_FULL    = 'likha_col_order_full';
 
@@ -476,12 +496,16 @@
         try {
           const saved = localStorage.getItem(lsKey);
           if (!saved) return defaults.map(c => c.key);
-          const order = JSON.parse(saved);
-          // Validate: must contain same keys
-          const defKeys = new Set(defaults.map(c => c.key));
-          const savedKeys = new Set(order);
-          if (defKeys.size !== savedKeys.size) return defaults.map(c => c.key);
-          for (const k of defKeys) { if (!savedKeys.has(k)) return defaults.map(c => c.key); }
+          // The saved order, without unknown or repeated keys. A column added since then goes before the column it
+          // precedes by default, so an order saved before it existed is kept.
+          const keys = defaults.map(c => c.key);
+          const order = [...new Set(JSON.parse(saved))].filter(k => keys.includes(k));
+          if (!order.length) return keys;
+          for (let i = keys.length - 1; i >= 0; i--) {
+            if (order.includes(keys[i])) continue;
+            const next = order.indexOf(keys[i + 1]);
+            order.splice(next < 0 ? order.length : next, 0, keys[i]);
+          }
           return order;
         } catch(e) { return defaults.map(c => c.key); }
       }
@@ -520,8 +544,16 @@
         allItemNames: [],
 
         data: { ads_daily: [], actual_rts_pct: null, top_summary: [], target_cpp: null, breakeven_cpp: null },
-        filters: { page_name: 'all', start_date: '', end_date: '' },
+        filters: { page_name: 'all', start_date: '', end_date: '', view: 'page' }, // view: All Pages' rows, 'page' or 'date'
         dateLabel: 'Select dates',
+        datesChosen: false,  // dates picked or given in the address (kept in it); false = the last 30 days as of today
+        _allItems: false,    // the address asks for all items; known once the rows are in
+        _seq: 0,             // the latest data request: an older answer that comes later is dropped
+
+        // All Pages, one row per date
+        isPerDate(){ return this.filters.page_name === 'all' && this.filters.view === 'date'; },
+        // Each row is a date: per date, or a single page
+        isByDate(){ return this.filters.page_name !== 'all' || this.filters.view === 'date'; },
 
         // ===== Column order helpers =====
         activeColumns(type) {
@@ -529,7 +561,7 @@
           const order = type === 'full' ? this.fullColOrder : this.limitedColOrder;
           const map = {};
           defs.forEach(c => { map[c.key] = c; });
-          return order.map(k => map[k]).filter(Boolean);
+          return order.map(k => map[k]).filter(c => c && (!c.byDate || this.isByDate()));
         },
 
         modalColumns() {
@@ -599,8 +631,12 @@
           if (srcIdx === null || srcIdx === targetIdx) return;
           const type = (this.isCEO && this.showAllColumns) ? 'full' : 'limited';
           const order = type === 'full' ? [...this.fullColOrder] : [...this.limitedColOrder];
-          const item = order.splice(srcIdx, 1)[0];
-          order.splice(targetIdx, 0, item);
+          // By key: the list can leave out a column of the order (Net Profit per page)
+          const listed = this.modalColumns().map(c => c.key);
+          const from = order.indexOf(listed[srcIdx]), to = order.indexOf(listed[targetIdx]);
+          if (from < 0 || to < 0) return;
+          const item = order.splice(from, 1)[0];
+          order.splice(to, 0, item);
           if (type === 'full') {
             this.fullColOrder = order;
             saveOrder(LS_KEY_FULL, order);
@@ -740,6 +776,7 @@
             this.sortCol = col;
             this.sortDir = 'asc';
           }
+          this.writeAddress();
         },
         sortArrow(col){
           if (this.sortCol !== col) return '\u2195';
@@ -757,6 +794,11 @@
           } else {
             this.selectedItems.push(item);
           }
+          this.writeAddress();
+        },
+        setItems(items){
+          this.selectedItems = [...items];
+          this.writeAddress();
         },
 
         // Extract all unique item names from data
@@ -889,17 +931,101 @@
           }
           this.filters.start_date = this.ymd(startDate);
           this.filters.end_date = this.ymd(endDate);
+          this.datesChosen = true;
+          this.showDates();
           this.activePreset = preset;
+          this.changeView();
+        },
+
+        // The dates of the filters in the header, the preset buttons and the picker
+        showDates(){
           this.setDateLabel();
-          const fp = document.querySelector('#dateRange')._flatpickr;
+          this.activePreset = this.detectPreset();
+          const fp = document.querySelector('#dateRange')?._flatpickr;
           if (fp) {
             fp.setDate([this.filters.start_date, this.filters.end_date], false);
             fp.input.value = `${this.filters.start_date} to ${this.filters.end_date}`;
           }
-          this.reload();
+        },
+
+        // ===== The filters in the address =====
+        // page, start + end, view=date, item (one per item) or items=all, columns=all, rows=total, sort + dir=desc.
+        // A value at its default is left out, so the plain address is the default view.
+        addressQuery(){
+          const q = new URLSearchParams();
+          if (this.filters.page_name && this.filters.page_name !== 'all') q.set('page', this.filters.page_name);
+          if (this.datesChosen) {
+            q.set('start', this.filters.start_date);
+            q.set('end', this.filters.end_date);
+          }
+          if (this.isPerDate()) q.set('view', 'date');
+          if (this._allItems || (this.selectedItems.length > 1 && this.selectedItems.length === this.allItemNames.length)) {
+            q.set('items', 'all'); // every item: named one by one the address could be too long to open
+          } else {
+            this.selectedItems.forEach(i => q.append('item', i));
+          }
+          if (this.isCEO && this.showAllColumns) q.set('columns', 'all');
+          if (!this.showAllRows) q.set('rows', 'total');
+          if (this.sortCol) {
+            q.set('sort', this.sortCol);
+            if (this.sortDir === 'desc') q.set('dir', 'desc');
+          }
+          return q.toString();
+        },
+
+        // Puts the filters in the address: a new history entry, or (replace) the current one
+        writeAddress(replace = false){
+          const query = this.addressQuery();
+          if (query === new URLSearchParams(window.location.search).toString()) return;
+          window.history[replace ? 'replaceState' : 'pushState'](null, '', window.location.pathname + (query ? '?' + query : ''));
+        },
+
+        // Sets every filter from the address. A value that is missing or wrong gives its default.
+        readAddress(){
+          const q = new URLSearchParams(window.location.search);
+
+          const page = (q.get('page') || '').trim();
+          const known = page && (PAGES.find(p => p === page) || PAGES.find(p => p.toLowerCase() === page.toLowerCase()));
+          this.filters.page_name = known || 'all';
+          this.filters.view = (!known && q.get('view') === 'date') ? 'date' : 'page';
+
+          const now = new Date();
+          const start = new Date(now);
+          start.setDate(now.getDate() - 29);
+          const last30 = [this.ymd(start), this.ymd(now)];
+          const dates = [q.get('start') ?? last30[0], q.get('end') ?? last30[1]];
+          const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && this.ymd(new Date(s + 'T00:00:00')) === s;
+          this.datesChosen = (q.has('start') || q.has('end')) && dates.every(isDay) && dates[0] <= dates[1];
+          [this.filters.start_date, this.filters.end_date] = this.datesChosen ? dates : last30;
+
+          this._allItems = q.get('items') === 'all';
+          this.selectedItems = this._allItems ? [] : [...new Set(q.getAll('item'))]; // reload() keeps those that exist
+          this.showAllColumns = this.isCEO && q.get('columns') === 'all';
+          this.showAllRows = q.get('rows') !== 'total';
+          this.sortCol = SORT_KEYS.has(q.get('sort')) ? q.get('sort') : '';
+          this.sortDir = (this.sortCol && q.get('dir') === 'desc') ? 'desc' : 'asc';
+        },
+
+        // Another page, range or view: other rows, so the picked items start over
+        changeView(){
+          this._allItems = false;
+          this.selectedItems = [];
+          this.writeAddress();
+          return this.reload();
+        },
+        pickPage(page){
+          this.filters.page_name = page;
+          if (page !== 'all') this.filters.view = 'page';
+          return this.changeView();
+        },
+        setView(view){
+          if (this.filters.view === view) return;
+          this.filters.view = view;
+          return this.changeView();
         },
 
         async reload(fresh = false){
+          const seq = ++this._seq;
           this.isLoading = true;
           try {
             const params = new URLSearchParams({
@@ -907,30 +1033,38 @@
               start_date: this.filters.start_date || '',
               end_date: this.filters.end_date   || ''
             });
+            if (this.isPerDate()) params.set('view', 'date');
             if (fresh) params.set('fresh', '1'); // Refresh: computed again, not the cached copy
             const res  = await fetch('{{ route('summary.overall.data') }}?'+params.toString());
             const asOf = res.headers.get('X-Summary-As-Of') || '';
-            this.asOf = asOf.length >= 16 ? asOf.slice(11, 16) : '';
             const json = await res.json();
+            if (seq !== this._seq) return; // the filters changed meanwhile: these rows are another view's
+            this.asOf = asOf.length >= 16 ? asOf.slice(11, 16) : '';
             this.data = json;
             this.activePreset = this.detectPreset();
             this.buildItemNames();
-            // Reset item filter when data changes
-            this.selectedItems = [];
+            if (res.ok) {
+              // Of the picked items, those these rows have
+              this.selectedItems = this._allItems ? [...this.allItemNames] : this.selectedItems.filter(i => this.allItemNames.includes(i));
+              this._allItems = false;
+              this.writeAddress(true);
+            }
           } catch(e) {
             console.error('Reload error:', e);
+            if (seq === this._seq) this.data = { ads_daily: [] }; // never another view's rows under these filters
           } finally {
-            this.isLoading = false;
+            if (seq === this._seq) this.isLoading = false;
           }
         },
 
         async init(){
-          const now = new Date();
-          const start = new Date(now);
-          start.setDate(now.getDate() - 29);
-          this.filters.start_date = this.ymd(start);
-          this.filters.end_date   = this.ymd(now);
+          this.readAddress();
           this.setDateLabel();
+          window.addEventListener('popstate', () => { // Back and Forward
+            this.readAddress();
+            this.showDates();
+            this.reload();
+          });
 
           this.$nextTick(() => {
             window.flatpickr('#dateRange', {
@@ -938,15 +1072,14 @@
               dateFormat: 'Y-m-d',
               defaultDate: [this.filters.start_date, this.filters.end_date],
               onClose: (sel) => {
-                if (sel.length === 2) {
-                  this.filters.start_date = this.ymd(sel[0]);
-                  this.filters.end_date   = this.ymd(sel[1]);
-                } else if (sel.length === 1) {
-                  this.filters.start_date = this.ymd(sel[0]);
-                  this.filters.end_date   = this.ymd(sel[0]);
-                } else { return; }
+                if (!sel.length) return;
+                const start = this.ymd(sel[0]), end = this.ymd(sel[sel.length - 1]);
+                if (start === this.filters.start_date && end === this.filters.end_date) return; // closed without a change
+                this.filters.start_date = start;
+                this.filters.end_date   = end;
+                this.datesChosen = true;
                 this.setDateLabel();
-                this.reload();
+                this.changeView();
               },
               onReady: (_sd, _ds, inst) => {
                 inst.input.value = `${this.filters.start_date} to ${this.filters.end_date}`;
