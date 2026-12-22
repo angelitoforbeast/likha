@@ -41,6 +41,10 @@ abstract class CompanySettingsTestCase extends Signup414TestCase
             'database/migrations/2026_12_13_368810_add_host_scope_to_page_level_tables.php',
         ], '--force' => true]);
         DB::table('fee_settings')->delete();
+        // The fake disk in a folder of this process only: parallel processes empty the shared one in their setUp.
+        $this->disk = storage_path('framework/testing/disks/local-462-' . getmypid());
+        (new \Illuminate\Filesystem\Filesystem)->cleanDirectory($this->disk);
+        \Illuminate\Support\Facades\Storage::set('local', \Illuminate\Support\Facades\Storage::createLocalDriver(['root' => $this->disk]));
         // The Meta app's saved-rows marker in a file of this test only, as MetaTestCase does (storage/ is shared).
         $this->marker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meta-app-rows-' . bin2hex(random_bytes(6));
         config(['services.meta_app.rows_marker' => $this->marker]);
@@ -49,9 +53,12 @@ abstract class CompanySettingsTestCase extends Signup414TestCase
 
     private string $marker = '';
 
+    private string $disk = '';
+
     protected function tearDown(): void
     {
         if ($this->marker !== '' && is_file($this->marker)) @unlink($this->marker);
+        if ($this->disk !== '') (new \Illuminate\Filesystem\Filesystem)->deleteDirectory($this->disk);
         parent::tearDown();
     }
 
