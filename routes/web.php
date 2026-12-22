@@ -171,9 +171,11 @@ Route::middleware([\App\Http\Middleware\PlatformHostOnly::class, 'auth', \App\Ht
         Route::get('/', 'index');
         Route::post('/', 'save')->middleware('throttle:30,1')->name('.save');
     });
-// Spec 454: the public pages the server's Meta app links to (privacy policy, data deletion, a deletion request's status).
-Route::view('/privacy', 'meta.legal', ['kind' => 'privacy', 'code' => null, 'done' => null])->name('meta.privacy');
-Route::view('/data-deletion', 'meta.legal', ['kind' => 'deletion', 'code' => null, 'done' => null])->name('meta.data-deletion');
+// Spec 454: the public pages the server's Meta app links to (privacy policy, terms, data deletion, a deletion request's
+// status). Amendment 454-1: 404 on a server without a Meta app.
+Route::get('/privacy', [\App\Http\Controllers\MetaLegalController::class, 'privacy'])->name('meta.privacy');
+Route::get('/terms', [\App\Http\Controllers\MetaLegalController::class, 'terms'])->name('meta.terms');
+Route::get('/data-deletion', [\App\Http\Controllers\MetaLegalController::class, 'deletion'])->name('meta.data-deletion');
 Route::get('/meta/data-deletion/{code}', [\App\Http\Controllers\MetaCallbackController::class, 'status'])->middleware('throttle:60,1')->name('meta.data-deletion.status');
 // Spec 454 S-02/S-11: the company's pages on the server's Meta app (Owner and CEOs; 403 for everyone else).
 Route::middleware(['auth', 'allowed_ip'])->prefix('meta/pages')->controller(\App\Http\Controllers\MetaPagesController::class)->name('meta.pages')->group(function () {

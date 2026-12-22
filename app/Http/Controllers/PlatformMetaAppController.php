@@ -52,6 +52,7 @@ class PlatformMetaAppController extends Controller
                 'Deauthorize callback URL' => $server . '/api/meta/deauthorize',
                 'Data deletion request URL' => $server . '/api/meta/data-deletion',
                 'Privacy policy URL' => $server . '/privacy',
+                'Terms of service URL' => $server . '/terms',
                 'Data deletion instructions URL' => $server . '/data-deletion',
             ],
             'redirects' => array_values(array_unique($redirects)),

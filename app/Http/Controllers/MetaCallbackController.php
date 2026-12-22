@@ -53,9 +53,13 @@ class MetaCallbackController extends Controller
         return substr(hash_hmac('sha256', 'deletion:' . $fbUserId, MetaApp::current()->secret), 0, 20);
     }
 
-    /** The status page of a deletion request (public: the code is all it shows); an unknown or malformed code is 404. */
+    /**
+     * The status page of a deletion request (public: the code is all it shows); an unknown or malformed code is 404, and
+     * so is every code on a server without a Meta app (amendment 454-1, as the other legal pages).
+     */
     public function status(string $code)
     {
+        abort_unless(MetaApp::on(), 404);
         $row = preg_match('/\A[a-f0-9]{20}\z/', $code) === 1 ? DB::table('app_settings')->where('key', self::DELETION_PREFIX . $code)->value('value') : null;
         $at = is_string($row) ? (json_decode($row, true)['at'] ?? null) : null;
         if (!is_string($at) || $at === '') abort(404); // an unknown or malformed code
