@@ -9,7 +9,7 @@ return [
     // ---- spec 460 ----
     'app/Jobs/DecidePageBlock.php::handle@ChatbotReply' => 'SAFE-ROW: ChatbotReply::find by the job\'s own reply id (460)',
     'app/Services/Chatbot/GatewayFailover.php::decide@BotcakeChat' => 'SAFE-JOB: pageMap lookup of the reply\'s page (460)',
-    'app/Services/Chatbot/GatewayFailover.php::decide@ChatbotReply' => 'SAFE-ROW: find by the reply id that doubt() noted for the same page and gateway (460)',
+    'app/Services/Chatbot/GatewayFailover.php::decide@ChatbotReply' => 'SAFE-ROW: find by the reply id that doubt() noted under the same page id and gateway (460)',
     'app/Services/Chatbot/GatewayFailover.php::deliveredSince@ChatbotReply' => 'no read: ChatbotReply::hasLife (are the columns there) (460)',
     'app/Services/Chatbot/GatewayFailover.php::deliveredSince@chatbot_replies' => 'SAFE-JOB: exists by the refused reply\'s own page_id, gateway and time (460)',
     'app/Services/Chatbot/GatewayFailover.php::finish@ChatbotReply' => 'no read: ChatbotReply::hasConfirm (are the columns there) (460)',

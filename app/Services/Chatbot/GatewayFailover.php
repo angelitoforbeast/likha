@@ -430,43 +430,72 @@ class GatewayFailover
         return $o;
     }
 
+    /** Spec 460: the window's claim, per gateway and page id (two companies may have a page of the same name); ":last" = its note. */
+    private static function doubtKey(ChatbotReply $reply): string
+    {
+        return 'gateway-failover:doubt:' . $reply->via . ':' . $reply->page_id;
+    }
+
     /**
      * Spec 460: Botcake refused the copy of an unanswered reply with a block. One decision per page, gateway and window
      * (DOUBT_SECONDS); the refusals that come while it waits only leave their note: the last reply, and the refusal with a
-     * date when one had it. No query here: a slow gateway brings many of these at once.
+     * date when one had it. No query here: a slow gateway brings many of these at once. A decision that cannot be queued:
+     * the block at once (the safe side).
      */
     private function doubt(string $page, ChatbotReply $reply, string $label, string $error): void
     {
-        $key = $this->runKey($page, (string) $reply->via, 'doubt');
+        $key = self::doubtKey($reply);
         $was = Cache::get($key . ':last')['error'] ?? null;
         if ($was !== null && PageRestriction::untilFrom($error) === null && PageRestriction::untilFrom($was) !== null) $error = $was;
         // The note before the claim: decide() lets go of the claim before it reads the note, so no refusal falls between.
         Cache::put($key . ':last', ['id' => (int) $reply->id, 'label' => $label, 'error' => $error], 10 * self::DOUBT_SECONDS);
-        if (Cache::add($key, 1, self::DOUBT_SECONDS)) DecidePageBlock::dispatch((int) $reply->id, $label, $error)->delay(self::DOUBT_SECONDS);
+        if (!Cache::add($key, 1, self::DOUBT_SECONDS)) return;
+        try {
+            DecidePageBlock::dispatch((int) $reply->id, $label, $error)->delay(self::DOUBT_SECONDS);
+        } catch (Throwable $e) {
+            report($e);
+            Cache::forget($key);
+            $this->knownBlock($page, (string) $reply->page_id, $label, Cache::pull($key . ':last')['error'] ?? $error);
+        }
     }
 
     /**
-     * Spec 460, after the wait: the gateway delivered for the page since the failure of $reply = not a page block, nothing is
-     * recorded. Else (Meta refused the page there too, or nothing shows that the page can send) the block of Botcake's
-     * refusal is recorded as at once. A page under a block by now is left as it is. Safe to run twice or late.
+     * Spec 460, after the wait. Meta refused the reply itself on the gateway too (460-1), or the gateway delivered nothing for
+     * the page since the reply failed: the block of Botcake's refusal is recorded as at once. Else it is not a page block and
+     * nothing is recorded. A page under a block by now is left as it is. Safe to run twice or late, or again after an error:
+     * the note is let go of only at the end.
      */
     public function decide(ChatbotReply $reply, string $label, string $error): void
     {
         $page = BotcakeChat::pageMap()[(string) $reply->page_id] ?? null;
         if ($page === null) return;
-        $key = $this->runKey($page, (string) $reply->via, 'doubt');
+        $key = self::doubtKey($reply);
         Cache::forget($key);
-        $last = Cache::pull($key . ':last') ?? ['id' => (int) $reply->id, 'label' => $label, 'error' => $error];
-        if ($this->blocked((string) $reply->page_id)) return;
-        if (!$this->delivering($reply)) {
-            $this->knownBlock($page, (string) $reply->page_id, $label, $last['error']);
-            return;
+        $last = Cache::get($key . ':last') ?? ['id' => (int) $reply->id, 'label' => $label, 'error' => $error];
+        if (!$this->blocked((string) $reply->page_id)) {
+            if ($this->refusedByMeta($reply) || !$this->delivering($reply)) {
+                $this->knownBlock($page, (string) $reply->page_id, $label, $last['error']);
+            } else {
+                Log::info('gateway failover: no page block, the gateway delivers', ['page' => $page, 'reply_id' => $reply->id, 'error' => $label]);
+                // A later refusal of the window: the page may be blocked since then.
+                $later = $last['id'] !== (int) $reply->id ? ChatbotReply::find($last['id']) : null;
+                if ($later !== null && $this->refusedByMeta($later)) {
+                    $this->knownBlock($page, (string) $reply->page_id, $last['label'], $last['error']);
+                } elseif ($later !== null && !$this->delivering($later)) {
+                    // No delivery followed it: its own wait. A newer refusal meanwhile has its own decision, which covers this one.
+                    if (in_array(Cache::get($key . ':last'), [null, $last], true)) $this->doubt($page, $later, $last['label'], $last['error']);
+                    return;
+                }
+            }
         }
-        Log::info('gateway failover: no page block, the gateway delivers', ['page' => $page, 'reply_id' => $reply->id, 'error' => $label]);
-        // A later refusal of the window that no delivery followed: the page may be blocked since then, so it gets its own wait.
-        if ($last['id'] === (int) $reply->id) return;
-        $later = ChatbotReply::find($last['id']);
-        if ($later !== null && !$this->delivering($later)) $this->doubt($page, $later, $last['label'], $last['error']);
+        // Only the note read above: a refusal that came meanwhile keeps its own.
+        if (Cache::get($key . ':last') === $last) Cache::forget($key . ':last');
+    }
+
+    /** Spec 460-1: the unanswered reply ended failed at the gateway with a page block: both routes refused the same message. */
+    private function refusedByMeta(ChatbotReply $reply): bool
+    {
+        return $reply->confirmed_status === 'failed' && in_array($this->classify(self::failureOfRow($reply))['class'], ['page_block_check', 'page_block'], true);
     }
 
     /** The unanswered reply itself got its final "sent", or a bot send of its page through the same gateway did since it failed. */
