@@ -188,7 +188,12 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('meta/pages')->controller(\App
 Route::middleware(['auth', 'allowed_ip'])->group(function () {
     Route::get('/company/profile', [\App\Http\Controllers\CompanyProfileController::class, 'edit'])->name('company.profile');
     Route::post('/company/profile', [\App\Http\Controllers\CompanyProfileController::class, 'update'])->middleware('throttle:30,1')->name('company.profile.update');
+    // Spec 462: the company's values in one place (Owner and CEO; 403 for everyone else). GET /company/profile comes here.
+    Route::get('/company/settings', [\App\Http\Controllers\CompanySettingsController::class, 'index'])->name('company.settings');
 });
+// Spec 462: the company's stored logo, by a signed link only (the settings page and the bot's identity API make it).
+Route::get('/company/logo/{company}', [\App\Http\Controllers\CompanySettingsController::class, 'logo'])
+    ->where('company', '[a-z0-9][a-z0-9_-]{0,63}')->middleware(['signed', 'throttle:60,1'])->name('company.logo');
 
 Route::get('/assign-roles', [RoleAssignmentController::class, 'index'])->middleware('auth');
 // Spec 419 amendment 3: the page's one Save (every change checked, all or nothing). Before /{id}.

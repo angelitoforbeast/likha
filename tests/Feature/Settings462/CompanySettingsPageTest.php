@@ -65,7 +65,8 @@ class CompanySettingsPageTest extends CompanySettingsTestCase
         $this->assertMatchesRegularExpression('/data-company-initials[^>]*>\s*LI\s*</', $html);
         $this->assertStringNotContainsString('data-company-logo', $html);
 
-        $path = \App\Services\CompanySignup\SignupLogo::fromBytes((string) file_get_contents($this->png()->getRealPath()));
+        $png = $this->png();
+        $path = \App\Services\CompanySignup\SignupLogo::fromBytes((string) file_get_contents($png->getRealPath()));
         CompanyProfile::saveLogo('likha', $path);
         $html = $this->settingsPage($owner);
         $this->assertMatchesRegularExpression('/<img [^>]*data-company-logo[^>]*src="([^"]+)"/', $html);

@@ -136,6 +136,14 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::post('/platform/companies/{company}/business-type', 'platformBusinessType')->where('company', '[a-z0-9][a-z0-9_-]{0,63}')->name('platform.companies.business-type');
     });
 
+// Spec 462: the company settings page for the bot (the site's page minus every card with keys), Owner and CEO only.
+// Same signing and guard as every identity route.
+Route::prefix('/gateway/site/identity/company-settings')->middleware(\App\Http\Middleware\SiteIdentityGuard::class)
+    ->controller(\App\Http\Controllers\SiteIdentity\CompanySettingsIdentityController::class)->name('site-identity.company-settings')->group(function () {
+        Route::get('/', 'show');
+        Route::post('/profile', 'profile')->name('.profile');
+    });
+
 // Spec 394: the signed page writes for the bot (SiteWriteGuard: its own key FORBEAST_SITE_WRITES_KEY, nonce,
 // Idempotency-Key); off (404) unless app_settings site_writes.enabled = 1. Every method reaches the guard (405 but POST).
 Route::any('/gateway/site/writes/{action}', [\App\Http\Controllers\SiteWriteController::class, 'handle'])

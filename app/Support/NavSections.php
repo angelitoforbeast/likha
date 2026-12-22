@@ -44,6 +44,7 @@ class NavSections
         '/bookings' => 'Chat', // spec 412: the Booking calendar (Appointments companies)
         '/checklist/ai-followups' => 'AI', '/astra' => 'AI', '/boardroom' => 'AI',
         '/finance' => 'Money', '/finance/supply' => 'Money',
+        '/company/settings' => 'Settings', // spec 462: first in Settings
         '/assign-roles' => 'Settings', '/owner/users' => 'Settings', '/owner/nav-settings' => 'Settings',
         '/owner/column-settings' => 'Settings', '/allowed-ips' => 'Settings', '/jnt/config' => 'Settings',
         '/jnt/fee-settings' => 'Settings', '/jnt/supply/excluded-pages' => 'Settings', '/queue-manager' => 'Settings',

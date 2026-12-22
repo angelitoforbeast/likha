@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Support\AccountRoles;
 use App\Support\BusinessType;
 use App\Support\Company;
-use App\Support\CompanyProfile;
+use App\Support\CompanyProfileForm;
 use App\Support\PlatformAdmins;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -25,33 +25,26 @@ class CompanyProfileController extends Controller
         return Company::ofUser($user);
     }
 
+    /** Spec 462: the form lives on /company/settings now (403 for anyone else, as before). */
     public function edit()
     {
-        $co = $this->company();
+        $this->company();
 
-        return view('company.profile', ['name' => Company::name($co), 'industry' => CompanyProfile::industry($co),
-            'industryOther' => CompanyProfile::industryOther($co), 'businessType' => CompanyProfile::businessType($co),
-            'profile' => CompanyProfile::profile($co), 'industries' => CompanyProfile::INDUSTRIES, 'types' => CompanyProfile::TYPES,
-            'appointmentIndustries' => CompanyProfile::APPOINTMENT_INDUSTRIES, 'canChangeType' => PlatformAdmins::is(Auth::user())]);
+        return redirect('/company/settings');
     }
 
     /**
      * Spec 436: the business type is kept as it is unless a platform admin sends another one; a different one from anyone
      * else is refused (403) and nothing is saved. With no type sent the Industry's suggestion no longer changes it.
+     * Spec 462: the rules are CompanyProfileForm's (the bot's identity API saves with the same); back to /company/settings.
      */
     public function update(Request $request)
     {
         $co = $this->company();
-        $current = CompanyProfile::businessType($co);
-        $sent = $request->input('business_type');
-        $change = is_string($sent) && trim($sent) !== '' && mb_strtolower(trim($sent)) !== $current;
-        if ($change && !PlatformAdmins::is(Auth::user())) abort(403, BusinessType::ONLY_PLATFORM);
-        [$clean, $errors] = CompanyProfile::check(['business_type' => $change ? $sent : $current] + $request->only(['industry', 'industry_other', 'profile']));
-        if ($errors !== []) return back()->withErrors($errors)->withInput();
-        if (!$change) unset($clean['business_type']);
-        CompanyProfile::save($co, $clean);
-        if ($change) BusinessType::syncNav();
+        [$result, $errors] = CompanyProfileForm::submit($co, $request->only(['industry', 'industry_other', 'profile', 'business_type']), PlatformAdmins::is(Auth::user()));
+        if ($result === CompanyProfileForm::FORBIDDEN) abort(403, BusinessType::ONLY_PLATFORM);
+        if ($result === CompanyProfileForm::INVALID) return redirect('/company/settings')->withErrors($errors)->withInput();
 
-        return redirect('/company/profile')->with('success', 'Company profile saved.');
+        return redirect('/company/settings')->with('success', 'Company profile saved.');
     }
 }

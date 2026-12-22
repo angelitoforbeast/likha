@@ -84,11 +84,14 @@ abstract class CompanySettingsTestCase extends Signup414TestCase
     /** A connected Meta page of $co. */
     protected function seedMetaPage(string $co, string $page): void
     {
-        Company::as($co, function () use ($page) {
+        Company::as($co, function () use ($page, $co) {
             $s = app(PageSettings::class);
+            // As MetaConnect connects a page: its company row first, then the page id and the token.
+            $s->set($page, Company::PROVIDER, Company::KEY, $co, false, null, true);
             $s->set($page, 'meta', 'page_id', (string) random_int(100000000000, 999999999999), false, null, true);
             $s->set($page, 'meta', 'token', 'EAAtest462pagetoken' . $page, true, null, true);
         });
+        Company::flush();
     }
 
     protected function seedFees(string $co, string $date = '2026-12-01'): void

@@ -60,7 +60,8 @@ class CompanySettingsApiTest extends CompanySettingsTestCase
 
     public function test_S6_the_logo_url_is_a_working_signed_link(): void
     {
-        $path = \App\Services\CompanySignup\SignupLogo::fromBytes((string) file_get_contents($this->png()->getRealPath()));
+        $png = $this->png();
+        $path = \App\Services\CompanySignup\SignupLogo::fromBytes((string) file_get_contents($png->getRealPath()));
         CompanyProfile::saveLogo('likha', $path);
         $url = $this->payload($this->person('likha', 'CEO'))['company']['logo_url'];
         $this->assertIsString($url);
