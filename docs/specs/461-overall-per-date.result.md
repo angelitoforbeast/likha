@@ -7,7 +7,7 @@ Base f6ee0b45. Branch feat/461-overall-per-date. Not pushed. No migration, no ne
 `app/Http/Controllers/SummaryOverallController.php`
 - 182-184 `params()`: `view=date` is kept only with All Pages; any other value is dropped, so the default view's cache key is
   the one it had.
-- 294-310 `byDay()`: the (day, page) values of the pages with ad spend, by day.
+- 295-310 `byDay()`: the (day, page) values of the pages with ad spend, by day.
 - 443-444 the flag; 466-473 ad spend per (day, page); 493-507 the pages with ad spend over the range.
 - 858-873 shipped, delivered, returned, gross, COD and delay from the "page share" columns the query of 455 already returns.
 - 908-927 the items pass per date; 959-962 its unit costs.
@@ -19,9 +19,9 @@ Base f6ee0b45. Branch feat/461-overall-per-date. Not pushed. No migration, no ne
 - 1-3 `x-init` removed: Alpine already calls `init()`, so every open asked for the data twice.
 - 90-95 the page list (names passed as script values); 105-106 the item filter; 152-161 the switch; 287 the line above the table.
 - 17-20 and 325 a narrower minimum for the item column of a single page, so the added column stays inside 1366 px.
-- 450 the Net Profit column; 489-490 what the address may name; 495-513 `loadOrder()`; 554-564 the columns shown;
+- 450 the Net Profit column; 489-490 what the address may name; 495-512 `loadOrder()`; 554-564 the columns shown;
   627-650 moving a column by its key.
-- 920-1025 the address: `addressQuery()`, `writeAddress()`, `readAddress()`, `changeView()`, `pickPage()`, `setView()`.
+- 954-1025 the address: `addressQuery()`, `writeAddress()`, `readAddress()`, `changeView()`, `pickPage()`, `setView()`.
 - 1027-1090 `reload()` and `init()` (Back and Forward).
 
 Address: `page`, `start` + `end`, `view=date`, `item` (one per item) or `items=all`, `columns=all`, `rows=total`, `sort`, `dir=desc`.
