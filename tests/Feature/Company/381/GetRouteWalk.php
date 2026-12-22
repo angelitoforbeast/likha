@@ -123,6 +123,8 @@ trait GetRouteWalk
         // Spec 421: one page's editor (Shop L, Likha's page: Incepxion gets 404) and the screens' read API.
         'chatbot/pages/{page}' => ['page' => '=1001'],
         'chatbot/pages-api/{action}' => ['action' => '=list'],
+        // Spec 462: the company logo, a temporary signed URL only (an unsigned call is refused before anything is read).
+        'company/logo/{company}' => ['company' => '=likha'],
         'checklist/submission/{submission}/analysis-logs' => ['submission' => 'checklist_submissions'],
         'checklist/submission/{submission}/approval-logs' => ['submission' => 'checklist_submissions'],
         'encoder/checker_1/ai-checker/night/{step}/rows' => ['step' => 'night_run_steps'],

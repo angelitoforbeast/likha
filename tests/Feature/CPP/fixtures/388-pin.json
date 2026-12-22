@@ -284,7 +284,7 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "d7ceb1c75bd92536a54abb5a3a4aed172929f2f0c4b394799280a57001899b51"
+        "html_sha256": "4ffca42db40b4d6966ad22ad9fc5ee6b7b7187c968d657dc429552957b0424d7"
     },
     "CEO /ads_manager/cpp?start=2026-12-07&end=2026-12-01&pages=Shop%20A": {
         "status": 200,
@@ -573,7 +573,7 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "2f0d3b6a799b063cb8cb3331a432dfcddd10f9b26ca333ab5078821193a74a81"
+        "html_sha256": "5f181f032b0227da6edc761edafd1ed2f81f59717ec99f708f44a4f28462e69a"
     },
     "CEO /ads_manager/cpp": {
         "status": 200,
@@ -860,7 +860,7 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "d7ceb1c75bd92536a54abb5a3a4aed172929f2f0c4b394799280a57001899b51"
+        "html_sha256": "4ffca42db40b4d6966ad22ad9fc5ee6b7b7187c968d657dc429552957b0424d7"
     },
     "CEO /ads_manager/cpp/data?start=2026-12-01&end=2026-12-07": {
         "status": 500
@@ -1150,7 +1150,7 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "70d1ee48d25a0ad68c9403869fc10abcbe3a874f25af9e5028cfe540ed080cb4"
+        "html_sha256": "a8c731ca213696bcd9d413c180fca404dec17fb3aa1fa51235bfa16bbf95bfc7"
     },
     "Marketing Staff 1 /ads_manager/cpp?start=2026-12-07&end=2026-12-01&pages=Shop%20A": {
         "status": 200,
@@ -1439,7 +1439,7 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "ea2e8e6bd36778983264647075faac6602c80e50048f0f1361f4a416c7ce0121"
+        "html_sha256": "9e6d1e016ad4dfa56e6ab2b1172d6f069563218e8a5e775425d7a0926bff5485"
     },
     "Marketing Staff 1 /ads_manager/cpp": {
         "status": 200,
@@ -1726,7 +1726,7 @@
                 "shop  b": "http://localhost/ads_manager/cpp?pages=shop%20%20b&start=2026-12-01&end=2026-12-07"
             }
         },
-        "html_sha256": "70d1ee48d25a0ad68c9403869fc10abcbe3a874f25af9e5028cfe540ed080cb4"
+        "html_sha256": "a8c731ca213696bcd9d413c180fca404dec17fb3aa1fa51235bfa16bbf95bfc7"
     },
     "Marketing Staff 1 /ads_manager/cpp/data?start=2026-12-01&end=2026-12-07": {
         "status": 500

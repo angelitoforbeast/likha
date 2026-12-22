@@ -30,6 +30,8 @@ class OwnerMenusTest extends JntCompanyTestCase
     /** @return list<string> the active nav links (by url) that the page's sidebar shows */
     private function sidebarUrls(string $html): array
     {
+        // Spec 462: the top bar has Users and Settings buttons by the actual role (not "view nav as"); they are not the sidebar.
+        $html = preg_replace('~<header class="lk-topbar">.*?</header>~s', '', $html);
         $urls = DB::table('nav_links')->where('is_active', true)->orderBy('id')->pluck('route_url')->filter()->unique()->values()->all();
 
         return array_values(array_filter($urls, fn ($u) => str_contains($html, '"' . $u . '"') || str_contains($html, json_encode($u))

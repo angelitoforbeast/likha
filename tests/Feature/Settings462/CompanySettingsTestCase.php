@@ -41,7 +41,18 @@ abstract class CompanySettingsTestCase extends Signup414TestCase
             'database/migrations/2026_12_13_368810_add_host_scope_to_page_level_tables.php',
         ], '--force' => true]);
         DB::table('fee_settings')->delete();
+        // The Meta app's saved-rows marker in a file of this test only, as MetaTestCase does (storage/ is shared).
+        $this->marker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meta-app-rows-' . bin2hex(random_bytes(6));
+        config(['services.meta_app.rows_marker' => $this->marker]);
         MetaApp::forget();
+    }
+
+    private string $marker = '';
+
+    protected function tearDown(): void
+    {
+        if ($this->marker !== '' && is_file($this->marker)) @unlink($this->marker);
+        parent::tearDown();
     }
 
     /** The page as $user on $host. */

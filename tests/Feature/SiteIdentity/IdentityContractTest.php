@@ -118,6 +118,9 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['POST', 'platform/companies/{company}/business-type', 'site-identity.platform.companies.business-type'],
         // Spec 421: the bot's Page settings screens (list, editor, Generate) through one route, the action in the path.
         ['GET', 'page-settings/{action}', 'site-identity.page-settings'],
+        // Spec 462: the Company settings screen and its profile save.
+        ['GET', 'company-settings', 'site-identity.company-settings'],
+        ['POST', 'company-settings/profile', 'site-identity.company-settings.profile'],
     ];
 
     /** The chart edit bodies agreed with the bot (every write carries `version`, an add carries `add_key`). */

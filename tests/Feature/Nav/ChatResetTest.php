@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\DB;
 class ChatResetTest extends NavTestCase
 {
     private const BEFORE = __DIR__ . '/fixtures/reset-before-309.json';
-    /** Links a later spec added (not in the 308 snapshot): left out of the comparison. Spec 412: Bookings. */
-    private const LATER = ['bookings'];
+    /** Links a later spec added (not in the 308 snapshot): left out of the comparison. Spec 412: Bookings. Spec 462: Company settings. */
+    private const LATER = ['bookings', 'company_settings'];
 
     /** What Reset leaves: each role's sidebar (section => urls), the links in sidebar order, and each link's fields. */
     protected function resetState(): array
