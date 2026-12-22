@@ -61,6 +61,12 @@ The bot also needs the new chatbot-pages-ui.js (the three CbUi functions).
   runs, 50 entries shown; the link renders in the cell, the dialog draws each run, the list wires it).
 - Also passing: PricingList457Test, PricingCheck457Test, PromoAiTest, PageSettings4214Script, PageSettings421bScript,
   PageType424Script, ReplaceImageLink433Script (54 tests).
-- Full suite: NOT RUN. Free disk on C: was 1.32 GB at the start, 1.11 GB after the worktree and vendor copy, then 0.90 GB
-  and falling (other work on the machine), under the 1.2 GB stop line. Run it when there is room:
-  `& "C:\Program Files\Git\bin\bash.exe" /c/tools/likha-prun.sh /c/mira/mira/projects/likha-wt458 /c/Users/Forbeast/AppData/Local/Temp/r458 12`
+- Full suite (likha-prun.sh, 12 jobs, at a5f0aa2d once C: had 3.2 GB free): 470 units, 12,114 tests, 667,943 assertions,
+  30 skipped. Failing: 11 tests in 8 units, all known base failures: ExampleTest, ItemTableFitScriptTest,
+  ChatbotDataSpeedTest S_207_9, CopyValuesScreen S_343_4, CopyValuesServer S_343_3, Read395Pin S_395_1 (2 data sets),
+  MarketingSummaryPerf (2), AstraReplay S_31_3 (parallel only), SequencePoolThroughput BP_2_H (load flake).
+  AstraReplayCommandTest (19 OK) and SequencePoolThroughput BP_2_H (OK) pass when run alone. No new failures.
+
+## Bot copy
+- public/js/chatbot-pages-ui.js blob fbf031b775edf8e2bd4dfa3799ddd846ee575fba (base aca791f8: 619a0336)
+- public/js/chatbot-pages-list.js blob 1edcda196a56aaddfb3ec7fae11095bf9a53ae12 (base aca791f8: 3b5e46b6)
