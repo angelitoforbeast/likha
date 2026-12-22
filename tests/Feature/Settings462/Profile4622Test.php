@@ -103,6 +103,17 @@ class Profile4622Test extends CompanySettingsTestCase
         $this->assertDoesNotMatchRegularExpression('/data-remove-logo/', $card);
     }
 
+    public function test_S1a2_the_band_is_one_flat_brand_blue_and_no_purple_or_cyan_on_the_page(): void
+    {
+        $html = $this->settingsPage($this->person('likha', 'Owner'));
+        $this->assertMatchesRegularExpression('/<style>\s*\.cs-wrap.*?<\/style>/s', $html);
+        preg_match('/<style>\s*\.cs-wrap.*?<\/style>/s', $html, $m);
+        $this->assertMatchesRegularExpression('/\.cs-band \{[^}]*background: var\(--lk-accent\);[^}]*\}/', $m[0]);
+        $this->assertStringNotContainsString('gradient', $m[0]);
+        $this->assertStringContainsString('--lk-accent: #2563eb;', $html, 'the brand blue (blue-600)');
+        foreach (['indigo', 'violet', 'purple', 'cyan', 'fuchsia'] as $tone) $this->assertStringNotContainsString($tone, $html, $tone);
+    }
+
     public function test_S1a2_an_empty_profile_says_so_and_no_chip_for_an_unset_industry(): void
     {
         $card = $this->card($this->settingsPage($this->person('likha', 'CEO')));
