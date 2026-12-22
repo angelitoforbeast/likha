@@ -83,7 +83,7 @@ Env (or Platform > Meta app, which wins): `META_APP_ID`, `META_APP_SECRET`, `MET
 | Deauthorize callback | `https://<server>/api/meta/deauthorize` |
 | Data deletion request | `https://<server>/api/meta/data-deletion` (status page `/meta/data-deletion/<code>`) |
 | OAuth redirect, one per company host | `https://<company host>/meta/pages/callback` |
-| Privacy policy / data deletion instructions | `/privacy`, `/data-deletion` (placeholder text) |
+| Privacy policy / terms / data deletion instructions | `/privacy`, `/terms`, `/data-deletion` (amendment 454-1: real text, 404 without a Meta app) |
 | Connect pages (Owner, CEOs) | `/meta/pages` |
 | App values (platform admins, platform host) | `/platform/meta-app` |
 
@@ -148,7 +148,7 @@ With no Meta app the queries are the same as at 54869df4: the page map reads met
    exactly Botcake and IncepxionBot) do not know `meta`: a meta page shows as Botcake there. Needs the owner's word to
    add a third Bot type.
 3. Inbox manual send on a meta page is one try (as Botcake's `$once`), no retries.
-4. The privacy and data-deletion pages have placeholder text: the owner writes the final text before going Live.
+4. Done in amendment 454-1: the privacy, terms and data-deletion pages have the real text.
 5. Not done (out of scope): moving production pages, Meta console setup, failover, Messenger profile, release.
 
 ## Review fixes
@@ -235,3 +235,52 @@ Tests on the rebased head:
 
 - No migrations. Ships OFF until the server has a Meta app (env or Platform > Meta app).
 - After the push: set the app values, set the Meta console addresses, then connect a test page first.
+
+## Amendment 454-1
+
+2026-12-22, owner-approved: the placeholder privacy / data-deletion pages are replaced with real ones adapted from the
+IncepxionBot app's Incepxion pages (`resources/legal/incepxion/privacy.html`, `terms.html`), and the pages belong to the
+server's Meta app: a server without one has none.
+
+What changed:
+- `/privacy`, `/terms` (new) and `/data-deletion` go through `MetaLegalController`: `abort_unless(MetaApp::on(), 404)`.
+  The status page `/meta/data-deletion/{code}` (`MetaCallbackController::status`) has the same check first. The POST
+  callbacks (`/api/meta/data-deletion`, `/api/meta/deauthorize`) and the webhook are unchanged (403 without an app).
+- `resources/views/meta/legal.blade.php`: the bot's structure and wording (sections 1-12 of the privacy policy, 1-14 of
+  the terms), product name `config('app.name')`, Incepxion Services Inc., Philippines, admin@incepxion.com, effective
+  2026-12-22. Fitted to this app: the six permissions (pages_show_list, pages_messaging, pages_manage_metadata,
+  pages_read_engagement, pages_manage_engagement, business_management) each with its use; Page comments and public /
+  private replies; order details (name, address, phone) and the Page's team accounts in "Information we collect";
+  processors Meta, Amazon Web Services (Singapore), and OpenAI / Anthropic / DeepSeek only when the Page turns AI replies
+  on (no Cloudflare, no "Sites"); Philippine Data Privacy Act of 2012 kept. The data deletion part
+  (`resources/views/meta/legal-deletion.blade.php`) is shared by privacy section 9 and `/data-deletion`: the Facebook
+  callback (removes that user's Page tokens, pages to reconnect, confirmation code and status link), the email steps
+  (subject "<app name> — Data deletion", Page name, profile name, approximate date, never passwords/tokens/secrets),
+  copies at Meta not deleted. The status page: confirmation code, "Completed <date> (Manila time)". No placeholder note,
+  no Forbeast / LIKHA DIGITAL TRADING / hello@forbeast.app text. Labels in English.
+- Platform > Meta app lists `Terms of service URL` (`/terms`) beside the privacy and deletion addresses.
+- On incepxion.pro and likhaaitech.com (no Meta app today) all four pages answer 404 after release.
+
+Tests (written first, failed 4 of 6 before the code):
+- New `tests/Feature/Meta/MetaLegalPagesTest.php`: A1_1 no app: 404 for /privacy, /terms, /data-deletion and a stored
+  status code; A1_2 with the app: 200, "Incepxion Services Inc.", "admin@incepxion.com", the app name, no "Placeholder",
+  no Forbeast / LIKHA DIGITAL / hello@forbeast.app / Cloudflare, and "Amazon Web Services" on every page; A1_3 status page
+  200 with the app (code, "carried out"), an unknown code 404; A1_4 the callbacks stay 403 without an app.
+- Changed `MetaConnectTest::test_S_454_12_2`: asserted `Privacy policy` (the placeholder's lower-case h1) and expected 200
+  with no further check; now asserts `Privacy Policy` (the bot's title), adds `/terms` "Terms of Service", and after
+  `metaApp(false)` expects 404 for /privacy and /data-deletion (the amendment's rule). The test's setUp has the app on, so
+  it never expected 200 without an app.
+- Changed `MetaAppScreenTest::test_S_454_01_2`: also asserts `/terms` among the addresses (added line on the screen).
+- No other assertion changed. `S_454_12_1` (status page "carried out") is unchanged and passes: its setUp has the app.
+  `GetRouteWalk` / scan-allow needed no change (the walk fails only on 5xx; /terms is 404 there without an app).
+
+Results:
+- tests/Feature/Meta + tests/Unit/Meta: 91 tests, all pass.
+- Full suite (likha-prun.sh, 12 jobs): 471 units, 12,205 tests, 9 units with failures, all on the known base list:
+  ExampleTest, ItemTableFitScriptTest, ChatbotDataSpeedTest (61 queries, the base count), CopyValuesScreen S_343_4,
+  CopyValuesServer S_343_3, OwnerPrivate Read395Pin S_395_1 / MarketingSummaryPerf, AstraReplayCommandTest S_31_3;
+  load-only: SequencePoolThroughputTest BP_2_H, PageSettings4214ScriptTest 421_4_5, AstraAddressRulesTest S_26_18.
+  Every tests/Feature/Company unit passed. No new failure.
+
+Switch checklist step 3 now: privacy `/privacy`, terms `/terms`, deletion instructions `/data-deletion` (they show once
+the app values are set), deletion callback `/api/meta/data-deletion`, deauthorize `/api/meta/deauthorize`.
