@@ -1,0 +1,50 @@
+# 454: The site talks to Meta directly (no bot in between)
+
+## Why
+Today the site never talks to Meta. The bot (Forbeast Gateway, repo forbeast) receives Meta webhooks, converts them and POSTs them to the site (/api/gateway/events → GatewayEventController → HandleGatewayEvent), and the site sends through the bot (GatewayProvider implements MessagingProvider; BotcakeSendPool and SequenceSendPool build gateway calls themselves; GatewayTyping; GatewayComments). A new public server will run a blank copy of this site with its own Meta app and no bot: the site itself must be the bot. The same code ships to the current production, where it stays OFF and nothing may change.
+
+## Decisions already made (don't reopen)
+| Decision | Why |
+|---|---|
+| One Meta app per server (not per company). Every company on that server connects its pages through that one app. | Owner: one app for the existing server, one for the new one |
+| New page provider value `chatbot.provider = meta`, beside gateway and botcake. A page uses meta only when its provider is meta AND the server's Meta app is configured. Pages not set to meta behave exactly as today. | Nothing may break on production; production pages are not moved |
+| Botcake stays available as a page provider on every server, unchanged. NO automatic failover from meta to Botcake or anything else in this spec: a failed meta send is recorded with its reason and shown where failed replies show today. | Owner: no failover for now, but Botcake must stay ready |
+| Comments are in: inbound feed comment-add, public reply and private reply. | Owner: yes |
+| Messenger profile (Get Started, greeting, persistent menu, ice breakers) is OUT. | Owner: not now |
+| The Meta app settings screen is built LAST (part E). Until then the server's app comes from env: META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN, META_GRAPH_VERSION (default v26.0), META_LOGIN_CONFIG_ID (names are free; don't reuse META_ADS_*). Part E: a platform-admin-only screen that stores the same values in settings rows, secret encrypted and masked, env as fallback. | Owner: the screen last |
+| No new tables. Page tokens and statuses as page settings rows (encrypted, added to the secret key list), app values as app settings rows, attachment ids / dedupe / rate limits in the configured cache. | Lean schema; a new table needs the owner's yes |
+| Port, don't reinvent: copy the bot's generic Meta code (GraphClient send/attachment/comment parts, GraphException, SendFailure error mapping, WebhookSignature, VerifyMetaSignature, EventNormalizer, ReusableAttachments, PageMetaTokens probe-before-mark) into the site's own namespace, adapted to the site. The bot's site-forwarding layer (outbox, SystemWebhook, SendStatus forwarding, API keys, SendController) is NOT ported: inbound events go straight into the site's existing HandleGatewayEvent path, sends call Graph directly. | Proven code; the gateway layer has no purpose inside the site |
+| Inbound reuses the site's flat event fields (what HandleGatewayEvent already takes) so flows, bookings, comments, delivery/read/echo life all work unchanged. | One downstream path |
+| No send_status event exists with Meta: a direct send writes confirmed_status and message_ids on chatbot_replies itself from the Graph answer; delivery/read/echo webhooks then set delivered_at/seen_at/echoed_at as today; our own app id is recognised as ours in ChatEchoes. | Same reply life as today |
+| The page map must work on a server with no bot (today pageMap() depends on the botcake.page_id row): a meta page is found by its Meta page id. | Blank server has no bot rows |
+| Labels, buttons and errors in English. | Owner's rule |
+
+## Stories (P1 unless marked)
+- S-02 Owner (or CEO of the company) connects a page: Facebook Login for Business (config id) → long-lived user token → me/accounts (only pages with the MANAGE task) → page token stored encrypted per page → POST /{page}/subscribed_apps with messages, messaging_postbacks, messaging_optins, messaging_referrals, message_echoes, message_deliveries, message_reads, feed → provider meta → shown connected. Disconnect: DELETE subscribed_apps, wipe token, provider back to none. User token not kept. A page already connected by another company on the same server is refused. Cancel/decline/Graph error: nothing stored, clear message. Replay/double-click: one result.
+- S-03 Webhook: GET and POST at one server address (e.g. /api/meta/webhook, no session/CSRF). GET: hub.mode=subscribe + verify token match (hash_equals) → challenge, else 403. POST: X-Hub-Signature-256 HMAC-SHA256 of the RAW body with the app secret; missing/wrong/no app configured → 403 (fail closed); body size limit; answers 200 fast with no DB work (queue the work); malformed JSON → 4xx, never 500; batches with several entries handled per entry.
+- S-04 Inbound message, postback (incl. quick reply payload), referral, optin-if-supported, standby (no reply), echo, delivery, read, comment-add become the flat events and run through HandleGatewayEvent exactly like a gateway event (field-by-field equality test against a gateway fixture). Events for unknown or non-meta pages are ignored and counted. The page's own comments and our own echoes are not treated as customer messages. Attachments-only, emoji/Filipino text, unreadable profile: no crash.
+- S-05 Duplicate delivery (same mid / comment id, even concurrently, even after a cache flush) is handled once.
+- S-06 Outbound on a meta page: MetaProvider implements MessagingProvider → POST /{page-id}/messages with recipient, messaging_type (RESPONSE/UPDATE as today), page token, appsecret_proof; text, image/video/file (reusable attachment id cached ~30 days, fallback link then upload), up to 3 buttons, quick replies, typing (sender_action), message order kept, no double send when a job runs twice. All send paths use it on meta pages: flow replies (BotcakeOutbox), Inbox manual sends, Bookings messages, BotcakeSendPool / reply shards, SequenceSendPool, typing (ChatbotRunner/GatewayTyping), heal confirmations. Gateway and Botcake pages unchanged.
+- S-07 Comments: public reply (POST /{comment-id}/comments) and private reply (/{page}/messages with recipient.comment_id) on meta pages; Meta errors mapped, no retry loop.
+- S-08 Errors: same mapping as the bot (551 etc → unavailable; 2018278/2018065 → window_closed; 1893063/368 → page_restricted; 190/1404170/200-299 → reconnect_page; 4/9/17/32/613/80006 → rate_limited, retried 2/10/30/60 s, max 5). NEVER retry after a timeout (Meta may have delivered): mark it unconfirmed. Unmapped/non-JSON → generic failed with the code. Exactly one message_id stored per send.
+- S-09 Reply life: sent (from Graph answer) → delivered → seen; echo of our app → echoed_at; another app's or a human's echo stays a manual/other reply; a delivery that arrives before the message_id is stored is not lost.
+- S-10 OFF changes nothing: on a server with no Meta app configured, /api/meta/webhook answers 403 and nothing else changes; gateway and Botcake pages behave exactly as at 54869df4 (existing gateway/Botcake tests unchanged and green; list any test you had to alter and why); no migration changes existing rows; switching a page meta → gateway sends via the gateway again.
+- S-11 Reconnect: a 190 on send marks the page reconnect_needed only if a read-only probe with the token also fails; the page shows "Reconnect page"; deauthorize callback (signed_request with the app secret) wipes that user's page tokens; bad signed_request → 403; failing pages don't hammer Graph.
+- S-12 (P2) Data-deletion callback: signed_request checked; returns {url, confirmation_code}; a status page by code; same request twice → same code; only that app's data for that person.
+- S-13 Two companies on one server sharing the one app: each company sees and connects only its own pages; events create chats only in the page's company; a company can't list, send for, or disconnect another company's page; per-job company context, no leaking between jobs.
+- S-14 (P2) Burst: per-page limit about 40 sends per 1.1 s (cache-based), per page not global; 500 inbound webhooks in seconds all get 200 and are queued.
+- S-01 (part E, last) Platform-admin screen for the server's Meta app: app id, secret (encrypted, masked after save, blank keeps old), verify token, Graph version, login config id; trimmed; non-admin 403; secret never in any response, log or error; also shows the webhook URL and callback URLs to paste into the Meta app.
+
+## Constraints
+- Test-first per story (Http::fake for Graph like tests/Feature/Chatblast/*; signed-request helpers).
+- Owner's condition: nothing may break. Any change to an existing gateway/Botcake code path must be a branch that is a no-op unless the page is meta; say in the result exactly which existing files changed and why.
+- Privacy/legal pages the Meta app needs (privacy policy URL, data-deletion URL): check if the site has them; if not, add plain English pages with placeholder text marked for the owner to fill.
+- Out of scope: failover; Messenger profile; moving any production page; any server, AWS or Meta console work; release.
+
+## Done when
+- All stories above have tests that fail before and pass after; S-10 regression shown.
+- Full suite via likha-prun.sh adds no new failures. Base at 54869df4 had 10 failures in 7 units: the 3 known ones, CopyValuesScreenTest S_343_4, CopyValuesServerTest S_343_3, Read395PinTest S_395_1 (date-dependent); AstraReplayCommandTest is flaky; MarketingSummaryPerfTest skips without MySQL. State totals and the failure list.
+- Branch feat/454-direct-meta has the spec, the work (parts A–E) and the result committed; nothing pushed.
+
+## Report back (docs/specs/454-direct-meta.result.md)
+What changed (files, new vs changed, which bot files were ported), env keys and settings keys added, the webhook/callback URLs to give the Meta app and the permissions to request, how a page is connected on a blank server step by step, test totals and failure list, any story changes, anything left open, and the release notes (migrations if any; it ships OFF).

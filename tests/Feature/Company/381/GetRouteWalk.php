@@ -107,6 +107,8 @@ trait GetRouteWalk
         'chat/{conversation}' => ['conversation' => 'chat_conversations'],
         'chat/{conversation}/messages/{message}/files/{index}' => ['conversation' => 'chat_conversations', 'message' => 'chat_messages', 'index' => '=0'],
         'chat/{conversation}/messages/{message}/voice' => ['conversation' => 'chat_conversations', 'message' => 'chat_messages'],
+        // Spec 454: a data-deletion code (an app_settings row, no company table).
+        'meta/data-deletion/{code}' => ['code' => '=0123456789abcdef0123'],
         'chatblast/broadcast/{id}/progress' => ['id' => 'chatblast_campaigns'],
         'chatblast/messages/{id}' => ['id' => 'chatblast_messages'],
         'chatbot/botcake-accounts/{id}/pages' => ['id' => '=1'],

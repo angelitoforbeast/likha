@@ -33,7 +33,7 @@ class ChatEchoes
         '573598697063667' => 'chatbot_builder',
         '263902037430900' => 'person', // Page Inbox / Business Suite: tao ang sumagot
     ];
-    public const LABELS = ['forbeast' => 'Bot (Forbeast)', 'incepxionbot' => 'Bot (Incepxionbot)', 'botcake' => 'Botcake', 'chatbot_builder' => 'Chatbot Builder', 'person' => 'Person', 'other' => 'Other app'];
+    public const LABELS = ['forbeast' => 'Bot (Forbeast)', 'incepxionbot' => 'Bot (Incepxionbot)', 'botcake' => 'Botcake', 'chatbot_builder' => 'Chatbot Builder', 'meta' => 'Bot (Meta)', 'person' => 'Person', 'other' => 'Other app'];
     public const TEXT = 200;
     /**
      * Ang echo na ganito kaaga bago ang mensahe ng customer (segundo) ay sagot pa rin dito: ang oras ng chat ay ang pagdating
@@ -92,6 +92,9 @@ class ChatEchoes
         $ixb = Gateways::config(Gateways::INCEPXIONBOT)['app_id'];
         if ($ixb !== '' && (string) $appId === $ixb) return Gateways::INCEPXIONBOT;
         if (self::route($appId) !== null) return Gateways::FORBEAST;
+        // Spec 454: the server's own Meta app (the site's direct sends). No app set up: never matches.
+        $meta = \App\Services\Meta\MetaApp::current();
+        if ($meta->configured() && (string) $appId === $meta->appId) return \App\Services\Chatbot\ChatbotProvider::META;
 
         return self::APPS[(string) $appId] ?? 'other';
     }

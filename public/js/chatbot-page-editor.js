@@ -938,6 +938,7 @@
     return 'No flow';
   }
   function flowInUseLine(u) {
+    var esc = window.CbUi.esc; // outside mount(): the shared escaper (spec 459)
     var s = (u && u.source) || 'none';
     var tone = s === 'own' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-gray-50 text-gray-600 ring-gray-200';
     return '<p data-flow-in-use="' + esc(s) + '" class="mt-2 inline-flex rounded-md px-2 py-1 text-[12.5px] font-medium ring-1 ring-inset ' + tone + '">' + esc(flowInUseText(u)) + '</p>';

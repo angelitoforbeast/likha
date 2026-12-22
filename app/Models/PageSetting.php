@@ -44,7 +44,7 @@ class PageSetting extends Model
         // Spec 368: a page's company row, or a page id (ids map to pages), changes the company map.
         $company = function (self $s) {
             if (($s->provider === \App\Support\Company::PROVIDER && $s->key === \App\Support\Company::KEY)
-                || ($s->provider === 'botcake' && $s->key === 'page_id')) \App\Support\Company::flush();
+                || (in_array($s->provider, ['botcake', 'meta'], true) && $s->key === 'page_id')) \App\Support\Company::flush(); // spec 454: meta.page_id too
         };
         static::saved($company);
         static::deleted($company);
