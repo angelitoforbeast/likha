@@ -67,7 +67,7 @@ const state = () => {
     address: entries[at], entries: entries.length, requests, page: ui.filters.page_name, view: ui.filters.view, start: ui.filters.start_date, end: ui.filters.end_date,
     items: ui.selectedItems, allColumns: ui.showAllColumns, allRows: ui.showAllRows, sort: ui.sortCol, dir: ui.sortDir, preset: ui.activePreset,
     picker: picker.input.value, dateLabel: ui.dateLabel, columns: ui.activeColumns(ui.showAllColumns ? 'full' : 'limited').map((c) => c.key),
-    shown: ui.filteredRows().map((r) => r.date + ' ' + r.page), loading: ui.isLoading,
+    shown: ui.filteredRows().map((r) => r.date + ' ' + r.page), loading: ui.isLoading, frozen: ui.frozen(),
   };
   requests = [];
   return JSON.parse(JSON.stringify(s));

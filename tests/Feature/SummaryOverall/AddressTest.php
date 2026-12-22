@@ -9,6 +9,7 @@ use Symfony\Component\Process\Process;
 /**
  * Spec 461: the filters of /summary/overall live in its address, and the columns of the by-date views. The page's own script
  * runs in node (tests/js/overall-address.cjs) with a stand-in for the address bar, the history and the data requests.
+ * Amendment 461-1: the markup and the style that keep the top, the column header and the Total row in view.
  */
 class AddressTest extends SummaryOverallTestCase
 {
@@ -275,5 +276,70 @@ class AddressTest extends SummaryOverallTestCase
         $this->assertStringContainsString('<p x-show="isByDate()"', $html);
         $this->assertStringContainsString('Net Profit of recent dates is not final: their parcels are still in transit.', $html);
         $this->assertSame(2, substr_count($html, '@change="writeAddress()"'), 'both checkboxes');
+    }
+
+    // ---- amendment 461-1: what stays in view ----
+
+    public function test_461_1_the_total_row_is_the_table_s_own_last_row_and_stays_at_the_bottom(): void
+    {
+        $html = $this->html();
+        $this->assertSame(2, substr_count($html, ":class=\"row.is_total ? 'total-row bg-blue-50 font-bold border-t-2 border-blue-300' : 'hover:bg-gray-50'\""),
+            'both tables: a class on the row the rows loop makes');
+        $this->assertSame(2, substr_count($html, "'total-row "), 'no other Total row');
+        $this->assertMatchesRegularExpression('/\.total-row > td \{ position: sticky; bottom: 0; z-index: 10; background-color: #eff6ff; \}/', $html, 'solid, and under the column header');
+        $this->assertStringContainsString('.total-row > td::before {', $html, 'its top edge');
+        $this->assertSame(2, substr_count($html, '<thead class="table-head bg-gray-50">'));
+        $this->assertStringContainsString('.table-head { position: sticky; top: 0; z-index: 20; }', $html);
+        $this->assertStringNotContainsString('sticky top-16', $html, 'no offset that has to match the height of the title bar');
+        $this->assertStringNotContainsString('overflow-x: hidden', $html, 'it would cut the columns off where the whole page scrolls');
+    }
+
+    public function test_461_1_the_frozen_layout_scrolls_the_table_s_own_box_only(): void
+    {
+        $html = $this->html();
+        $this->assertStringContainsString(':class="frozen() && \'frozen\'"', $html);
+        $this->assertMatchesRegularExpression('/body\.frozen \{ display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; \}/', $html);
+        $this->assertMatchesRegularExpression('/body\.frozen > main > \.table-card \{ [^}]*min-height: 0;/', $html);
+        $this->assertMatchesRegularExpression('/body\.frozen \.table-box \{ [^}]*min-height: 0; overflow: auto;/', $html);
+
+        // Only the tables are in the box; the title, the note, the filters and a single page's cards are above it.
+        $box = strpos($html, '<div class="table-box" x-ref="tableBox" tabindex="0"');
+        $this->assertNotFalse($box);
+        foreach (['class="title-bar ', 'class="card filters ', 'class="page-cards ', '>Page Summary</div>', '>Daily Ad Spend</div>', 'class="note '] as $above) {
+            $at = strpos($html, $above);
+            $this->assertNotFalse($at, $above);
+            $this->assertLessThan($box, $at, $above);
+        }
+        $this->assertGreaterThan($box, strpos($html, '<thead class="table-head'));
+
+        // Printing takes neither the frozen page nor the sticky rows: every one of these rules is for the screen.
+        $style = substr($html, strpos($html, '<style>'), strpos($html, '</style>') - strpos($html, '<style>'));
+        $rest = preg_replace('/@media screen \{(?:[^{}]*\{[^{}]*\})*\s*\}/', '', $style);
+        $this->assertStringNotContainsString('body.frozen', $rest);
+        $this->assertStringNotContainsString('position: sticky', $rest);
+    }
+
+    public static function sizes(): array
+    {
+        return [ // width, height, All Pages, a single page
+            'a laptop screen' => [1366, 768, true, true],
+            'the same in a browser window' => [1366, 650, true, false],
+            'All Pages: the lowest' => [1366, 600, true, false],
+            'All Pages: too low' => [1366, 599, false, false],
+            'a single page: the lowest' => [1366, 720, true, true],
+            'a single page: too low' => [1366, 719, true, false],
+            'narrow: the buttons take two lines' => [1199, 660, true, false],
+            'narrow and too low' => [1199, 659, false, false],
+            'narrow, a single page' => [1024, 780, true, true],
+            'narrower than that' => [1023, 1200, false, false],
+            'a phone' => [390, 844, false, false],
+        ];
+    }
+
+    #[DataProvider('sizes')]
+    public function test_461_1_the_top_stays_only_where_rows_are_left(int $width, int $height, bool $all, bool $single): void
+    {
+        $s = $this->visit('?view=date', [['set', 'viewport', [$width, $height]], ['pickPage', 'Shop A']]);
+        $this->assertSame([$all, $single], [$s[1]['frozen'], $s[2]['frozen']]);
     }
 }
