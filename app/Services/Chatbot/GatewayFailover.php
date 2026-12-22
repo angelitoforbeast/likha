@@ -2,6 +2,7 @@
 
 namespace App\Services\Chatbot;
 
+use App\Jobs\DecidePageBlock;
 use App\Jobs\SendOnBotcake;
 use App\Models\BotcakeChat;
 use App\Models\ChatbotReply;
@@ -9,7 +10,10 @@ use App\Models\PageSetting;
 use App\Services\ChatblastSetupCheck;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -28,6 +32,8 @@ use Throwable;
  * - #2022, 10/1893063 and the gateway's "held: page_restricted" (spec 353): Botcake decides. Botcake sends = a gateway-only
  *   block, counted like the rest; Botcake refuses with #2022 / "restricted" / "temporarily blocked" = a known page block
  *   (PageRestriction: until the date, or 30 min). The gateway's held answer alone never sets a known block.
+ * - No answer (timeout, connect, http.5xx) and Botcake refuses the copy with a block (spec 460): often the gateway was only
+ *   slow, so the block waits DOUBT_SECONDS (doubt) and is recorded unless the gateway delivered for the page since (decide).
  * - Back: one RESPONSE every probe_minutes goes through the gateway (probeGateway); return_after probes sent in a row bring
  *   the page back. The health check alone never does (it cannot see #2022).
  * - Botcake failing too: one retry after botcake_retry_seconds, then "failed on both". On a switched page, switch_after
@@ -108,6 +114,13 @@ class GatewayFailover
     private const WINDOW_SLACK = 60;
     /** Botcake's own words for a page block (with or without #2022). */
     private const BLOCK_TEXT = '/#2022|restricted|temporarily blocked/i';
+    /** Spec 460: the failures without an answer (rule ids), and the wait before Botcake's block refusal of their copy counts. */
+    private const NO_ANSWER = ['timeout', 'connect', 'http.5xx'];
+    public const DOUBT_SECONDS = 60;
+    /** The proof is looked for in the sends of the page up to this long after the failure (a late decision reads no more). */
+    private const PROOF_SECONDS = 3600;
+    /** The (page_id, sent_at) index of chatbot_replies (migration 2026_10_23_100000). */
+    public const PAGE_TIME_INDEX = 'chatbot_replies_page_id_sent_at_index';
 
     public function __construct(private PageSettings $settings)
     {
@@ -347,7 +360,8 @@ class GatewayFailover
      * Botcake attempt $n of the gateway reply: its own row (client_ref likha-fb-<id>-<n>). Claimed once (cache) and never
      * when the row exists, so a retried job or a repeated send_status never sends twice. Botcake's verdict: sent → the
      * reply is delivered (a pending wait question counts as asked) and a #2022 is a gateway-only block (counted); refused
-     * with a block → a known page block; a customer-side error → nothing more; else one retry, then "failed on both".
+     * with a block → a known page block (after a no-answer failure: decided later, doubt); a customer-side error → nothing
+     * more; else one retry, then "failed on both".
      * @return ?array the Botcake outcome, or null when nothing was sent
      */
     public function attempt(ChatbotReply $reply, int $n, ?array $f = null): ?array
@@ -381,17 +395,24 @@ class GatewayFailover
     public function finish(ChatbotReply $reply, array $a, array $o): array
     {
         ['page' => $page, 'ref' => $ref, 'n' => $n, 'f' => $f, 'c' => $c, 'content' => $content] = $a;
-        BotcakeOutbox::record((int) $reply->page_id, (int) $reply->psid, $reply->chat_id, $reply->flow_id, (string) $reply->node_id, 'send', $content,
-            $o['status'], $o['error'], $o['http'] ?? null, $o['raw'] ?? null, null, ChatbotProvider::BOTCAKE, $ref);
-        Log::info('gateway failover: sent on Botcake', ['page' => $page, 'reply_id' => $reply->id, 'attempt' => $n, 'status' => $o['status'], 'error' => $c['key']]);
         $gw = (string) $reply->via;
+        $refused = $o['status'] !== 'sent' && preg_match(self::BLOCK_TEXT, (string) $o['error']);
+        // Spec 460: the gateway did not answer, which says nothing about the page: its deliveries settle Botcake's refusal.
+        $doubt = $refused && $c['class'] === 'no_answer' && in_array($c['id'], self::NO_ANSWER, true) && Gateways::valid($gw) && ChatbotReply::hasConfirm();
+        BotcakeOutbox::record((int) $reply->page_id, (int) $reply->psid, $reply->chat_id, $reply->flow_id, (string) $reply->node_id, 'send', $content,
+            $o['status'], $o['error'], $o['http'] ?? null, $o['raw'] ?? null, null, ChatbotProvider::BOTCAKE, $ref, restriction: !$doubt);
+        Log::info('gateway failover: sent on Botcake', ['page' => $page, 'reply_id' => $reply->id, 'attempt' => $n, 'status' => $o['status'], 'error' => $c['key']]);
         if ($o['status'] === 'sent') {
             $this->asked($reply);
             if ($c['class'] === 'page_block_check' && $n === 1) $this->countIfActive($page, $gw, $c);
             return $o;
         }
         $error = (string) $o['error'];
-        if (preg_match(self::BLOCK_TEXT, $error)) {
+        if ($doubt) {
+            $this->doubt($page, $reply, $c['label'], $error);
+            return $o;
+        }
+        if ($refused) {
             $this->knownBlock($page, (string) $reply->page_id, $c['label'], $error);
             return $o;
         }
@@ -407,6 +428,65 @@ class GatewayFailover
             ['reply_id' => (int) $reply->id], (string) $c['key']);
 
         return $o;
+    }
+
+    /**
+     * Spec 460: Botcake refused the copy of an unanswered reply with a block. One decision per page, gateway and window
+     * (DOUBT_SECONDS); the refusals that come while it waits only leave their note: the last reply, and the refusal with a
+     * date when one had it. No query here: a slow gateway brings many of these at once.
+     */
+    private function doubt(string $page, ChatbotReply $reply, string $label, string $error): void
+    {
+        $key = $this->runKey($page, (string) $reply->via, 'doubt');
+        $was = Cache::get($key . ':last')['error'] ?? null;
+        if ($was !== null && PageRestriction::untilFrom($error) === null && PageRestriction::untilFrom($was) !== null) $error = $was;
+        // The note before the claim: decide() lets go of the claim before it reads the note, so no refusal falls between.
+        Cache::put($key . ':last', ['id' => (int) $reply->id, 'label' => $label, 'error' => $error], 10 * self::DOUBT_SECONDS);
+        if (Cache::add($key, 1, self::DOUBT_SECONDS)) DecidePageBlock::dispatch((int) $reply->id, $label, $error)->delay(self::DOUBT_SECONDS);
+    }
+
+    /**
+     * Spec 460, after the wait: the gateway delivered for the page since the failure of $reply = not a page block, nothing is
+     * recorded. Else (Meta refused the page there too, or nothing shows that the page can send) the block of Botcake's
+     * refusal is recorded as at once. A page under a block by now is left as it is. Safe to run twice or late.
+     */
+    public function decide(ChatbotReply $reply, string $label, string $error): void
+    {
+        $page = BotcakeChat::pageMap()[(string) $reply->page_id] ?? null;
+        if ($page === null) return;
+        $key = $this->runKey($page, (string) $reply->via, 'doubt');
+        Cache::forget($key);
+        $last = Cache::pull($key . ':last') ?? ['id' => (int) $reply->id, 'label' => $label, 'error' => $error];
+        if ($this->blocked((string) $reply->page_id)) return;
+        if (!$this->delivering($reply)) {
+            $this->knownBlock($page, (string) $reply->page_id, $label, $last['error']);
+            return;
+        }
+        Log::info('gateway failover: no page block, the gateway delivers', ['page' => $page, 'reply_id' => $reply->id, 'error' => $label]);
+        // A later refusal of the window that no delivery followed: the page may be blocked since then, so it gets its own wait.
+        if ($last['id'] === (int) $reply->id) return;
+        $later = ChatbotReply::find($last['id']);
+        if ($later !== null && !$this->delivering($later)) $this->doubt($page, $later, $last['label'], $last['error']);
+    }
+
+    /** The unanswered reply itself got its final "sent", or a bot send of its page through the same gateway did since it failed. */
+    private function delivering(ChatbotReply $reply): bool
+    {
+        return $reply->confirmed_status === 'sent' || self::deliveredSince((int) $reply->page_id, (string) $reply->via, $reply->sent_at)->exists();
+    }
+
+    /**
+     * The bot sends of the page through gateway $gw that Meta took (or echoed) at or after $since. Bounded to the page and to
+     * the sends from ANSWER_LAG_SECONDS before $since (accepted earlier, delivered after it) to PROOF_SECONDS after it.
+     */
+    public static function deliveredSince(int $pageId, string $gw, CarbonInterface $since): Builder
+    {
+        $at = $since->format('Y-m-d H:i:s');
+
+        return SweepLimit::useIndex(DB::table('chatbot_replies'), 'chatbot_replies', self::PAGE_TIME_INDEX)->where('page_id', $pageId)
+            ->whereBetween('sent_at', [$since->copy()->subSeconds(ReplyLife::ANSWER_LAG_SECONDS)->format('Y-m-d H:i:s'), $since->copy()->addSeconds(self::PROOF_SECONDS)->format('Y-m-d H:i:s')])
+            ->where('via', $gw)->where('kind', 'send')->where('confirmed_status', 'sent')
+            ->where(fn ($q) => $q->where('confirmed_at', '>=', $at)->when(ChatbotReply::hasLife(), fn ($w) => $w->orWhere('echoed_at', '>=', $at)));
     }
 
     /** Meta's code and subcode in a Botcake answer: the raw body, else the "(#code)" in the text. @return array{0: ?int, 1: ?int} */

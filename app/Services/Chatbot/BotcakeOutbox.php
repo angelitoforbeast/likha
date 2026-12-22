@@ -209,18 +209,19 @@ class BotcakeOutbox implements Outbox
      * Ang talaan ng isang padala (chatbot_replies). $raw: ang buong sagot ng pumalyang padala. $tags: ang
      * ChatbotTags::forSend() ng padala (Results). $via: ang bot na nagdala (botcake o forbeast; null = hindi padala sa bot).
      * $clientRef: ang ID ng padala (para itugma ang send_status ng Forbeast). $route: ang address ng forbeast gateway na
-     * tinawag (Gateways::route); itinatala lang kapag forbeast ang via.
+     * tinawag (Gateways::route); itinatala lang kapag forbeast ang via. $restriction: false = the row only, its #2022 does not
+     * restrict the page (spec 460: GatewayFailover decides later).
      * @return array{status: string, error: ?string}
      */
-    public static function record(int $pageId, int $psid, ?int $chatId, ?int $flowId, string $nodeId, string $kind, array $content, string $status, ?string $error = null, ?int $http = null, ?string $raw = null, ?array $tags = null, ?string $via = null, ?string $clientRef = null, ?string $route = null): array
+    public static function record(int $pageId, int $psid, ?int $chatId, ?int $flowId, string $nodeId, string $kind, array $content, string $status, ?string $error = null, ?int $http = null, ?string $raw = null, ?array $tags = null, ?string $via = null, ?string $clientRef = null, ?string $route = null, bool $restriction = true): array
     {
-        self::recordRow($pageId, $psid, $chatId, $flowId, $nodeId, $kind, $content, $status, $error, $http, $raw, $tags, $via, $clientRef, $route);
+        self::recordRow($pageId, $psid, $chatId, $flowId, $nodeId, $kind, $content, $status, $error, $http, $raw, $tags, $via, $clientRef, $route, $restriction);
 
         return ['status' => $status, 'error' => $error];
     }
 
     /** Gaya ng record(), pero ang row ang ibinabalik. */
-    public static function recordRow(int $pageId, int $psid, ?int $chatId, ?int $flowId, string $nodeId, string $kind, array $content, string $status, ?string $error = null, ?int $http = null, ?string $raw = null, ?array $tags = null, ?string $via = null, ?string $clientRef = null, ?string $route = null): ChatbotReply
+    public static function recordRow(int $pageId, int $psid, ?int $chatId, ?int $flowId, string $nodeId, string $kind, array $content, string $status, ?string $error = null, ?int $http = null, ?string $raw = null, ?array $tags = null, ?string $via = null, ?string $clientRef = null, ?string $route = null, bool $restriction = true): ChatbotReply
     {
         $now = now();
         if ($kind === 'send') $content = self::leftOut($content, $via, $route);
@@ -236,7 +237,7 @@ class BotcakeOutbox implements Outbox
         // Ang #2022 ng page (PageRestriction). Ang "sent" ng gateway ay tinanggap pa lang, kaya ang send_status ang bibilang nito.
         // Spec 324: with the failover on, the gateway's own failure is not proof of a page block (Botcake's try decides).
         $gatewayFailure = $status === 'failed' && in_array($via, Gateways::ALL, true) && GatewayFailover::on();
-        if ($kind === 'send' && ($status === 'failed' || !in_array($via, Gateways::ALL, true)) && !$gatewayFailure) app(PageRestriction::class)->note($pageId, $status, $error);
+        if ($restriction && $kind === 'send' && ($status === 'failed' || !in_array($via, Gateways::ALL, true)) && !$gatewayFailure) app(PageRestriction::class)->note($pageId, $status, $error);
         // Ang customer na hindi maabot (#551, #10 ng window): wala nang padalang hindi sagot hanggang sumulat siya (CustomerReach).
         if ($kind === 'send' && $status === 'failed') CustomerReach::note($pageId, $psid, $error, $raw);
 
