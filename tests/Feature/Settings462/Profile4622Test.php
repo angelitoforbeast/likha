@@ -69,7 +69,7 @@ class Profile4622Test extends CompanySettingsTestCase
         $this->assertMatchesRegularExpression('/<section [^>]*data-company-card[^>]*>(.*?)<\/section>/s', $html);
         preg_match('/<section [^>]*data-company-card[^>]*>(.*?)<\/section>/s', $html, $m);
 
-        return $m[1];
+        return $m[0];
     }
 
     // ---- the view first ----
@@ -163,7 +163,7 @@ class Profile4622Test extends CompanySettingsTestCase
         $html = $this->get(self::INCEPXION . '/company/settings')->assertOk()->getContent();
         $this->assertMatchesRegularExpression('/data-profile-name[^>]*>\s*Likha Home\s*</', $html);
         $this->assertMatchesRegularExpression('/data-company-initials[^>]*>\s*LH\s*</', $html);
-        $this->assertMatchesRegularExpression('/data-user-company="likha"[^>]*>\s*Likha Home\s*</', $this->get(self::INCEPXION . '/owner/users')->assertOk()->getContent());
+        $this->assertMatchesRegularExpression('/data-company="likha"[^>]*>\s*Likha Home\s*</', $this->get(self::INCEPXION . '/owner/users')->assertOk()->getContent());
         $j = json_decode($this->api('GET', 'company-settings', null, $owner)->getContent(), true);
         $this->assertSame(['name' => 'Likha Home', 'slug' => 'likha', 'logo_url' => null], $j['company']);
         // The other company is untouched.
